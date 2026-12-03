@@ -51,6 +51,7 @@ bite:
 | `framework-update.yml` | moves `meitou.lock.json` (and `engine`, rsp and floors) to new framework releases, PR into `beta` | a red PR is a regression report: fix it in that PR |
 | `beta.yml` (a framework: `<slug>-beta.yml`) | on each merge into `beta`, publishes prerelease `<slug>-<version>-beta.<commit>` and rolling `<slug>-beta`, so every engine move has a mod build to play | nothing; point testers at the newest beta |
 | `release.yml` | on a tag `<slug>-v<version>` on `release`, packages `<Mod>-<version>.zip` via GutenStructure | tag only when asked |
+| `promotion-description.yml` | on each PR into `main` or `release`, rewrites its description from its commit messages (GutenStructure docs/promotion-description.md) | write notes below the end marker; never a required check |
 
 The template has every workflow; a repo may not have them all yet (`.github/workflows/`).
 
