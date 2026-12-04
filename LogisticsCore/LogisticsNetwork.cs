@@ -1,12 +1,14 @@
 using Logistics.Seed;
+using Meitou.Data.Gameplay;
 using Meitou.Simulation;
 
 namespace Logistics.Core;
 
 /// <summary>
-/// A node as the network is seeded with it: its id, name, kind, holder and the owners its own data allows (before the dependents' changes).
+/// A node as the network is seeded with it: its id, name, kind, holder and the owners its own data allows (before the dependents' changes), and
+/// what kind of town it is (<see cref="Site"/>, which sets its facility slots; null holds none).
 /// </summary>
-public sealed record NodeSeed(string Id, string Name, NodeKind Kind, string? Owner, IReadOnlyList<string> AllowedOwners);
+public sealed record NodeSeed(string Id, string Name, NodeKind Kind, string? Owner, IReadOnlyList<string> AllowedOwners, TownType? Site = null);
 
 /// <summary>
 /// One world's node network (docs/logistics-core.md): nodes, their owners and states, captures, the refused-flip penalty and the event queue.
@@ -34,10 +36,11 @@ public sealed class LogisticsNetwork
     /// <summary>
     /// A network of <paramref name="seeds"/> with <paramref name="rules"/> applied, at <paramref name="hour"/>. A seed whose holder is not allowed
     /// after the rules keeps it (its holder joins the list: the invariant holds from the start); a duplicate id is refused. Its squad stock has
-    /// <paramref name="squads"/>' types (none when null) and starts with <paramref name="garrisons"/>.
+    /// <paramref name="squads"/>' types (none when null) and starts with <paramref name="garrisons"/>; its economy starts from
+    /// <paramref name="economy"/> (none when null).
     /// </summary>
     public LogisticsNetwork(IEnumerable<NodeSeed> seeds, OwnerRules rules, long hour, Action<string> log, SquadCatalog? squads = null,
-        IEnumerable<GarrisonSeed>? garrisons = null)
+        IEnumerable<GarrisonSeed>? garrisons = null, EconomySetup? economy = null)
     {
         Hour = hour;
         foreach (var seed in seeds)
@@ -53,7 +56,13 @@ public sealed class LogisticsNetwork
 
         Squads = new SquadStock(this, squads ?? SquadCatalog.Empty);
         Squads.Seed(garrisons ?? []);
+        Economy = new Economy(this, economy ?? EconomySetup.Empty);
     }
+
+    /// <summary>
+    /// The network's economy: goods, deposits and facilities (docs/economy.md).
+    /// </summary>
+    public Economy Economy { get; }
 
     /// <summary>
     /// The network's squad stock (docs/squad-stock.md).
@@ -69,7 +78,7 @@ public sealed class LogisticsNetwork
     /// The seeds of the vanilla towns (<see cref="VanillaNodes"/>): ownable towns, and nests, markers and points of interest as destroyable.
     /// </summary>
     public static IEnumerable<NodeSeed> Vanilla(IEnumerable<VanillaNode> nodes) =>
-        nodes.Select(n => new NodeSeed(n.Id, n.Name, n.Ownable ? NodeKind.Ownable : NodeKind.Destroyable, n.Owner, n.AllowedOwners));
+        nodes.Select(n => new NodeSeed(n.Id, n.Name, n.Ownable ? NodeKind.Ownable : NodeKind.Destroyable, n.Owner, n.AllowedOwners, n.Kind));
 
     /// <summary>
     /// Every node as dependents read it, sorted by id.
@@ -189,8 +198,8 @@ public sealed class LogisticsNetwork
     }
 
     /// <summary>
-    /// Moves the network's clock to <paramref name="hour"/>: penalties ending at or before it end (<see cref="PenaltyEnded"/>). An earlier hour
-    /// changes nothing.
+    /// Moves the network's clock to <paramref name="hour"/>: penalties ending at or before it end (<see cref="PenaltyEnded"/>), knocked-out people
+    /// recover, and the economy runs its hours and days (<see cref="Economy.AdvanceTo"/>). An earlier hour changes nothing.
     /// </summary>
     public void AdvanceTo(long hour)
     {
@@ -206,6 +215,7 @@ public sealed class LogisticsNetwork
         }
 
         Squads.Recover(hour);
+        Economy.AdvanceTo(hour);
     }
 
     #endregion
@@ -254,7 +264,8 @@ public sealed class LogisticsNetwork
     #region Hash
 
     /// <summary>
-    /// Adds the network's state to a world's state hash: the clock, every node's holder, state and penalty, the squad stock, and the queued events.
+    /// Adds the network's state to a world's state hash: the clock, every node's holder, state and penalty, the squad stock, the economy, and the
+    /// queued events.
     /// </summary>
     public void Hash(ref StateHasher hasher)
     {
@@ -268,6 +279,7 @@ public sealed class LogisticsNetwork
         }
 
         Squads.Hash(ref hasher);
+        Economy.Hash(ref hasher);
 
         hasher.Add(_events.Count);
         foreach (var e in _events) hasher.Add(Rng.StableHash(e.ToString()));

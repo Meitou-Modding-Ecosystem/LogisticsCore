@@ -45,8 +45,8 @@ so **1 Dust Bandit = 70 cats** (`SquadPrices`).
 
 - A person's worth is their type's points per head scaled by their tier's factor over the type's base tier's: a Holy Army Patrol veteran
   (573) promoted to elite is worth 1,146. Hire price = worth x 0.7 cats.
-- Maintenance is reported per node (`StockSummary.MaintenanceCatsPerWeek`) before the faction factor; Logistics Core charges nothing until goods
-  exist (LogisticsCore #47). Food upkeep is by heads and comes with goods too.
+- Maintenance is reported per node (`StockSummary.MaintenanceCatsPerWeek`) before the faction factor; Logistics Core charges nothing. Drink and
+  food upkeep by heads are not charged yet either: goods exist ([economy.md](economy.md)) but people don't eat them before Logistics Core 0.3.
 
 ## Garrisons
 
@@ -74,5 +74,5 @@ Each answers a `StockResult` (`Done`, `UnknownNode`, `UnknownSquadType`, `Unknow
 `FindSquadType(id)`, `People(node)`, `Person(id)`, `Stock(node)` (ready and knocked out, points, cats, maintenance, counts by type and tier).
 A capture leaves the stock where it is: the war layer decides what happens to the old holder's people.
 
-The stock enters the state hash and the save (schema 2: each node's people, the next id). A saved person of a type the world lacks is dropped,
+The stock enters the state hash and the save (schema 2 and later: each node's people, the next id). A saved person of a type the world lacks is dropped,
 logged; a saved node the world lacks keeps its people verbatim.

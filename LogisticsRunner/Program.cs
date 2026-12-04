@@ -3,7 +3,9 @@ using Meitou.Content;
 
 // dotnet run --project LogisticsRunner -- [--days N] [--towns N] [--nests N] [--seed N] [--save-at HOUR]   (docs/balance-runner.md)
 // dotnet run --project LogisticsRunner -- stock [--mods] [--out FILE]   (squad stock on the real map; needs the game install)
+// dotnet run --project LogisticsRunner -- economy [--mods] [--days N] [--out FILE]   (the economy on the real map; needs the game install)
 if (args.Length > 0 && args[0] == "stock") return Stock(args[1..]);
+if (args.Length > 0 && args[0] == "economy") return Economy(args[1..]);
 
 var options = new RunOptions();
 for (int i = 0; i + 1 < args.Length; i += 2)
@@ -47,10 +49,32 @@ static int Stock(string[] args)
         return 2;
     }
 
-    int outAt = Array.IndexOf(args, "--out");
     var map = StockReport.Load(install, args.Contains("--mods"), m => Console.Error.WriteLine(m));
-    string report = StockReport.Write(map);
+    Emit(args, StockReport.Write(map));
+    return 0;
+}
+
+// The economy report of the real map (docs/balance-runner.md "Economy on the real map").
+static int Economy(string[] args)
+{
+    var install = GameInstall.Locate();
+    if (install is null)
+    {
+        Console.Error.WriteLine("No Kenshi install found (KENSHI_PATH or meitou.local.json).");
+        return 2;
+    }
+
+    int daysAt = Array.IndexOf(args, "--days");
+    int days = daysAt >= 0 && daysAt + 1 < args.Length ? int.Parse(args[daysAt + 1]) : 30;
+    var map = StockReport.Load(install, args.Contains("--mods"), m => Console.Error.WriteLine(m));
+    Emit(args, EconomyReport.Write(map, days));
+    return 0;
+}
+
+// Writes a report to --out's file, else the console.
+static void Emit(string[] args, string report)
+{
+    int outAt = Array.IndexOf(args, "--out");
     if (outAt >= 0 && outAt + 1 < args.Length) File.WriteAllText(args[outAt + 1], report);
     else Console.Write(report);
-    return 0;
 }

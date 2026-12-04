@@ -35,7 +35,7 @@ public static class StockReport
         var db = GameDatabase.Load(order);
         var levels = mods ? WorldLevelData.Load(install, order) : WorldLevelData.LoadBaseGame(install);
         var data = PopulationData.Create(db, levels.Towns().ToList());
-        var network = LogisticsCoreEntry.VanillaNetwork(data, new OwnerRules(), new SquadRules(), BalanceRunner.StartHour, log);
+        var network = LogisticsCoreEntry.VanillaNetwork(data, new OwnerRules(), new SquadRules(), new EconomyRules(), BalanceRunner.StartHour, log);
         return new RealMap(network, VanillaSquads.Types(db), db, mods);
     }
 

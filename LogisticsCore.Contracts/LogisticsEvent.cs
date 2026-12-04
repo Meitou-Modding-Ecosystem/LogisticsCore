@@ -18,6 +18,13 @@ namespace Logistics;
 [JsonDerivedType(typeof(PersonDied), "person-died")]
 [JsonDerivedType(typeof(PersonMoved), "person-moved")]
 [JsonDerivedType(typeof(TierChanged), "tier-changed")]
+[JsonDerivedType(typeof(FacilityStarted), "facility-started")]
+[JsonDerivedType(typeof(FacilityReady), "facility-ready")]
+[JsonDerivedType(typeof(FacilityWrecked), "facility-wrecked")]
+[JsonDerivedType(typeof(FacilityRemoved), "facility-removed")]
+[JsonDerivedType(typeof(WorkersHit), "workers-hit")]
+[JsonDerivedType(typeof(WorkerBack), "worker-back")]
+[JsonDerivedType(typeof(UpkeepMissed), "upkeep-missed")]
 public abstract record LogisticsEvent(long Hour, string NodeId);
 
 /// <summary>
@@ -79,3 +86,41 @@ public sealed record PersonMoved(long Hour, string NodeId, long Person, string T
 /// A stocked person's tier changed from <paramref name="From"/> to <paramref name="To"/> (drill, a fight, bought, or slipped for unpaid maintenance).
 /// </summary>
 public sealed record TierChanged(long Hour, string NodeId, long Person, Tier From, Tier To) : LogisticsEvent(Hour, NodeId);
+
+/// <summary>
+/// Work on a facility began: built new (<paramref name="From"/> null), rebuilt after a wreck (<paramref name="From"/> = <paramref name="Type"/>) or
+/// converted from <paramref name="From"/>. It is ready at <paramref name="ReadyAtHour"/>.
+/// </summary>
+public sealed record FacilityStarted(long Hour, string NodeId, long Facility, string Type, long ReadyAtHour, string? From)
+    : LogisticsEvent(Hour, NodeId);
+
+/// <summary>
+/// A facility's building, rebuilding or conversion finished: it works as <paramref name="Type"/>.
+/// </summary>
+public sealed record FacilityReady(long Hour, string NodeId, long Facility, string Type) : LogisticsEvent(Hour, NodeId);
+
+/// <summary>
+/// A facility was wrecked; it makes nothing until rebuilt.
+/// </summary>
+public sealed record FacilityWrecked(long Hour, string NodeId, long Facility, string Type) : LogisticsEvent(Hour, NodeId);
+
+/// <summary>
+/// A facility was taken down and its slot is free.
+/// </summary>
+public sealed record FacilityRemoved(long Hour, string NodeId, long Facility, string Type) : LogisticsEvent(Hour, NodeId);
+
+/// <summary>
+/// A facility's workers were hit: <paramref name="KnockedOut"/> knocked out, <paramref name="Killed"/> killed.
+/// </summary>
+public sealed record WorkersHit(long Hour, string NodeId, long Facility, int KnockedOut, int Killed) : LogisticsEvent(Hour, NodeId);
+
+/// <summary>
+/// A facility has a worker back: recovered from a knockout, or a replacement for one killed (<paramref name="Replaced"/>).
+/// </summary>
+public sealed record WorkerBack(long Hour, string NodeId, long Facility, bool Replaced) : LogisticsEvent(Hour, NodeId);
+
+/// <summary>
+/// A facility's weekly upkeep went unpaid: the node was <paramref name="Short"/> units of <paramref name="Good"/> short. It makes half until the
+/// next upkeep is paid.
+/// </summary>
+public sealed record UpkeepMissed(long Hour, string NodeId, long Facility, string Good, double Short) : LogisticsEvent(Hour, NodeId);

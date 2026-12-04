@@ -4,7 +4,7 @@ using Meitou.Content;
 namespace Logistics.Core.Tests;
 
 /// <summary>
-/// Squad stock seeded from the real base game (docs/squad-stock.md); skipped without a game install.
+/// Squad stock and the economy seeded from the real base game (docs/squad-stock.md, docs/economy.md); skipped without a game install.
 /// </summary>
 public class RealMapTests
 {
@@ -26,5 +26,28 @@ public class RealMapTests
         var holy = map.Network.Nodes().Where(n => n.Owner is { } o && map.Db.Find(o)?.Name == "The Holy Nation" && n.Kind == NodeKind.Ownable).ToList();
         Assert.NotEmpty(holy);
         Assert.True(holy.Sum(n => map.Network.Squads.Summary(n.Id)!.Ready) > 500);
+    }
+
+    [Fact]
+    public void The_base_game_matches_every_deposit_town_and_only_the_eight_producing_factions_start_with_facilities()
+    {
+        var install = GameInstall.Locate();
+        Assert.SkipWhen(install is null, "No Kenshi install.");
+
+        var map = StockReport.Load(install!, mods: false, _ => { });
+        var network = map.Network;
+        var names = network.Nodes().Select(n => n.Name).ToHashSet(StringComparer.Ordinal);
+        string Name(string? id) => id is null ? "" : map.Db.Find(id)?.Name ?? id;
+
+        Assert.All(VanillaEconomy.DepositsByTown.Keys, town => Assert.Contains(town, names));
+        var producers = network.Nodes()
+            .Where(n => network.Economy.Facilities(n.Id).Count > 0)
+            .Select(n => Name(n.Owner))
+            .ToHashSet(StringComparer.Ordinal);
+        Assert.Equal(8, producers.Count);
+        Assert.Contains("The Holy Nation", producers);
+        Assert.Contains("Cannibals", producers);
+        Assert.DoesNotContain(network.Nodes(), n => Name(n.Owner) == "The Holy Nation"
+            && network.Economy.Facilities(n.Id).Any(f => f.Type == "vanilla:dryshed"));
     }
 }

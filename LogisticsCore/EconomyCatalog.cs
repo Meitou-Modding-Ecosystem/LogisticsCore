@@ -1,0 +1,221 @@
+using Meitou.Data.Gameplay;
+
+namespace Logistics.Core;
+
+/// <summary>
+/// The economy's goods and facility types, and the rules that place facilities (docs/economy.md): slots per kind of town, the chain rule, and the
+/// numbers for upkeep, building and workers. <see cref="Draft18"/> is the plan's goods list (Draft 18, revised) with draft prices.
+/// </summary>
+public sealed class EconomyCatalog
+{
+    #region Numbers
+
+    /// <summary>
+    /// Units a farm deposit (grain, produce, meat, fibre, hemp) yields a day.
+    /// </summary>
+    public const double FarmYield = 6;
+
+    /// <summary>
+    /// Units a mine deposit (iron, copper, stone, salvage) yields a day.
+    /// </summary>
+    public const double MineYield = 4;
+
+    /// <summary>
+    /// Workers a facility has.
+    /// </summary>
+    public const int Workers = 2;
+
+    /// <summary>
+    /// Building materials each facility that pays upkeep takes from its node every 7 days.
+    /// </summary>
+    public const double UpkeepBmat = 2;
+
+    /// <summary>
+    /// Food a replacement worker costs, taken from the node's stock.
+    /// </summary>
+    public const double ReplacementFood = 5;
+
+    /// <summary>
+    /// Hours before a killed worker can be replaced.
+    /// </summary>
+    public const long ReplacementHours = 48;
+
+    /// <summary>
+    /// What a new facility, or a rebuild in place, takes from its node: building materials, steel, and the days it takes (a range, before the
+    /// faction factor).
+    /// </summary>
+    public static readonly BuildCost Build = new(20, 10, 7, 14);
+
+    /// <summary>
+    /// What a conversion to another type takes.
+    /// </summary>
+    public static readonly BuildCost Convert = new(10, 5, 4, 7);
+
+    /// <summary>
+    /// The good upkeep is paid in.
+    /// </summary>
+    public const string Bmat = "vanilla:bmat";
+
+    /// <summary>
+    /// The good building takes besides building materials.
+    /// </summary>
+    public const string Steel = "vanilla:steel";
+
+    /// <summary>
+    /// The good replacement workers cost.
+    /// </summary>
+    public const string Food = "vanilla:food";
+
+    /// <summary>
+    /// How many facilities a node of <paramref name="site"/> holds: towns 3, military bases 2 (arms work only), villages, outposts, slave camps and
+    /// prisons 1, anything else (ruins, nests, an unknown kind) none.
+    /// </summary>
+    public static int SlotsOf(TownType? site) => site switch
+    {
+        TownType.Town => 3,
+        TownType.Military => 2,
+        TownType.Village or TownType.Outpost or TownType.SlaveCamp or TownType.Prison => 1,
+        _ => 0,
+    };
+
+    #endregion
+
+    #region Types
+
+    /// <summary>
+    /// The goods by id.
+    /// </summary>
+    readonly SortedDictionary<string, GoodType> _goods = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The facility types by id.
+    /// </summary>
+    readonly SortedDictionary<string, FacilityType> _facilities = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// For each facility type, the types that eat its output.
+    /// </summary>
+    readonly Dictionary<string, HashSet<string>> _feeds = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// A catalog of <paramref name="goods"/> and <paramref name="facilities"/>. A recipe naming a good the catalog lacks is refused.
+    /// </summary>
+    public EconomyCatalog(IEnumerable<GoodType> goods, IEnumerable<FacilityType> facilities)
+    {
+        foreach (var g in goods) _goods.Add(g.Id, g);
+        foreach (var f in facilities)
+        {
+            if (!_goods.ContainsKey(f.Output) || f.Inputs.SelectMany(i => i.Options).Any(o => !_goods.ContainsKey(o.Good)))
+                throw new ArgumentException($"Facility type {f.Id} names a good the catalog lacks.", nameof(facilities));
+
+            _facilities.Add(f.Id, f);
+        }
+
+        foreach (var f in _facilities.Values)
+            _feeds[f.Id] = [.. _facilities.Values.Where(h => h.Inputs.Any(i => i.Options.Any(o => o.Good == f.Output))).Select(h => h.Id)];
+    }
+
+    /// <summary>
+    /// A catalog with no goods: an economy that does nothing.
+    /// </summary>
+    public static EconomyCatalog Empty { get; } = new([], []);
+
+    /// <summary>
+    /// Every good, sorted by id.
+    /// </summary>
+    public IReadOnlyList<GoodType> Goods => [.. _goods.Values];
+
+    /// <summary>
+    /// Every facility type, sorted by id.
+    /// </summary>
+    public IReadOnlyList<FacilityType> Facilities => [.. _facilities.Values];
+
+    /// <summary>
+    /// The good with <paramref name="id"/>; null when there is none.
+    /// </summary>
+    public GoodType? Good(string id) => _goods.GetValueOrDefault(id);
+
+    /// <summary>
+    /// The facility type with <paramref name="id"/>; null when there is none.
+    /// </summary>
+    public FacilityType? Facility(string id) => _facilities.GetValueOrDefault(id);
+
+    /// <summary>
+    /// Whether <paramref name="type"/> may stand beside every one of <paramref name="others"/>: none of them eats its output or makes one of its
+    /// inputs (the chain rule: a node holds no two links of one chain, so goods have to travel).
+    /// </summary>
+    public bool ChainAllows(IEnumerable<string> others, string type) =>
+        others.All(o => !Feeds(type, o) && !Feeds(o, type));
+
+    /// <summary>
+    /// Whether <paramref name="maker"/>'s output is an input of <paramref name="eater"/>.
+    /// </summary>
+    bool Feeds(string maker, string eater) => _feeds.TryGetValue(maker, out var eaters) && eaters.Contains(eater);
+
+    #endregion
+
+    #region Draft 18
+
+    /// <summary>
+    /// The plan's goods (Draft 18, revised) with draft prices per unit (vanilla base values), and its ten facility types.
+    /// </summary>
+    public static EconomyCatalog Draft18 { get; } = new(Draft18Goods(), Draft18Facilities());
+
+    /// <summary>
+    /// The goods.
+    /// </summary>
+    static IEnumerable<GoodType> Draft18Goods()
+    {
+        (string Name, GoodTier Tier, double Cats)[] goods =
+        [
+            ("grain", GoodTier.Raw, 4), ("produce", GoodTier.Raw, 4), ("meat", GoodTier.Raw, 6), ("fibre", GoodTier.Raw, 5),
+            ("hemp", GoodTier.Raw, 6), ("iron", GoodTier.Raw, 8), ("copper", GoodTier.Raw, 8), ("stone", GoodTier.Raw, 3),
+            ("salvage", GoodTier.Raw, 20),
+            ("food", GoodTier.Processed, 10), ("fabric", GoodTier.Processed, 20), ("steel", GoodTier.Processed, 30), ("bmat", GoodTier.Processed, 15),
+            ("weapons", GoodTier.Finished, 100), ("armour", GoodTier.Finished, 100), ("medicine", GoodTier.Finished, 50),
+            ("drink", GoodTier.Finished, 25), ("hashish", GoodTier.Finished, 60), ("electronics", GoodTier.Finished, 150),
+        ];
+        return goods.Select(g => new GoodType(Id(g.Name), g.Name, g.Tier, g.Cats));
+    }
+
+    /// <summary>
+    /// The facility types: output, cap a day with both workers, inputs (units per unit made).
+    /// </summary>
+    static IEnumerable<FacilityType> Draft18Facilities()
+    {
+        yield return Type("kitchen", "food", 30, arms: false, upkeep: false, In(("grain", 2), ("produce", 2.5), ("meat", 1)));
+        yield return Type("brewery", "drink", 8, arms: false, upkeep: false, In(("grain", 2), ("produce", 2)));
+        yield return Type("loom", "fabric", 10, arms: false, upkeep: true, In(("fibre", 1), ("hemp", 1)));
+        yield return Type("refinery", "steel", 10, arms: false, upkeep: true, In(("iron", 1)));
+        yield return Type("mill", "bmat", 10, arms: false, upkeep: true, In(("stone", 1)), In(("copper", 0.5)));
+        yield return Type("smithy", "weapons", 4, arms: true, upkeep: true, In(("steel", 1)), In(("fabric", 0.5)));
+        yield return Type("armoury", "armour", 4, arms: true, upkeep: true, In(("steel", 1)), In(("fabric", 1)));
+        yield return Type("clinic", "medicine", 4, arms: true, upkeep: true, In(("fabric", 1)), In(("fibre", 1), ("hemp", 1)));
+        yield return Type("workshop", "electronics", 3, arms: false, upkeep: true, In(("copper", 1)), In(("salvage", 1)));
+        yield return Type("dryshed", "hashish", 6, arms: false, upkeep: true, In(("hemp", 2)));
+    }
+
+    /// <summary>
+    /// The id of a Draft 18 good or facility type.
+    /// </summary>
+    public static string Id(string name) => "vanilla:" + name;
+
+    /// <summary>
+    /// A Draft 18 facility type.
+    /// </summary>
+    static FacilityType Type(string name, string output, double cap, bool arms, bool upkeep, params RecipeInput[] inputs) =>
+        new(Id(name), name, Id(output), cap, inputs, arms, upkeep);
+
+    /// <summary>
+    /// A recipe input fed by any of <paramref name="options"/>.
+    /// </summary>
+    static RecipeInput In(params (string Good, double PerOutput)[] options) => new([.. options.Select(o => new RecipeOption(Id(o.Good), o.PerOutput))]);
+
+    #endregion
+}
+
+/// <summary>
+/// What building takes: <see cref="Bmat"/> building materials and <see cref="Steel"/> steel from the node's stock, and between
+/// <see cref="MinDays"/> and <see cref="MaxDays"/> days before the faction factor.
+/// </summary>
+public sealed record BuildCost(double Bmat, double Steel, int MinDays, int MaxDays);
