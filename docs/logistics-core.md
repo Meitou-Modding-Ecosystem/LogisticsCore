@@ -1,36 +1,38 @@
 # Logistics Core (the mod)
 
 The `logistics.core` mod (folder `LogisticsCore/`, Meitou-Modding-Ecosystem/LogisticsCore#32): the node network that War Orchestration and its
-implementations build on. Neutral machinery: nodes, their allowed owners, captures, the refused-flip penalty, events and the save. Stock,
-deposits, facilities, squads and transports come with Meitou-Modding-Ecosystem/RivalryCore#106-#109 and #117.
+implementations build on. Neutral machinery: nodes, their allowed owners, captures, the refused-flip penalty, squad stock
+([squad-stock.md](squad-stock.md)), events and the save. Goods, deposits, facilities and transports come with LogisticsCore #47 and #33.
 
 ## Assemblies
 
 | Assembly | What | Exported |
 | --- | --- | --- |
-| `LogisticsCore.Contracts.dll` | `ILogisticsApi`, `ILogisticsMod`, `NodeInfo`, `NodeKind`, `NodeState`, `CaptureResult`, the events. No engine types | yes (the versioned contract) |
-| `LogisticsCore.dll` | the entry `Logistics.Core.LogisticsCoreEntry`, the network, the tick system, the save | yes (the entry) |
-| `LogisticsSeed.dll` | vanilla node seeding ([vanilla-nodes.md](vanilla-nodes.md)) | no (private) |
+| `LogisticsCore.Contracts.dll` | `ILogisticsApi`, `ILogisticsMod`, `NodeInfo`, `NodeKind`, `NodeState`, `CaptureResult`, the squad records (`SquadType`, `StockedPerson`, `StockSummary`, `Tier`, `SquadPrices`, ...), the events. No engine types | yes (the versioned contract) |
+| `LogisticsCore.dll` | the entry `Logistics.Core.LogisticsCoreEntry`, the network, the squad stock, the tick system, the save | yes (the entry) |
+| `LogisticsSeed.dll` | vanilla node seeding ([vanilla-nodes.md](vanilla-nodes.md)), vanilla squad types and garrisons ([squad-stock.md](squad-stock.md)) | no (private) |
 
-A breaking change to `LogisticsCore.Contracts` is a major version bump.
+A breaking change to `LogisticsCore.Contracts` is a major version bump (a minor one while the version is 0.x).
 
 ## Using Logistics Core
 
 ```csharp
-// meitou.json: "dependencies": { "logistics.core": ">=0.1.0 <0.2.0" }; reference LogisticsCore.Contracts with Private="false".
+// meitou.json: "dependencies": { "logistics.core": ">=0.2.0 <0.3.0" }; reference LogisticsCore.Contracts with Private="false".
 public void Initialize(ModContext c)
 {
     var logistics = c.Dependency<ILogisticsApi>("logistics.core")!.For(c.Id);
     logistics.AllowOwner("town:9-rebirth-INGAME", "my-faction-id");
     logistics.Subscribe($"{c.Id}:captures", order: 0, e => { if (e is OwnerChanged o) Queue(o); });
+    logistics.SetSquadValue("vanilla:1406-gamedata.base", 650);           // Holy Army Patrol, per head
+    logistics.DefineSquadType($"{c.Id}:levy", "Levy", null, "my-faction-id", heads: 6, pointsPerHead: 200, Tier.Recruit);
 }
 ```
 
 - `For(modId)` gives the dependent's handle. Ids it registers are `<modId>:<name>`; a wrong prefix or a duplicate throws.
-- `AllowOwner`, `DisallowOwner` and `Subscribe` are for `Initialize` only: the first world built closes registration and they throw after.
-  A dependent whose `Initialize` fails loses all three (`IModDependents.DependentFailed`).
-- `RequestCapture` is for a serial phase of a running world; it throws when no world runs. `Nodes()`, `Node(id)` and `IsPenalized(id)` read the
-  running world and are empty before one exists.
+- `AllowOwner`, `DisallowOwner`, `Subscribe`, `DefineSquadType`, `SetSquadValue` and `SetGarrison` are for `Initialize` only: the first world
+  built closes registration and they throw after. A dependent whose `Initialize` fails loses them all (`IModDependents.DependentFailed`).
+- `RequestCapture` and the squad commands (`AddPeople`, `KnockOut`, `Kill`, `Move`, `SetTier`) are for a serial phase of a running world; they
+  throw when no world runs. `Nodes()`, `Node(id)`, `IsPenalized(id)` and the squad reads read the running world and are empty before one exists.
 
 ## Nodes and owners
 
@@ -65,21 +67,25 @@ implementations) to hold back; `PenaltyEnded` is raised when it runs out.
 
 ## Events
 
-`OwnerChanged`, `CaptureRefused`, `PenaltyStarted`, `PenaltyEnded` (each with the game hour and node id). Queued when they happen and delivered
+`OwnerChanged`, `CaptureRefused`, `PenaltyStarted`, `PenaltyEnded`, and the squad stock's `PeopleAdded`, `PersonKnockedOut`,
+`PersonRecovered`, `PersonDied`, `PersonMoved`, `TierChanged` (each with the game hour and node id). Queued when they happen and delivered
 in Logistics Core's serial step, in queue order, to every handler in (`order`, handler id) order. Handlers may only queue commands. One that throws
 is logged and dropped for that world.
 
 ## Tick
 
 One system, `logistics.core/network`, after the population (`SystemAnchor.AfterPart(StandardParts.Population)`). `IWorldReady` sets its clock to
-the world's game hour; each slow-world step moves the clock to the whole game hour (ending penalties) and delivers the queued events. Its state
-(clock, every node's owner, state and penalty, the queued events) enters `World.StateHash` (`IStateHashed`).
+the world's game hour; each slow-world step moves the clock to the whole game hour (ending penalties, recovering knocked-out people) and delivers
+the queued events. Its state (clock, every node's owner, state and penalty, the squad stock, the queued events) enters `World.StateHash`
+(`IStateHashed`).
 
 ## Save
 
-An `IModSaveData` sidecar, JSON: `schema` (1), `hour`, `nodes` (`id`, `owner`, `state`, `penaltyUntil`) and the queued `events`.
+An `IModSaveData` sidecar, JSON: `schema` (2), `hour`, `nextPerson`, `nodes` (`id`, `owner`, `state`, `penaltyUntil`, `people`: `id`, `type`,
+`faction`, `tier`, `recoversAt`) and the queued `events`.
 
-- A saved node the world lacks (its mod is gone) is kept verbatim and written with the next save.
+- A saved node the world lacks (its mod is gone) is kept verbatim, people included, and written with the next save.
+- A schema 1 save (before squad stock) keeps the stock as seeded. A saved person of a squad type the world lacks is dropped, logged.
 - A saved owner that is no longer allowed (the dependent that allowed it is gone) reverts to the node's seeded owner, logged.
 - A schema newer than this build reads leaves the network as seeded, logged.
 

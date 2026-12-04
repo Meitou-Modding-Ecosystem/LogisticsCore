@@ -70,4 +70,4 @@ A `needs-release` label means the merged change only reaches players after promo
 ## This repo
 
 - Logistics Core (`logistics.core`), a framework: War Orchestration and Bast Front lock it. A change to its public API is a minor bump with
-  a **Dependents** section (skill, "A framework release breaks dependents"). Docs `docs/vanilla-nodes.md`, `docs/vanilla-edges.md`.
+  a **Dependents** section (skill, "A framework release breaks dependents"). Docs `docs/vanilla-nodes.md`, `docs/vanilla-edges.md`, `docs/squad-stock.md`.

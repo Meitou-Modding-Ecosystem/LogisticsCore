@@ -22,6 +22,11 @@ public sealed class LogisticsCoreEntry : IMod, ILogisticsApi, IModDependents
     readonly OwnerRules _rules = new();
 
     /// <summary>
+    /// The dependents' squad types, values and garrisons.
+    /// </summary>
+    readonly SquadRules _squadRules = new();
+
+    /// <summary>
     /// The dependents' event handlers.
     /// </summary>
     readonly Subscriptions _subscriptions = new();
@@ -49,14 +54,28 @@ public sealed class LogisticsCoreEntry : IMod, ILogisticsApi, IModDependents
     }
 
     /// <summary>
-    /// A world's system: registration closes, the vanilla towns are seeded with the dependents' owner changes.
+    /// A world's system: registration closes, the vanilla towns are seeded with the dependents' owner changes and the squad stock with the vanilla
+    /// garrisons and the dependents' squad registrations.
     /// </summary>
     LogisticsSystem Build(SystemBuildContext context) => Build(NetworkFor(context.Data));
 
     /// <summary>
     /// The network of a world's population data, at its first hour unknown (0) until the system's first step.
     /// </summary>
-    LogisticsNetwork NetworkFor(PopulationData data) => new(LogisticsNetwork.Vanilla(VanillaNodes.Build(data)), _rules, 0, _log);
+    LogisticsNetwork NetworkFor(PopulationData data) => VanillaNetwork(data, _rules, _squadRules, 0, _log);
+
+    /// <summary>
+    /// The network of a world's population data at <paramref name="hour"/>: the vanilla towns with <paramref name="rules"/>, the vanilla squad types
+    /// and garrisons with <paramref name="squadRules"/> (also how the runner seeds the real map).
+    /// </summary>
+    internal static LogisticsNetwork VanillaNetwork(PopulationData data, OwnerRules rules, SquadRules squadRules, long hour, Action<string> log)
+    {
+        var seeds = LogisticsNetwork.Vanilla(VanillaNodes.Build(data)).ToList();
+        var catalog = SquadCatalog.Build(VanillaSquads.Types(data.Db), squadRules, log);
+        var nodeIds = new HashSet<string>(seeds.Select(s => s.Id), StringComparer.Ordinal);
+        var garrisons = catalog.Garrisons(VanillaSquads.Garrisons(data), squadRules, nodeIds, log);
+        return new LogisticsNetwork(seeds, rules, hour, log, catalog, garrisons);
+    }
 
     /// <summary>
     /// The system of <paramref name="network"/>, which becomes the running world's (also how the tests and the runner build one).
@@ -64,6 +83,7 @@ public sealed class LogisticsCoreEntry : IMod, ILogisticsApi, IModDependents
     internal LogisticsSystem Build(LogisticsNetwork network)
     {
         _rules.Freeze();
+        _squadRules.Freeze();
         _subscriptions.Freeze();
         _current = new LogisticsSystem(network, _subscriptions.ForWorld(_log), _log);
         return _current;
@@ -73,6 +93,11 @@ public sealed class LogisticsCoreEntry : IMod, ILogisticsApi, IModDependents
     /// The owner changes, for building a network outside a world.
     /// </summary>
     internal OwnerRules Rules => _rules;
+
+    /// <summary>
+    /// The squad registrations, for building a network outside a world.
+    /// </summary>
+    internal SquadRules SquadRules => _squadRules;
 
     /// <inheritdoc />
     public ILogisticsMod For(string modId)
@@ -92,9 +117,25 @@ public sealed class LogisticsCoreEntry : IMod, ILogisticsApi, IModDependents
     public bool IsPenalized(string nodeId) => _current?.Network.IsPenalized(nodeId) ?? false;
 
     /// <inheritdoc />
+    public IReadOnlyList<SquadType> SquadTypes() => _current?.Network.Squads.Catalog.All ?? [];
+
+    /// <inheritdoc />
+    public SquadType? FindSquadType(string squadTypeId) => _current?.Network.Squads.Catalog.Find(squadTypeId);
+
+    /// <inheritdoc />
+    public IReadOnlyList<StockedPerson> People(string nodeId) => _current?.Network.Squads.People(nodeId) ?? [];
+
+    /// <inheritdoc />
+    public StockedPerson? Person(long personId) => _current?.Network.Squads.Find(personId);
+
+    /// <inheritdoc />
+    public StockSummary? Stock(string nodeId) => _current?.Network.Squads.Summary(nodeId);
+
+    /// <inheritdoc />
     public void DependentFailed(string modId)
     {
         _rules.Remove(modId);
+        _squadRules.Remove(modId);
         _subscriptions.Remove(modId);
         _handles.Remove(modId);
     }
@@ -118,10 +159,38 @@ public sealed class LogisticsCoreEntry : IMod, ILogisticsApi, IModDependents
             core._subscriptions.Add(modId, handlerId, order, handler);
 
         /// <inheritdoc />
-        public CaptureResult RequestCapture(string nodeId, string faction)
-        {
-            var network = core._current?.Network ?? throw new InvalidOperationException("No world is running.");
-            return network.RequestCapture(nodeId, faction);
-        }
+        public CaptureResult RequestCapture(string nodeId, string faction) => Running.RequestCapture(nodeId, faction);
+
+        /// <inheritdoc />
+        public void DefineSquadType(string squadTypeId, string name, string? template, string? faction, double heads, double pointsPerHead,
+            Tier baseTier) => core._squadRules.Define(modId, squadTypeId, name, template, faction, heads, pointsPerHead, baseTier);
+
+        /// <inheritdoc />
+        public void SetSquadValue(string squadTypeId, double pointsPerHead, Tier? baseTier = null) =>
+            core._squadRules.SetValue(modId, squadTypeId, pointsPerHead, baseTier);
+
+        /// <inheritdoc />
+        public void SetGarrison(string nodeId, string squadTypeId, int squads) => core._squadRules.SetGarrison(modId, nodeId, squadTypeId, squads);
+
+        /// <inheritdoc />
+        public StockResult AddPeople(string nodeId, string squadTypeId, int count, Tier? tier = null, string? faction = null) =>
+            Running.Squads.Add(nodeId, squadTypeId, count, tier, faction);
+
+        /// <inheritdoc />
+        public StockResult KnockOut(long personId, long hours) => Running.Squads.KnockOut(personId, hours);
+
+        /// <inheritdoc />
+        public StockResult Kill(long personId) => Running.Squads.Kill(personId);
+
+        /// <inheritdoc />
+        public StockResult Move(long personId, string toNodeId) => Running.Squads.Move(personId, toNodeId);
+
+        /// <inheritdoc />
+        public StockResult SetTier(long personId, Tier tier) => Running.Squads.SetTier(personId, tier);
+
+        /// <summary>
+        /// The running world's network; throws when no world runs.
+        /// </summary>
+        LogisticsNetwork Running => core._current?.Network ?? throw new InvalidOperationException("No world is running.");
     }
 }

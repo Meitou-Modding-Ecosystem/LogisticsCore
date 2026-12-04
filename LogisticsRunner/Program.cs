@@ -1,6 +1,10 @@
 using Logistics.Runner;
+using Meitou.Content;
 
 // dotnet run --project LogisticsRunner -- [--days N] [--towns N] [--nests N] [--seed N] [--save-at HOUR]   (docs/balance-runner.md)
+// dotnet run --project LogisticsRunner -- stock [--mods] [--out FILE]   (squad stock on the real map; needs the game install)
+if (args.Length > 0 && args[0] == "stock") return Stock(args[1..]);
+
 var options = new RunOptions();
 for (int i = 0; i + 1 < args.Length; i += 2)
 {
@@ -32,3 +36,21 @@ if (options.SaveAtHour is not null)
 
 Console.WriteLine($"hash {report.Hash:X16}");
 return 0;
+
+// The squad stock report of the real map (docs/balance-runner.md "Squad stock on the real map").
+static int Stock(string[] args)
+{
+    var install = GameInstall.Locate();
+    if (install is null)
+    {
+        Console.Error.WriteLine("No Kenshi install found (KENSHI_PATH or meitou.local.json).");
+        return 2;
+    }
+
+    int outAt = Array.IndexOf(args, "--out");
+    var map = StockReport.Load(install, args.Contains("--mods"), m => Console.Error.WriteLine(m));
+    string report = StockReport.Write(map);
+    if (outAt >= 0 && outAt + 1 < args.Length) File.WriteAllText(args[outAt + 1], report);
+    else Console.Write(report);
+    return 0;
+}
