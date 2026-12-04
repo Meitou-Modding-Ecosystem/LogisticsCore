@@ -1,0 +1,78 @@
+# Squad stock
+
+Logistics Core stocks squads at nodes as people (Meitou-Modding-Ecosystem/LogisticsCore#46): every vanilla squad template is a squad type with a
+baseline value, every town starts with its resident squads, and each stocked person has a tier and a state. War Orchestration, Dustlife and other
+mods use these types and numbers, overwrite them, or add their own. Logistics Core decides nothing: it keeps the stock, prices it and saves it.
+Moving squads over edges (transports) and spawning them in the world come with Logistics Core 0.3.
+
+## Squad types
+
+| Source | Id | Points per head |
+| --- | --- | --- |
+| Every SQUAD_TEMPLATE and UNIQUE_SQUAD_TEMPLATE of the loaded game | `vanilla:<template id>` | measured, else estimated (below) |
+| A dependent's own type (`DefineSquadType`) | `<modId>:<name>` | the dependent's |
+
+A `SquadType` has its template, faction, `Heads` (expected size), `PointsPerHead` (100 points = 1 Dust Bandit), `BaseTier`, `Source`
+(`Measured`, `Estimated` or `Mod`) and `SetBy` (the mod that set the value).
+
+- **Heads**: the game's expected size (`SquadFactory.ExpectedSize`: the leader, `squad`, `squad2`, `animals`, `animals2`) plus the mean of the
+  `num random chars` picks. A squad stocks `round(Heads)` people (at least 1). 69 base templates have no members (shops, buildings) and stock nobody.
+- **Measured**: the 16 vanilla patrols SquadArena rated against Dust Bandits (`LogisticsSeed/vanilla-squad-points.json`, from SquadArena
+  `results/point-values.md`). A measurement applies only while the loaded template's size is within 10% of the size it was measured at; a mod list
+  that changes the roster turns it back into an estimate. A squad that beat the whole 60-Dust-Bandit ladder has only a floor, which the estimate
+  may raise.
+- **Estimated**: each member's `combat stats` on SquadArena's tier ladder (30 = 270 points, 50 = 670, 70 = 1,350; log-linear between, along the
+  nearest segment beyond), weighted by how many of it the template makes, times the calibration: the geometric mean of measured over estimated
+  across the uncapped measurements that apply (1.42 on the base game). Gear and race are not in the estimate, so small elite squads (Drifters,
+  Kral's Chosen) come out at half their measured worth or less. A template with no member found gets a recruit's 270. The points formula from
+  stats, gear and race (plan stage 2) replaces this.
+- **Base tier**: the ladder tier nearest the value by ratio.
+- **A dependent's value** (`SetSquadValue`) overwrites any type, vanilla ones included; the last mod wins, and overwriting another mod's value is
+  logged.
+
+`runner stock` lists all of them beside the measurements ([balance-runner.md](balance-runner.md)); the base game's: [vanilla-squad-stock.md](vanilla-squad-stock.md).
+
+## Tiers and prices
+
+Prices follow the plan's "Prices in cats" (WarOrchestration #42): the vanilla Mercenary patrol (6 heads, 2,774 points) costs about 2,000 cats,
+so **1 Dust Bandit = 70 cats** (`SquadPrices`).
+
+| Tier | Combat stats | Factor | Maintenance (cats a week) |
+| --- | --- | --- | --- |
+| `Recruit` | 30 | 1 | 0 |
+| `Veteran` | 50 | 2.5 | 150 (1 drink) |
+| `Elite` | 70 | 5 | 300 (2 drink) |
+
+- A person's worth is their type's points per head scaled by their tier's factor over the type's base tier's: a Holy Army Patrol veteran
+  (573) promoted to elite is worth 1,146. Hire price = worth x 0.7 cats.
+- Maintenance is reported per node (`StockSummary.MaintenanceCatsPerWeek`) before the faction factor; Logistics Core charges nothing until goods
+  exist (LogisticsCore #47). Food upkeep is by heads and comes with goods too.
+
+## Garrisons
+
+Each ownable node with a holder starts a new world with its town's resident table (`ResidentHomes.Entries`: the faction's `residents` unless
+`residents override`, then the town's; v0 squads per template). Roaming squads are not stocked: their v0 is a pool weight, not a count (800 for
+the slavers' caravans). World-state gates are not tested. Each person fights for the type's faction, else the node's holder.
+
+`SetGarrison(nodeId, squadTypeId, squads)` replaces the vanilla count of that type at that node for new worlds (0 removes it; the last mod wins).
+Saved games keep their stock.
+
+## Stock
+
+A `StockedPerson` has an id (unique in the world, never reused), node, squad type, faction, tier and state (`Ready` or `KnockedOut` until
+`RecoversAtHour`). A dead person leaves the stock; replacing them costs the full price again.
+
+| Command (serial phases) | Effect | Event |
+| --- | --- | --- |
+| `AddPeople(node, type, count, tier?, faction?)` | new people, at the type's base tier and faction (else the holder's) unless given | `PeopleAdded` (their ids) |
+| `KnockOut(person, hours)` | knocked out for at least 1 hour; recovers by itself when the clock reaches the hour | `PersonKnockedOut`, then `PersonRecovered` |
+| `Kill(person)` | leaves the stock | `PersonDied` |
+| `Move(person, node)` | to another node's stock | `PersonMoved` (for the node left) |
+| `SetTier(person, tier)` | drill, a fight survived, a bought tier, maintenance unpaid | `TierChanged` |
+
+Each answers a `StockResult` (`Done`, `UnknownNode`, `UnknownSquadType`, `UnknownPerson`, `NoChange`). Reads: `SquadTypes()`,
+`FindSquadType(id)`, `People(node)`, `Person(id)`, `Stock(node)` (ready and knocked out, points, cats, maintenance, counts by type and tier).
+A capture leaves the stock where it is: the war layer decides what happens to the old holder's people.
+
+The stock enters the state hash and the save (schema 2: each node's people, the next id). A saved person of a type the world lacks is dropped,
+logged; a saved node the world lacks keeps its people verbatim.

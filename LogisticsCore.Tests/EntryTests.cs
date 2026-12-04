@@ -90,5 +90,55 @@ public class EntryTests
         Assert.Empty(core.Nodes());
         Assert.Null(core.Node(Stack));
         Assert.False(core.IsPenalized(Stack));
+        Assert.Empty(core.SquadTypes());
+        Assert.Empty(core.People(Stack));
+        Assert.Null(core.Stock(Stack));
+    }
+
+    [Fact]
+    public void A_dependent_defines_and_garrisons_squads_in_Initialize_then_commands_them_in_a_running_world()
+    {
+        var core = new LogisticsCoreEntry();
+        var mod = core.For("dustlife");
+        mod.DefineSquadType("dustlife:levy", "Levy", null, "hn-f", 5, 200, Tier.Recruit);
+        mod.SetGarrison(Stack, "dustlife:levy", 2);
+        Assert.Throws<ArgumentException>(() => mod.DefineSquadType("other:levy", "Levy", null, null, 5, 200, Tier.Recruit));
+        Assert.Throws<InvalidOperationException>(() => mod.Kill(1));
+        Assert.Empty(core.SquadTypes());
+
+        core.Build(SquadNetwork(core));
+
+        Assert.Equal(["dustlife:levy"], core.SquadTypes().Select(t => t.Id));
+        Assert.Equal(10, core.Stock(Stack)!.Ready);
+        Assert.Equal(StockResult.Done, mod.SetTier(1, Tier.Veteran));
+        Assert.Equal(StockResult.Done, mod.KnockOut(2, 12));
+        Assert.Equal(StockResult.Done, mod.Kill(3));
+        Assert.Equal(StockResult.Done, mod.AddPeople(Stack, "dustlife:levy", 1));
+        Assert.Equal((Tier.Veteran, PersonState.KnockedOut), (core.Person(1)!.Tier, core.Person(2)!.State));
+        Assert.Null(core.Person(3));
+        Assert.Equal(10, core.People(Stack).Count);
+        Assert.Equal(9 * 200 + 500, core.Stock(Stack)!.Points, 6);
+        Assert.Throws<InvalidOperationException>(() => mod.SetSquadValue("dustlife:levy", 300));
+    }
+
+    [Fact]
+    public void A_failed_dependents_squad_registrations_are_dropped()
+    {
+        var core = new LogisticsCoreEntry();
+        core.For("a.mod").DefineSquadType("a.mod:levy", "Levy", null, null, 5, 200, Tier.Recruit);
+        core.For("a.mod").SetGarrison(Stack, "a.mod:levy", 2);
+        core.DependentFailed("a.mod");
+
+        core.Build(SquadNetwork(core));
+
+        Assert.Empty(core.SquadTypes());
+        Assert.Equal(0, core.Stock(Stack)!.Ready);
+    }
+
+    static LogisticsNetwork SquadNetwork(LogisticsCoreEntry core)
+    {
+        var catalog = SquadCatalog.Build([], core.SquadRules, _ => { });
+        var garrisons = catalog.Garrisons([], core.SquadRules, new HashSet<string>([Stack]), _ => { });
+        return new([new NodeSeed(Stack, "Stack", NodeKind.Ownable, "hn-f", ["hn-f", "shek-f"])], core.Rules, 100, _ => { }, catalog, garrisons);
     }
 }

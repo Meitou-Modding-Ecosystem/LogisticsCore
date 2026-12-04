@@ -1,0 +1,117 @@
+{
+  "source": "SquadArena results/point-values.md and results/vanilla-factions-a, -b ratings.csv (Meitou 0.24.3, base game data, 2026-11-30). Points = Dust Bandits x 100; capped = beat every rung up to 60 Dust Bandits. Heads = the template's expected size in base game data (VanillaSquads.Heads).",
+  "squads": [
+    {
+      "template": "64397-Dialogue.mod",
+      "name": "Anti-Slavers: base attack weak",
+      "points": 6000,
+      "heads": 10,
+      "capped": true
+    },
+    {
+      "template": "2605-gamedata.base",
+      "name": "Cannibals: Cannibal raid 1",
+      "points": 3431,
+      "heads": 15,
+      "capped": false
+    },
+    {
+      "template": "1302-gamedata.base",
+      "name": "Dust Bandits: Dust Bandit squad",
+      "points": 1438,
+      "heads": 10,
+      "capped": false
+    },
+    {
+      "template": "50353-rebirth.mod",
+      "name": "Flotsam Ninjas: flotsam patrol",
+      "points": 3062,
+      "heads": 7,
+      "capped": false
+    },
+    {
+      "template": "41588-rebirth.mod",
+      "name": "Fogmen: Fog hive roaming squad",
+      "points": 1276,
+      "heads": 14,
+      "capped": false
+    },
+    {
+      "template": "1406-gamedata.base",
+      "name": "Holy Nation: Holy Army Patrol",
+      "points": 8020,
+      "heads": 14,
+      "capped": false
+    },
+    {
+      "template": "51360-rebirth.mod",
+      "name": "Kral's Chosen",
+      "points": 8155,
+      "heads": 6,
+      "capped": false
+    },
+    {
+      "template": "2671-gamedata.base",
+      "name": "Mercenary patrol",
+      "points": 2774,
+      "heads": 6,
+      "capped": false
+    },
+    {
+      "template": "65261-rebirth.mod",
+      "name": "Reavers: reaver patrol",
+      "points": 4147,
+      "heads": 6,
+      "capped": false
+    },
+    {
+      "template": "51321-rebirth.mod",
+      "name": "Shek Kingdom: Shek Patrol",
+      "points": 6000,
+      "heads": 8,
+      "capped": true
+    },
+    {
+      "template": "54542-rebirth.mod",
+      "name": "Slave Traders: slaver town guard patrol",
+      "points": 4474,
+      "heads": 14,
+      "capped": false
+    },
+    {
+      "template": "62375-rebirth.mod",
+      "name": "Southern Hive: south hive patrol",
+      "points": 6000,
+      "heads": 9,
+      "capped": true
+    },
+    {
+      "template": "51639-rebirth.mod",
+      "name": "Swamp Ninjas: genins",
+      "points": 2964,
+      "heads": 8,
+      "capped": false
+    },
+    {
+      "template": "3950-gamedata.base",
+      "name": "Tech Hunters: Drifter squad",
+      "points": 8036,
+      "heads": 5,
+      "capped": false
+    },
+    {
+      "template": "1127-gamedata.base",
+      "name": "United Cities: Empire army",
+      "points": 6000,
+      "heads": 11,
+      "capped": true
+    },
+    {
+      "template": "96133-Dialogue.mod",
+      "name": "Western Hive: hive soldiers campaign",
+      "points": 6000,
+      "heads": 9,
+      "capped": true
+    }
+  ]
+}

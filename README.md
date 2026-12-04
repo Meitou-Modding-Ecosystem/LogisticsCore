@@ -2,7 +2,9 @@
 
 The logistics framework for [MeitouClient](https://github.com/Meitou-Modding-Ecosystem/MeitouClient) mods: nodes, edges, owners, stock and
 transports, which War Orchestration and its implementations build on (design: Meitou-Modding-Ecosystem/RivalryCore#59). The `logistics.core`
-mod holds the node network: allowed owners, captures, the refused-flip penalty, events and the save ([docs/logistics-core.md](docs/logistics-core.md)).
+mod holds the node network: allowed owners, captures, the refused-flip penalty, events and the save ([docs/logistics-core.md](docs/logistics-core.md)),
+and squad stock: every vanilla squad template priced in points and cats, the towns' resident squads as people with tiers
+([docs/squad-stock.md](docs/squad-stock.md)).
 It seeds nodes from every placed town ([docs/vanilla-nodes.md](docs/vanilla-nodes.md)); vanilla edge seeding finds which places the game's own
 roads join, and each trip's cost ([docs/vanilla-edges.md](docs/vanilla-edges.md)). The headless balance runner runs a network without the game
 ([docs/balance-runner.md](docs/balance-runner.md)).
@@ -32,7 +34,7 @@ Block 4800-4899
 - `LogisticsCore/`: the `logistics.core` mod (entry, network, tick system, save). `LogisticsCore.Contracts/`: its exported contract.
   `LogisticsCore.Tests/`: their tests and the runner's (no game install needed).
 - `LogisticsRunner/`: the headless balance runner.
-- `LogisticsSeed/`: vanilla node seeding, a library the mod ships privately. `LogisticsSeed.Tests/`: its tests (towns made in memory, no game
+- `LogisticsSeed/`: vanilla node, squad type and garrison seeding, a library the mod ships privately. `LogisticsSeed.Tests/`: its tests (towns made in memory, no game
   install needed).
 - `LogisticsEdges/`: vanilla edge seeding, a library. `LogisticsEdges.Tests/`: its tests (places and roads made in memory, no game install
   needed).

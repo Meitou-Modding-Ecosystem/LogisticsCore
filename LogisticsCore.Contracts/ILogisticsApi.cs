@@ -27,6 +27,32 @@ public interface ILogisticsApi
     /// and bodyguards, and its passive yields that need no worker squad are off.
     /// </summary>
     bool IsPenalized(string nodeId);
+
+    /// <summary>
+    /// Every squad type of the running world (vanilla templates and the dependents' own), sorted by id; empty before a world exists
+    /// (docs/squad-stock.md).
+    /// </summary>
+    IReadOnlyList<SquadType> SquadTypes();
+
+    /// <summary>
+    /// The squad type with <paramref name="squadTypeId"/>; null when there is none.
+    /// </summary>
+    SquadType? FindSquadType(string squadTypeId);
+
+    /// <summary>
+    /// The people the node stocks, by id; empty for a node with none or no such node.
+    /// </summary>
+    IReadOnlyList<StockedPerson> People(string nodeId);
+
+    /// <summary>
+    /// The stocked person with <paramref name="personId"/>; null when there is none (never stocked, or dead).
+    /// </summary>
+    StockedPerson? Person(long personId);
+
+    /// <summary>
+    /// The node's squad stock in sum; null when there is no such node.
+    /// </summary>
+    StockSummary? Stock(string nodeId);
 }
 
 /// <summary>
@@ -63,4 +89,50 @@ public interface ILogisticsMod
     /// the refused-flip penalty for 24 game hours (docs/logistics-core.md "Captures"). Serial phases only.
     /// </summary>
     CaptureResult RequestCapture(string nodeId, string faction);
+
+    /// <summary>
+    /// Defines a squad type <paramref name="squadTypeId"/> (<c>&lt;modId&gt;:&lt;name&gt;</c>) spawning as <paramref name="template"/> (a SQUAD_TEMPLATE id,
+    /// or null), <paramref name="heads"/> people a squad, each worth <paramref name="pointsPerHead"/> points at <paramref name="baseTier"/>.
+    /// <c>Initialize</c> only; a wrong prefix, a duplicate id or a value of 0 or less throws.
+    /// </summary>
+    void DefineSquadType(string squadTypeId, string name, string? template, string? faction, double heads, double pointsPerHead, Tier baseTier);
+
+    /// <summary>
+    /// Overwrites any squad type's points per head (and its base tier when given), vanilla ones included. <c>Initialize</c> only; the last mod to
+    /// set a type wins, and overwriting another mod's value is logged. A type the world does not have is logged and ignored.
+    /// </summary>
+    void SetSquadValue(string squadTypeId, double pointsPerHead, Tier? baseTier = null);
+
+    /// <summary>
+    /// Sets how many squads of <paramref name="squadTypeId"/> the node starts a new world with, replacing what the vanilla seeding gave it for that
+    /// type (0 removes it). <c>Initialize</c> only; the last mod to set a node's type wins. Saved games keep their stock.
+    /// </summary>
+    void SetGarrison(string nodeId, string squadTypeId, int squads);
+
+    /// <summary>
+    /// Stocks <paramref name="count"/> new people of <paramref name="squadTypeId"/> at the node, at <paramref name="tier"/> (the type's base tier when
+    /// null), fighting for <paramref name="faction"/> (the type's, else the node's holder, when null). Their ids are in the <see cref="PeopleAdded"/>
+    /// event. Serial phases only.
+    /// </summary>
+    StockResult AddPeople(string nodeId, string squadTypeId, int count, Tier? tier = null, string? faction = null);
+
+    /// <summary>
+    /// Knocks the person out for <paramref name="hours"/> game hours (at least 1); they recover by themselves. Serial phases only.
+    /// </summary>
+    StockResult KnockOut(long personId, long hours);
+
+    /// <summary>
+    /// The person dies and leaves the stock. Serial phases only.
+    /// </summary>
+    StockResult Kill(long personId);
+
+    /// <summary>
+    /// Moves the person to another node's stock (a transport's arrival, a garrison sent out). Serial phases only.
+    /// </summary>
+    StockResult Move(long personId, string toNodeId);
+
+    /// <summary>
+    /// Sets the person's tier (drill, a fight survived, a bought tier, maintenance unpaid). Serial phases only.
+    /// </summary>
+    StockResult SetTier(long personId, Tier tier);
 }

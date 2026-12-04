@@ -33,9 +33,11 @@ public sealed class LogisticsNetwork
 
     /// <summary>
     /// A network of <paramref name="seeds"/> with <paramref name="rules"/> applied, at <paramref name="hour"/>. A seed whose holder is not allowed
-    /// after the rules keeps it (its holder joins the list: the invariant holds from the start); a duplicate id is refused.
+    /// after the rules keeps it (its holder joins the list: the invariant holds from the start); a duplicate id is refused. Its squad stock has
+    /// <paramref name="squads"/>' types (none when null) and starts with <paramref name="garrisons"/>.
     /// </summary>
-    public LogisticsNetwork(IEnumerable<NodeSeed> seeds, OwnerRules rules, long hour, Action<string> log)
+    public LogisticsNetwork(IEnumerable<NodeSeed> seeds, OwnerRules rules, long hour, Action<string> log, SquadCatalog? squads = null,
+        IEnumerable<GarrisonSeed>? garrisons = null)
     {
         Hour = hour;
         foreach (var seed in seeds)
@@ -48,7 +50,20 @@ public sealed class LogisticsNetwork
 
         foreach (string missing in rules.NodeIds.Where(id => !_nodes.ContainsKey(id)))
             log($"owner changes for {missing} ignored: the world has no such node");
+
+        Squads = new SquadStock(this, squads ?? SquadCatalog.Empty);
+        Squads.Seed(garrisons ?? []);
     }
+
+    /// <summary>
+    /// The network's squad stock (docs/squad-stock.md).
+    /// </summary>
+    public SquadStock Squads { get; }
+
+    /// <summary>
+    /// Every node id, sorted.
+    /// </summary>
+    public IReadOnlySet<string> NodeIds => new SortedSet<string>(_nodes.Keys, StringComparer.Ordinal);
 
     /// <summary>
     /// The seeds of the vanilla towns (<see cref="VanillaNodes"/>): ownable towns, and nests, markers and points of interest as destroyable.
@@ -189,6 +204,8 @@ public sealed class LogisticsNetwork
             node.PenaltyUntil = null;
             _events.Add(new PenaltyEnded(hour, node.Seed.Id));
         }
+
+        Squads.Recover(hour);
     }
 
     #endregion
@@ -218,6 +235,11 @@ public sealed class LogisticsNetwork
     }
 
     /// <summary>
+    /// Queues an event raised by a part of the network (the squad stock).
+    /// </summary>
+    internal void Raise(LogisticsEvent e) => _events.Add(e);
+
+    /// <summary>
     /// Puts saved events back in the queue (load).
     /// </summary>
     internal void Requeue(IEnumerable<LogisticsEvent> events) => _events.AddRange(events);
@@ -232,7 +254,7 @@ public sealed class LogisticsNetwork
     #region Hash
 
     /// <summary>
-    /// Adds the network's state to a world's state hash: the clock, every node's holder, state and penalty, and the queued events.
+    /// Adds the network's state to a world's state hash: the clock, every node's holder, state and penalty, the squad stock, and the queued events.
     /// </summary>
     public void Hash(ref StateHasher hasher)
     {
@@ -244,6 +266,8 @@ public sealed class LogisticsNetwork
             hasher.Add((int)node.State);
             hasher.Add(node.PenaltyUntil ?? -1);
         }
+
+        Squads.Hash(ref hasher);
 
         hasher.Add(_events.Count);
         foreach (var e in _events) hasher.Add(Rng.StableHash(e.ToString()));
