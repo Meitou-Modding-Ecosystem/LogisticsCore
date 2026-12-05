@@ -28,13 +28,28 @@ a day, about 4,900 people on the base game) while a kitchen, capped at 15 food a
 
 | Holy Nation | Western Hive | Cannibals | Swampers | Shek | United Cities | Slave Traders | Tech Hunters |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 0.28 | 0.19 | 0.1 | 0.5 | 1 | 1.5 | 1.8 | 1.8 |
+| 0.28 | 0.19 | 0.1 | 0.5 | 1.2 | 1.5 | 1.8 | 1.8 |
+
+Their other deposits (fibre, hemp, ores, stone, salvage) yield their raw factor times the usual (`VanillaEconomy.RawFactorByFaction`, 1 when not
+listed), so each major has one good to spare and buys the rest: the Cannibals 0.3 (fabric from fibre stays their export without paying for all
+their food), the Swampers 0.75. The trade it gives, from the runner's `--balance` ledger ([balance-runner.md](balance-runner.md)):
+
+| Major | Sells most | Buys most |
+| --- | --- | --- |
+| Holy Nation | steel | fabric, drink, grain, stone, salvage, copper |
+| Slave Traders | grain and drink | fabric, steel, copper |
+| Shek | meat | fabric, building materials, electronics |
+| Tech Hunters | salvage (and lagoon meat) | steel, fabric, food |
+| Western Hive | fabric | produce, steel |
+| Swampers | fabric | steel, grain, building materials |
+| Cannibals | fabric | meat |
+| United Cities | produce, copper, electronics | salvage, stone, fabric |
 
 A node that is cleared, ruined or under the refused-flip penalty digs nothing that day.
 
 The vanilla table (`VanillaEconomy.DepositsByTown`, from the node network page) gives every placed town of a listed name its goods, e.g. Rebirth
-and Admag iron and stone, Holy Farm grain and fibre, Shark hemp and grain, Cannibal Village meat and fibre, Flats Lagoon salvage and meat
-(the Tech Hunters' only food). 32 names, 54 base-game nodes.
+and Admag iron and stone, Holy Farm and Slave Farm grain, Shark hemp and grain, Cannibal Village meat and fibre, Flats Lagoon salvage and meat
+(the Tech Hunters' only food). 35 names, 57 base-game nodes.
 `SetDeposit(nodeId, good, perDay)` adds, changes or (0) removes one; the last mod to set a node's good wins.
 
 ## Facilities

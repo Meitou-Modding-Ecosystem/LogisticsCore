@@ -237,9 +237,10 @@ public sealed class RaidRun
     /// <summary>
     /// A raid run over <paramref name="run"/> (which must have been made with this run's raider towns) with <paramref name="player"/>.
     /// </summary>
-    public RaidRun(TradeRun run, PlayerPlan? player, RepeatHit repeats)
+    public RaidRun(TradeRun run, PlayerPlan? player, RepeatHit repeats, ulong seed = 0)
     {
         _run = run;
+        _seed = seed;
         Player = player;
         Repeats = repeats;
         _raiderNodes = [.. RaiderNodes(run).Select(n => (n, Raiders[run.Name(run.Network.Node(n)!.Owner!)]))];
@@ -612,8 +613,18 @@ public sealed class RaidRun
     /// <summary>
     /// A roll for an entity on a day for one purpose.
     /// </summary>
-    static ulong Roll(string entity, int day, ulong purpose) =>
-        Rng.Hash(Rng.StableHash(entity), purpose, RngPurpose.Test, (ulong)day);
+    ulong Roll(string entity, int day, ulong purpose) =>
+        Rng.Hash(Rng.StableHash(entity), purpose, RngPurpose.Test, (ulong)day + _seed * SeedStride);
+
+    /// <summary>
+    /// The run's seed: 0 rolls the usual dice.
+    /// </summary>
+    readonly ulong _seed;
+
+    /// <summary>
+    /// How far apart two seeds' days are in the dice, far past any run's length.
+    /// </summary>
+    const ulong SeedStride = 1_000_003;
 
     #endregion
 

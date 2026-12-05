@@ -27,12 +27,23 @@ public class EconomyTests
         new(Camp, "Bandit Camp", NodeKind.Ownable, "bandit-f", ["bandit-f"], TownType.Outpost),
     ];
 
+    /// <summary>
+    /// The towns' deposits, by town name.
+    /// </summary>
+    static readonly Dictionary<string, IReadOnlyList<string>> Deposits = new()
+    {
+        ["Rebirth"] = [G("iron"), G("stone")],
+        ["Holy Farm"] = [G("grain"), G("fibre")],
+        ["Shark"] = [G("hemp"), G("grain")],
+        ["Grayflayer Village"] = [G("hemp")],
+    };
+
     static readonly Dictionary<string, IReadOnlySet<string>> Bans = new() { [Holy] = new HashSet<string> { G("hashish") } };
 
     static string G(string name) => EconomyCatalog.Id(name);
 
     static EconomySetup Setup(EconomyRules? rules = null, List<string>? log = null) =>
-        EconomySetup.Build(Seeds, EconomyCatalog.Draft18, VanillaEconomy.DepositsByTown, Bans, rules ?? new EconomyRules(), m => log?.Add(m));
+        EconomySetup.Build(Seeds, EconomyCatalog.Draft18, Deposits, Bans, rules ?? new EconomyRules(), m => log?.Add(m));
 
     static LogisticsNetwork Network(EconomySetup? setup = null, long hour = 240) =>
         new(Seeds, new OwnerRules(), hour, _ => { }, economy: setup ?? Setup());
@@ -110,12 +121,26 @@ public class EconomyTests
     {
         var factors = new Dictionary<string, double> { [Holy] = 0.5 };
 
-        var setup = EconomySetup.Build(Seeds, EconomyCatalog.Draft18, VanillaEconomy.DepositsByTown, Bans, new EconomyRules(), _ => { }, null, factors);
+        var setup = EconomySetup.Build(Seeds, EconomyCatalog.Draft18, Deposits, Bans, new EconomyRules(), _ => { }, null, factors);
         var network = Network(setup);
 
         Assert.Contains(new Deposit(G("grain"), EconomyCatalog.FoodYield / 2), network.Economy.Deposits(Farm));
         Assert.Contains(new Deposit(G("fibre"), EconomyCatalog.FarmYield), network.Economy.Deposits(Farm));
         Assert.Contains(new Deposit(G("grain"), EconomyCatalog.FoodYield), network.Economy.Deposits(Shark));
+    }
+
+    [Fact]
+    public void A_raw_factor_scales_its_owners_other_deposits_only()
+    {
+        var raw = new Dictionary<string, double> { [Holy] = 0.5 };
+
+        var setup = EconomySetup.Build(Seeds, EconomyCatalog.Draft18, Deposits, Bans, new EconomyRules(), _ => { }, null, null, raw);
+        var network = Network(setup);
+
+        Assert.Contains(new Deposit(G("grain"), EconomyCatalog.FoodYield), network.Economy.Deposits(Farm));
+        Assert.Contains(new Deposit(G("fibre"), EconomyCatalog.FarmYield / 2), network.Economy.Deposits(Farm));
+        Assert.Contains(new Deposit(G("hemp"), EconomyCatalog.FarmYield / 2), network.Economy.Deposits(Grayflayer));
+        Assert.Contains(new Deposit(G("hemp"), EconomyCatalog.FarmYield), network.Economy.Deposits(Shark));
     }
 
     [Fact]
@@ -128,7 +153,7 @@ public class EconomyTests
         var log = new List<string>();
         var byName = new Dictionary<string, int> { ["Holy Farm"] = 2, ["Bandit Camp"] = 4 };
 
-        var setup = EconomySetup.Build(Seeds, EconomyCatalog.Draft18, VanillaEconomy.DepositsByTown, Bans, rules, log.Add, byName);
+        var setup = EconomySetup.Build(Seeds, EconomyCatalog.Draft18, Deposits, Bans, rules, log.Add, byName);
         var network = Network(setup);
 
         Assert.Equal(2, network.Economy.Slots(Farm));
@@ -416,7 +441,7 @@ public class EconomyTests
         Assert.Throws<InvalidOperationException>(() => core.For("a.mod").AddGoods(Fort, G("food"), 1));
         Assert.Empty(core.GoodTypes());
 
-        var setup = EconomySetup.Build(Seeds, EconomyCatalog.Draft18, VanillaEconomy.DepositsByTown, Bans, core.EconomyRules, _ => { });
+        var setup = EconomySetup.Build(Seeds, EconomyCatalog.Draft18, Deposits, Bans, core.EconomyRules, _ => { });
         core.Build(new LogisticsNetwork(Seeds, core.Rules, 240, _ => { }, economy: setup));
 
         Assert.Equal([new Deposit(G("copper"), 3)], core.Deposits(Fort));

@@ -33,7 +33,7 @@ public static class VanillaEconomy
         ["Flats Lagoon"] = ["salvage", "meat"],
         ["Grayflayer Village"] = ["hemp"],
         ["Hive Village"] = ["produce"],
-        ["Holy Farm"] = ["grain", "fibre"],
+        ["Holy Farm"] = ["grain"],
         ["Holy Mines"] = ["iron"],
         ["Mourn"] = ["salvage"],
         ["Mud Town"] = ["grain"],
@@ -42,8 +42,8 @@ public static class VanillaEconomy
         ["Shark"] = ["hemp", "grain"],
         ["Shek Ruins"] = ["grain", "fibre"],
         ["Sho-Battai"] = ["copper", "stone"],
-        ["Slave Farm"] = ["grain", "fibre"],
-        ["Slave Farm South"] = ["grain", "fibre"],
+        ["Slave Farm"] = ["grain"],
+        ["Slave Farm South"] = ["grain"],
         ["South Stone Camp"] = ["stone"],
         ["Squin"] = ["grain"],
         ["Stoat"] = ["copper"],
@@ -150,7 +150,7 @@ public static class VanillaEconomy
         ["Western Hive"] = 0.19,
         ["Cannibals"] = 0.1,
         ["Swampers"] = 0.5,
-        ["Shek Kingdom"] = 1,
+        ["Shek Kingdom"] = 1.2,
         ["United Cities"] = 1.5,
         ["Slave Traders"] = 1.8,
         ["Tech Hunters"] = 1.8,
@@ -159,9 +159,29 @@ public static class VanillaEconomy
     /// <summary>
     /// <see cref="FoodFactorByFaction"/> by faction id.
     /// </summary>
-    public static IReadOnlyDictionary<string, double> FoodFactors(GameDatabase db) => db.OfType(FcsRecordType.Faction)
-        .Where(f => FoodFactorByFaction.ContainsKey(f.Name))
-        .ToDictionary(f => f.StringId, f => FoodFactorByFaction[f.Name], StringComparer.Ordinal);
+    public static IReadOnlyDictionary<string, double> FoodFactors(GameDatabase db) => ById(db, FoodFactorByFaction);
+
+    /// <summary>
+    /// Each major's yield factor for its other deposits (fibre, hemp, ores, stone, salvage), by faction name, so each has one good to spare and
+    /// others to buy (docs/economy.md "Raw factors"). A faction not listed yields 1.
+    /// </summary>
+    public static IReadOnlyDictionary<string, double> RawFactorByFaction { get; } = new Dictionary<string, double>(StringComparer.Ordinal)
+    {
+        ["Cannibals"] = 0.3,
+        ["Swampers"] = 0.75,
+    };
+
+    /// <summary>
+    /// <see cref="RawFactorByFaction"/> by faction id.
+    /// </summary>
+    public static IReadOnlyDictionary<string, double> RawFactors(GameDatabase db) => ById(db, RawFactorByFaction);
+
+    /// <summary>
+    /// A table by faction name as one by faction id.
+    /// </summary>
+    static IReadOnlyDictionary<string, double> ById(GameDatabase db, IReadOnlyDictionary<string, double> byName) => db.OfType(FcsRecordType.Faction)
+        .Where(f => byName.ContainsKey(f.Name))
+        .ToDictionary(f => f.StringId, f => byName[f.Name], StringComparer.Ordinal);
 
     /// <summary>
     /// A table of Draft 18 names as ids.

@@ -60,12 +60,13 @@ the runner's assumptions, not Logistics Core's rules.
 - **Wants, by tier:** 1 food for 3 days; 2 building materials for upkeep; 3 kitchen inputs, rebuild food and a planned kitchen's goods; 4 the
   other facilities' inputs for 3 days, by facility rank (kitchen, mill, refinery, loom, smithy, armoury, brewery, clinic, workshop, dryshed), none
   for a facility whose other input can't be had; 4.9 the muster's reserve of building goods for the faction's next builds (kept from other
-  factions only); 5 another planned building's goods; 6 a muster's squad food, weapons and armour; 7 its drink; 8 food for the rest of the week.
+  factions only); 4.95 the goods for the building the faction is gathering for, a unit over its cost; 6 a muster's squad food, weapons and armour; 7 its drink; 8 food for the rest of the week.
   Tiers 6 to 8 travel at most 6 road days.
-- **Trade:** each day every tier is filled across all nodes before the next, first from the node's own faction (free), then by barter from other
+- **Trade:** each day a faction first moves its own spare goods to its nodes' wants below tier 5, so it serves its own towns before it sells;
+  then every tier is filled across all nodes before the next, first from the node's own faction (free), then by barter from other
   factions: friendly, hostile ones through neutral carriers who keep 30% (the Holy Nation against the United Cities and the Shek), and the
   Cannibals with everyone through Deadcat smugglers who keep 40%, routed through the nearest Deadcat town. A node sells what it holds above its
-  wants below tier 5, never a good its own faction lacks.
+  wants below tier 5, never a good its nodes together lack (food: lack for the week); it never pays with one either.
 - **Prices:** a node prices a good at its catalogue price times its need, wanted over held, between a quarter (piled up) and 4 times (none
   left); a good it doesn't use is worth half (resale). The buyer pays at the seller's price in the goods its faction can spare that the seller
   values most against what the buyer gives up, and only when it gains by its own prices. A signature good is priced at what it would deliver
@@ -73,8 +74,8 @@ the runner's assumptions, not Logistics Core's rules.
 - **Caravans:** each node sends at most `--caravans` caravans a day (default 2, Logistics Core's setting), each carrying up to 100 units to up
   to 4 towns within 2 road days of each other (a day later per stop); a war band leaving its muster takes one. A caravan lost on the road or
   ambushed loses everything it carries.
-- **Building:** a faction short of food adds a kitchen when its farms could feed one (new, or converted from an idle facility); else it builds
-  a facility to eat a deposit of its own nothing eats; else the best chain end it lacks that trade can feed (smithy, armoury, brewery, clinic),
+- **Building:** a faction short of food adds a kitchen when its farms could keep one at least half busy (new, or converted from an idle
+  facility); else it builds a facility to eat the raw good its deposits make most of past what its facilities can take (4 a day or more); else the best chain end it lacks that trade can feed (smithy, armoury, brewery, clinic),
   buying the middle goods. It rebuilds wrecks (30 food each, kitchens first).
 - **Review:** a node whose facility made under half of what it could on 8 of the days since nothing was built or changed there, for 15 days,
   changes one: when another node offers the missing input (the node couldn't pay), it builds or converts to the facility that turns its spare
@@ -88,6 +89,8 @@ the runner's assumptions, not Logistics Core's rules.
 | `--calibrate` | raises the majors' food yields further, until their food covers 1.1 times what their stocked people eat |
 | `--stores` | starts with two weeks of food at every major's node and the bmat and steel for each faction's missing chain ends and wanted kitchens at its muster |
 | `--caravans N` | caravans each node sends a day (default 2) |
+| `--balance` | ends the report with each major's goods balance: per good made, used or lost, bought, sold and piled up a day, and its exports, imports and piles |
+| `--seed N` | rolls the raids' dice from seed N (0, the default, rolls the usual ones), to judge a balance over several runs |
 
 The base game's run: [vanilla-economy-trade.md](vanilla-economy-trade.md).
 
@@ -118,7 +121,8 @@ dotnet run --project LogisticsRunner -- economy --trade --stores --raids --playe
 - A faction has collapsed when it ate under half its food over 7 days and raised no squad in 9. Runs without `--stores` starve in the first
   week while trade starts, so judge collapse with stores.
 
-The food factors ([economy.md](economy.md), "Deposits") are tuned on these runs at 2 caravans a day: with raids and stores no major collapses
-alone in 150 days, and `--pressure person` from day 11 for 30 days collapses every major but the Cannibals; each recovers by day 110.
+The food and raw factors ([economy.md](economy.md), "Deposits") are tuned on these runs at 2 caravans a day over seeds 0 to 2: with raids and
+stores no major collapses alone in 150 days, and `--pressure person` from day 11 for 30 days collapses 18 of the 24 faction runs (every major in
+at least one seed; the Holy Nation, Slave Traders and United Cities hold in two); each recovers to half fed or more by day 110.
 
 `LogisticsCore.Tests` (`SaveTests`) checks that a save and load mid-run gives the same hash, and that the same seed gives the same run.

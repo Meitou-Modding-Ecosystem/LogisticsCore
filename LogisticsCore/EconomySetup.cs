@@ -55,9 +55,19 @@ public sealed record EconomySetup(EconomyCatalog Catalog, IReadOnlyList<DepositS
     public static EconomySetup Build(IReadOnlyList<NodeSeed> nodes, EconomyCatalog catalog,
         IReadOnlyDictionary<string, IReadOnlyList<string>> depositsByName, IReadOnlyDictionary<string, IReadOnlySet<string>> bans, EconomyRules rules,
         Action<string> log, IReadOnlyDictionary<string, int>? slotsByName, IReadOnlyDictionary<string, double>? foodFactorByOwner)
+        => Build(nodes, catalog, depositsByName, bans, rules, log, slotsByName, foodFactorByOwner, null);
+
+    /// <summary>
+    /// As above, with each owner's other deposits (fibre, hemp, ores, stone, salvage) yielding <paramref name="rawFactorByOwner"/> times their
+    /// usual yield (1 for an owner not listed), so each major's trade surplus can be set.
+    /// </summary>
+    public static EconomySetup Build(IReadOnlyList<NodeSeed> nodes, EconomyCatalog catalog,
+        IReadOnlyDictionary<string, IReadOnlyList<string>> depositsByName, IReadOnlyDictionary<string, IReadOnlySet<string>> bans, EconomyRules rules,
+        Action<string> log, IReadOnlyDictionary<string, int>? slotsByName, IReadOnlyDictionary<string, double>? foodFactorByOwner,
+        IReadOnlyDictionary<string, double>? rawFactorByOwner)
     {
         var byId = nodes.ToDictionary(n => n.Id, StringComparer.Ordinal);
-        var deposits = SeedDeposits(nodes, catalog, depositsByName, rules, byId, log, foodFactorByOwner);
+        var deposits = SeedDeposits(nodes, catalog, depositsByName, rules, byId, log, foodFactorByOwner, rawFactorByOwner);
         var allBans = SeedBans(catalog, bans, rules, log);
         var slots = SeedSlots(nodes, slotsByName, rules, byId, log);
         var draft = new EconomySetup(catalog, deposits, [], allBans, slots);
@@ -66,21 +76,22 @@ public sealed record EconomySetup(EconomyCatalog Catalog, IReadOnlyList<DepositS
     }
 
     /// <summary>
-    /// The deposits: the table's by town name (food scaled by the owner's factor), then the dependents' (the last for a node and good wins; 0 removes it).
+    /// The deposits: the table's by town name (food and other goods scaled by the owner's factors), then the dependents' (the last for a node and
+    /// good wins; 0 removes it).
     /// </summary>
     static List<DepositSeed> SeedDeposits(IReadOnlyList<NodeSeed> nodes, EconomyCatalog catalog,
         IReadOnlyDictionary<string, IReadOnlyList<string>> byName, EconomyRules rules, Dictionary<string, NodeSeed> byId, Action<string> log,
-        IReadOnlyDictionary<string, double>? foodFactorByOwner)
+        IReadOnlyDictionary<string, double>? foodFactorByOwner, IReadOnlyDictionary<string, double>? rawFactorByOwner)
     {
         var table = new SortedDictionary<(string Node, string Good), double>();
         foreach (var node in nodes.Where(n => n.Kind == NodeKind.Ownable))
         {
             if (!byName.TryGetValue(node.Name, out var goods)) continue;
 
-            double factor = node.Owner is { } o && foodFactorByOwner?.TryGetValue(o, out double f) == true ? f : 1;
+            double food = FactorOf(foodFactorByOwner, node.Owner), raw = FactorOf(rawFactorByOwner, node.Owner);
             foreach (string good in goods.Where(g => catalog.Good(g) is not null))
             {
-                table[(node.Id, good)] = YieldOf(good) * (YieldOf(good) == EconomyCatalog.FoodYield ? factor : 1);
+                table[(node.Id, good)] = YieldOf(good) * (YieldOf(good) == EconomyCatalog.FoodYield ? food : raw);
             }
         }
 
@@ -98,6 +109,12 @@ public sealed record EconomySetup(EconomyCatalog Catalog, IReadOnlyList<DepositS
 
         return [.. table.Select(e => new DepositSeed(e.Key.Node, e.Key.Good, e.Value))];
     }
+
+    /// <summary>
+    /// An owner's factor in a table, 1 for no owner or one not listed.
+    /// </summary>
+    static double FactorOf(IReadOnlyDictionary<string, double>? factors, string? owner) =>
+        owner is not null && factors?.TryGetValue(owner, out double f) == true ? f : 1;
 
     /// <summary>
     /// A raw good's daily yield at a deposit: a food deposit's for grain, produce and meat, a mine's for ores, stone and salvage, a farm's for

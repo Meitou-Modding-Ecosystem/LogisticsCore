@@ -152,6 +152,70 @@ public class RealMapTests
     }
 
     [Fact]
+    public void Other_deposits_follow_each_majors_raw_factor_and_the_Holy_Nation_and_Slave_Traders_farms_grow_grain_only()
+    {
+        var install = GameInstall.Locate();
+        Assert.SkipWhen(install is null, "No Kenshi install.");
+
+        var map = StockReport.Load(install!, mods: false, _ => { }, TradeRun.Rules());
+        IEnumerable<Deposit> At(string town) => map.Network.Economy.Deposits(map.Network.Nodes().First(n => n.Name == town).Id);
+        string fibre = EconomyCatalog.Id("fibre");
+
+        Assert.Equal(EconomyCatalog.FarmYield * VanillaEconomy.RawFactorByFaction["Cannibals"], At("Cannibal Village").Single(d => d.Good == fibre).PerDay, 6);
+        Assert.Equal(EconomyCatalog.FarmYield * VanillaEconomy.RawFactorByFaction["Swampers"],
+            At("Grayflayer Village").Single(d => d.Good == EconomyCatalog.Id("hemp")).PerDay, 6);
+        Assert.Equal(EconomyCatalog.MineYield, At("Holy Mines").Single(d => d.Good == EconomyCatalog.Id("iron")).PerDay, 6);
+        Assert.DoesNotContain(At("Holy Farm"), d => d.Good == fibre);
+        Assert.DoesNotContain(At("Slave Farm"), d => d.Good == fibre);
+    }
+
+    [Fact]
+    public void Each_major_sells_goods_and_buys_others_and_the_Holy_Nation_sells_its_steel_instead_of_piling_it()
+    {
+        var install = GameInstall.Locate();
+        Assert.SkipWhen(install is null, "No Kenshi install.");
+
+        string report = new TradeRun(StockReport.Load(install!, mods: false, _ => { }, TradeRun.Rules()), calibrate: false, stores: true)
+        {
+            Balance = true,
+        }.Run(60, [60]);
+
+        string[] majors = ["The Holy Nation", "United Cities", "Slave Traders", "Shek Kingdom", "Tech Hunters", "Western Hive", "Swampers", "Cannibals"];
+        string balance = report[report.IndexOf("## Goods balance", StringComparison.Ordinal)..];
+        foreach (string major in majors)
+        {
+            var row = Regex.Match(balance, $@"\| {major} \| ([^|]+) \| ([^|]+) \| ([^|]*) \|");
+            Assert.True(row.Success, $"{major}: {balance}");
+            if (major == "The Holy Nation")
+            {
+                Assert.StartsWith("steel", row.Groups[1].Value);
+                Assert.DoesNotContain("steel", row.Groups[3].Value);
+            }
+        }
+    }
+
+    [Fact]
+    public void Another_seed_rolls_other_raids_and_seed_zero_rolls_the_usual_ones()
+    {
+        var install = GameInstall.Locate();
+        Assert.SkipWhen(install is null, "No Kenshi install.");
+
+        string Run(ulong? seed)
+        {
+            var map = StockReport.Load(install!, mods: false, _ => { }, TradeRun.Rules());
+            var run = seed is { } s
+                ? new TradeRun(map, calibrate: false, stores: true, raids: true, player: null, RepeatHit.Wreck, s)
+                : new TradeRun(map, calibrate: false, stores: true, raids: true, player: null, RepeatHit.Wreck);
+            string report = run.Run(20, [20]);
+            return report[report.IndexOf("## Raids and shocks", StringComparison.Ordinal)..];
+        }
+
+        string usual = Run(null);
+        Assert.Equal(usual, Run(0));
+        Assert.NotEqual(usual, Run(1));
+    }
+
+    [Fact]
     public void A_node_prices_a_good_by_its_need_and_a_signature_good_by_what_it_would_deliver_there()
     {
         Assert.Equal(TradeRun.MostNeed, TradeRun.Need(0, 10));
