@@ -74,6 +74,12 @@ public sealed class RaidRun
     public const int BandRange = 5;
 
     /// <summary>
+    /// The share fed over the last week under which war bands and minor raiders leave a faction alone: a starving enemy has nothing worth taking,
+    /// so no faction is raided by the world while it is down.
+    /// </summary>
+    public const double BandSpares = 0.6;
+
+    /// <summary>
     /// Chance a band of recruits wins, and what a band of elites adds on top.
     /// </summary>
     public const double BandWin = 0.4, BandWinElite = 0.4;
@@ -389,12 +395,13 @@ public sealed class RaidRun
 
     /// <summary>
     /// A node of a major <paramref name="faction"/> is at war with within <see cref="BandRange"/> days that has a working facility, weighted to the
-    /// factions that have grown the most since the start.
+    /// factions that have grown the most since the start; a faction fed under <see cref="BandSpares"/> over the last week is left alone.
     /// </summary>
     string? BandTarget(string faction, string muster, int day)
     {
         var options = _run.MajorNodes()
             .Where(n => _run.AtWar(faction, _run.Owner(n)!) && _run.Days(muster, n) <= BandRange && Working(n).Any())
+            .Where(n => day < CollapseDays || FedAt(_run.Owner(n)!, day - 1) >= BandSpares)
             .Select(n => (Node: n, Weight: Grown(_run.Owner(n)!)))
             .OrderBy(o => o.Node, StringComparer.Ordinal)
             .ToList();
@@ -402,7 +409,8 @@ public sealed class RaidRun
     }
 
     /// <summary>
-    /// A minor raider town may raid a working node of a major it preys on within <see cref="MinorRange"/> days.
+    /// A minor raider town may raid a working node of a major it preys on within <see cref="MinorRange"/> days, unless that major is fed under
+    /// <see cref="BandSpares"/>.
     /// </summary>
     void MinorRaid(string raider, string[] victims, int day)
     {
@@ -410,6 +418,7 @@ public sealed class RaidRun
 
         var options = _run.MajorNodes()
             .Where(n => victims.Contains(_run.Name(_run.Owner(n)!)) && _run.Days(raider, n) <= MinorRange && Working(n).Any())
+            .Where(n => day < CollapseDays || FedAt(_run.Owner(n)!, day - 1) >= BandSpares)
             .Select(n => (Node: n, Weight: 1.0))
             .OrderBy(o => o.Node, StringComparer.Ordinal)
             .ToList();

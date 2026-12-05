@@ -106,6 +106,19 @@ public class EconomyTests
     }
 
     [Fact]
+    public void A_food_factor_scales_its_owners_food_deposits_only()
+    {
+        var factors = new Dictionary<string, double> { [Holy] = 0.5 };
+
+        var setup = EconomySetup.Build(Seeds, EconomyCatalog.Draft18, VanillaEconomy.DepositsByTown, Bans, new EconomyRules(), _ => { }, null, factors);
+        var network = Network(setup);
+
+        Assert.Contains(new Deposit(G("grain"), EconomyCatalog.FoodYield / 2), network.Economy.Deposits(Farm));
+        Assert.Contains(new Deposit(G("fibre"), EconomyCatalog.FarmYield), network.Economy.Deposits(Farm));
+        Assert.Contains(new Deposit(G("grain"), EconomyCatalog.FoodYield), network.Economy.Deposits(Shark));
+    }
+
+    [Fact]
     public void A_slot_table_by_town_name_and_a_dependents_slot_counts_replace_the_kind_of_towns_and_seeding_fills_them()
     {
         var rules = new EconomyRules();

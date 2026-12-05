@@ -30,7 +30,7 @@ public static class VanillaEconomy
         ["Drifter's Last"] = ["copper"],
         ["Farming Village"] = ["grain", "fibre"],
         ["First Village"] = ["meat"],
-        ["Flats Lagoon"] = ["salvage"],
+        ["Flats Lagoon"] = ["salvage", "meat"],
         ["Grayflayer Village"] = ["hemp"],
         ["Hive Village"] = ["produce"],
         ["Holy Farm"] = ["grain", "fibre"],
@@ -138,6 +138,30 @@ public static class VanillaEconomy
         .Where(f => BansByFaction.ContainsKey(f.Name))
         .ToDictionary(f => f.StringId, f => (IReadOnlySet<string>)new SortedSet<string>(BansByFaction[f.Name], StringComparer.Ordinal),
             StringComparer.Ordinal);
+
+    /// <summary>
+    /// How much each major's food deposits yield against <see cref="EconomyCatalog.FoodYield"/>, by faction name: tuned on the balance runner so
+    /// every major has a like food margin, and a player raiding one every other day for a month tips it while none tips alone
+    /// (docs/balance-runner.md).
+    /// </summary>
+    public static IReadOnlyDictionary<string, double> FoodFactorByFaction { get; } = new Dictionary<string, double>(StringComparer.Ordinal)
+    {
+        ["The Holy Nation"] = 0.33,
+        ["Western Hive"] = 0.18,
+        ["Cannibals"] = 0.08,
+        ["Swampers"] = 0.5,
+        ["Shek Kingdom"] = 1,
+        ["United Cities"] = 1.5,
+        ["Slave Traders"] = 1.9,
+        ["Tech Hunters"] = 1.7,
+    };
+
+    /// <summary>
+    /// <see cref="FoodFactorByFaction"/> by faction id.
+    /// </summary>
+    public static IReadOnlyDictionary<string, double> FoodFactors(GameDatabase db) => db.OfType(FcsRecordType.Faction)
+        .Where(f => FoodFactorByFaction.ContainsKey(f.Name))
+        .ToDictionary(f => f.StringId, f => FoodFactorByFaction[f.Name], StringComparer.Ordinal);
 
     /// <summary>
     /// A table of Draft 18 names as ids.

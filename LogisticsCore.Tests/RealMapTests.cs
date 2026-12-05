@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Logistics.Runner;
 using Meitou.Content;
 
@@ -102,13 +103,13 @@ public class RealMapTests
     }
 
     [Fact]
-    public void With_raids_and_shocks_no_major_collapses_alone_in_sixty_days_and_the_report_repeats()
+    public void With_raids_and_shocks_no_major_collapses_alone_in_ninety_days_and_the_report_repeats()
     {
         var install = GameInstall.Locate();
         Assert.SkipWhen(install is null, "No Kenshi install.");
 
         string Run() => new TradeRun(StockReport.Load(install!, mods: false, _ => { }, TradeRun.Rules()), calibrate: false, stores: true,
-            raids: true, player: null, RepeatHit.Wreck).Run(60, [60]);
+            raids: true, player: null, RepeatHit.Wreck).Run(90, [90]);
 
         string first = Run();
         Assert.Equal(first, Run());
@@ -117,17 +118,37 @@ public class RealMapTests
     }
 
     [Fact]
-    public void A_player_who_raids_the_Shek_and_buys_three_raids_a_day_for_thirty_days_collapses_them()
+    public void A_player_who_raids_the_Shek_every_other_day_for_thirty_days_collapses_them_and_they_recover()
     {
         var install = GameInstall.Locate();
         Assert.SkipWhen(install is null, "No Kenshi install.");
 
         var map = StockReport.Load(install!, mods: false, _ => { }, TradeRun.Rules());
         string shek = map.Network.Nodes().Select(n => n.Owner).OfType<string>().First(o => map.Db.Find(o)?.Name == "Shek Kingdom");
-        string report = new TradeRun(map, calibrate: false, stores: true, raids: true, new PlayerPlan(shek, Pressure.Both, 11, 30, ContractsPerDay: 3),
-            RepeatHit.Wreck).Run(60, [60]);
+        string report = new TradeRun(map, calibrate: false, stores: true, raids: true, new PlayerPlan(shek, Pressure.Person, 11, 30),
+            RepeatHit.Wreck).Run(90, [90]);
 
-        Assert.Matches(@"\| Shek Kingdom \| \d+ / \d+ / \d+ / 1[0-9] / \d+ \|[^\n]*\| day \d+ \|", report);
+        var row = Regex.Match(report, @"\| Shek Kingdom \| \d+ / \d+ / \d+ / 15 / 0 \|[^\n]*\| (\d+)% \| day \d+ \|");
+        Assert.True(row.Success, report);
+        Assert.True(int.Parse(row.Groups[1].Value) >= 50, row.Value);
+        Assert.Single(Regex.Matches(report, @"\| day \d+ \|\r?\n"));
+    }
+
+    [Fact]
+    public void Food_deposits_follow_each_majors_food_factor_and_the_Tech_Hunters_cook_their_own_lagoon_meat()
+    {
+        var install = GameInstall.Locate();
+        Assert.SkipWhen(install is null, "No Kenshi install.");
+
+        var map = StockReport.Load(install!, mods: false, _ => { }, TradeRun.Rules());
+        double Yield(string town, string good) => map.Network.Economy.Deposits(map.Network.Nodes().First(n => n.Name == town).Id)
+            .Single(d => d.Good == EconomyCatalog.Id(good)).PerDay;
+        Assert.Equal(EconomyCatalog.FoodYield * VanillaEconomy.FoodFactorByFaction["The Holy Nation"], Yield("Holy Farm", "grain"), 6);
+        Assert.Equal(EconomyCatalog.FoodYield * VanillaEconomy.FoodFactorByFaction["Tech Hunters"], Yield("Flats Lagoon", "meat"), 6);
+
+        string report = new TradeRun(map, calibrate: false, stores: true).Run(60, [20, 60]);
+        var made = Regex.Matches(report, @"\| Tech Hunters \|(?:[^|\n]*\|){4} food (\d+)").Last();
+        Assert.True(made.Success && int.Parse(made.Groups[1].Value) >= 30, made.Value);
     }
 
     [Fact]
@@ -139,6 +160,6 @@ public class RealMapTests
         string report = new TradeRun(StockReport.Load(install!, mods: false, _ => { }, TradeRun.Rules()), calibrate: false, stores: true).Run(1, [1]);
 
         string[] majors = ["The Holy Nation", "United Cities", "Slave Traders", "Shek Kingdom", "Tech Hunters", "Western Hive", "Swampers", "Cannibals"];
-        Assert.All(majors, m => Assert.Contains($"| {m} | 575 |", report));
+        Assert.All(majors, m => Assert.Contains($"| {m} | {TradeRun.PeoplePerMajor} |", report));
     }
 }

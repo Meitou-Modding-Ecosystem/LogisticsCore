@@ -83,7 +83,7 @@ public sealed class LogisticsCoreEntry : IMod, ILogisticsApi, IModDependents
         var nodeIds = new HashSet<string>(seeds.Select(s => s.Id), StringComparer.Ordinal);
         var garrisons = catalog.Garrisons(VanillaSquads.Garrisons(data), squadRules, nodeIds, log);
         var economy = EconomySetup.Build(seeds, EconomyCatalog.Draft18, VanillaEconomy.DepositsByTown, VanillaEconomy.Bans(data.Db), economyRules, log,
-            VanillaEconomy.SlotsByTown);
+            VanillaEconomy.SlotsByTown, VanillaEconomy.FoodFactors(data.Db));
         return new LogisticsNetwork(seeds, rules, hour, log, catalog, garrisons, economy);
     }
 

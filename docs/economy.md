@@ -23,10 +23,18 @@ reports add up, never a limit on an NPC.
 A deposit adds its yield to its node's stock once a day: **40** a day for a food good (grain, produce, meat), **6** for fibre or hemp, **4** for
 a mine good (iron, copper, stone, salvage). The food yield is set so the majors' farms feed the people stocked at their nodes (0.1 food a head
 a day, about 4,900 people on the base game) while a kitchen, capped at 15 food a day, leaves a quarter of each grain deposit for breweries
-([vanilla-economy-trade.md](vanilla-economy-trade.md)). A node that is cleared, ruined or under the refused-flip penalty digs nothing that day.
+([vanilla-economy-trade.md](vanilla-economy-trade.md)). Each major's food deposits then yield its factor times 40
+(`VanillaEconomy.FoodFactorByFaction`), so every major has a like food margin whatever its farm count:
+
+| Holy Nation | Western Hive | Cannibals | Swampers | Shek | United Cities | Slave Traders | Tech Hunters |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 0.33 | 0.18 | 0.08 | 0.5 | 1 | 1.5 | 1.9 | 1.7 |
+
+A node that is cleared, ruined or under the refused-flip penalty digs nothing that day.
 
 The vanilla table (`VanillaEconomy.DepositsByTown`, from the node network page) gives every placed town of a listed name its goods, e.g. Rebirth
-and Admag iron and stone, Holy Farm grain and fibre, Shark hemp and grain, Cannibal Village meat and fibre. 32 names, 54 base-game nodes.
+and Admag iron and stone, Holy Farm grain and fibre, Shark hemp and grain, Cannibal Village meat and fibre, Flats Lagoon salvage and meat
+(the Tech Hunters' only food). 32 names, 54 base-game nodes.
 `SetDeposit(nodeId, good, perDay)` adds, changes or (0) removes one; the last mod to set a node's good wins.
 
 ## Facilities

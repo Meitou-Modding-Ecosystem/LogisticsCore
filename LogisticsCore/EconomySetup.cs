@@ -46,9 +46,18 @@ public sealed record EconomySetup(EconomyCatalog Catalog, IReadOnlyList<DepositS
     public static EconomySetup Build(IReadOnlyList<NodeSeed> nodes, EconomyCatalog catalog,
         IReadOnlyDictionary<string, IReadOnlyList<string>> depositsByName, IReadOnlyDictionary<string, IReadOnlySet<string>> bans, EconomyRules rules,
         Action<string> log, IReadOnlyDictionary<string, int>? slotsByName = null)
+        => Build(nodes, catalog, depositsByName, bans, rules, log, slotsByName, null);
+
+    /// <summary>
+    /// As above, with each owner's food deposits yielding <paramref name="foodFactorByOwner"/> times <see cref="EconomyCatalog.FoodYield"/> (1 for
+    /// an owner not listed), so every major can be given the same food margin.
+    /// </summary>
+    public static EconomySetup Build(IReadOnlyList<NodeSeed> nodes, EconomyCatalog catalog,
+        IReadOnlyDictionary<string, IReadOnlyList<string>> depositsByName, IReadOnlyDictionary<string, IReadOnlySet<string>> bans, EconomyRules rules,
+        Action<string> log, IReadOnlyDictionary<string, int>? slotsByName, IReadOnlyDictionary<string, double>? foodFactorByOwner)
     {
         var byId = nodes.ToDictionary(n => n.Id, StringComparer.Ordinal);
-        var deposits = SeedDeposits(nodes, catalog, depositsByName, rules, byId, log);
+        var deposits = SeedDeposits(nodes, catalog, depositsByName, rules, byId, log, foodFactorByOwner);
         var allBans = SeedBans(catalog, bans, rules, log);
         var slots = SeedSlots(nodes, slotsByName, rules, byId, log);
         var draft = new EconomySetup(catalog, deposits, [], allBans, slots);
@@ -57,17 +66,22 @@ public sealed record EconomySetup(EconomyCatalog Catalog, IReadOnlyList<DepositS
     }
 
     /// <summary>
-    /// The deposits: the table's by town name, then the dependents' (the last for a node and good wins; 0 removes it).
+    /// The deposits: the table's by town name (food scaled by the owner's factor), then the dependents' (the last for a node and good wins; 0 removes it).
     /// </summary>
     static List<DepositSeed> SeedDeposits(IReadOnlyList<NodeSeed> nodes, EconomyCatalog catalog,
-        IReadOnlyDictionary<string, IReadOnlyList<string>> byName, EconomyRules rules, Dictionary<string, NodeSeed> byId, Action<string> log)
+        IReadOnlyDictionary<string, IReadOnlyList<string>> byName, EconomyRules rules, Dictionary<string, NodeSeed> byId, Action<string> log,
+        IReadOnlyDictionary<string, double>? foodFactorByOwner)
     {
         var table = new SortedDictionary<(string Node, string Good), double>();
         foreach (var node in nodes.Where(n => n.Kind == NodeKind.Ownable))
         {
             if (!byName.TryGetValue(node.Name, out var goods)) continue;
 
-            foreach (string good in goods.Where(g => catalog.Good(g) is not null)) table[(node.Id, good)] = YieldOf(good);
+            double factor = node.Owner is { } o && foodFactorByOwner?.TryGetValue(o, out double f) == true ? f : 1;
+            foreach (string good in goods.Where(g => catalog.Good(g) is not null))
+            {
+                table[(node.Id, good)] = YieldOf(good) * (YieldOf(good) == EconomyCatalog.FoodYield ? factor : 1);
+            }
         }
 
         foreach (var rule in rules.Deposits)
