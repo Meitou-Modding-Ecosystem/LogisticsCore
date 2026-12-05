@@ -20,9 +20,10 @@ reports add up, never a limit on an NPC.
 
 ## Deposits
 
-A deposit adds its yield to its node's stock once a day: **30** a day for a food good (grain, produce, meat), **6** for fibre or hemp, **4** for
+A deposit adds its yield to its node's stock once a day: **40** a day for a food good (grain, produce, meat), **6** for fibre or hemp, **4** for
 a mine good (iron, copper, stone, salvage). The food yield is set so the majors' farms feed the people stocked at their nodes (0.1 food a head
-a day, about 4,900 people on the base game) with a tenth to spare ([vanilla-economy-trade.md](vanilla-economy-trade.md)). A node that is cleared, ruined or under the refused-flip penalty digs nothing that day.
+a day, about 4,900 people on the base game) while a kitchen, capped at 15 food a day, leaves a quarter of each grain deposit for breweries
+([vanilla-economy-trade.md](vanilla-economy-trade.md)). A node that is cleared, ruined or under the refused-flip penalty digs nothing that day.
 
 The vanilla table (`VanillaEconomy.DepositsByTown`, from the node network page) gives every placed town of a listed name its goods, e.g. Rebirth
 and Admag iron and stone, Holy Farm grain and fibre, Shark hemp and grain, Cannibal Village meat and fibre. 32 names, 54 base-game nodes.
@@ -32,7 +33,7 @@ and Admag iron and stone, Holy Farm grain and fibre, Shark hemp and grain, Canni
 
 | Type | Makes | Cap a day | From (per unit made) | Upkeep |
 | --- | --- | --- | --- | --- |
-| kitchen | food | 30 | 2 grain, or 2.5 produce, or 1 meat (in that order) | none |
+| kitchen | food | 15 | 2 grain, or 2.5 produce, or 1 meat (in that order) | none |
 | brewery | drink | 8 | 2 grain or 2 produce | none |
 | loom | fabric | 10 | 1 fibre or 1 hemp | 2 bmat |
 | refinery | steel | 10 | 1 iron | 2 bmat |

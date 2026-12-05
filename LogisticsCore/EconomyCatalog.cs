@@ -12,9 +12,15 @@ public sealed class EconomyCatalog
 
     /// <summary>
     /// Units a food deposit (grain, produce, meat) yields a day: enough that the majors' farms feed the people stocked at their nodes
-    /// (0.1 food a head a day) with about a tenth to spare (docs/vanilla-economy-trade.md).
+    /// (0.1 food a head a day) with a quarter of each grain deposit left over for breweries (docs/vanilla-economy-trade.md).
     /// </summary>
-    public const double FoodYield = 30;
+    public const double FoodYield = 40;
+
+    /// <summary>
+    /// Food a kitchen makes a day at most: three quarters of one grain deposit's yield, so a quarter of each grain deposit is left for breweries
+    /// (docs/vanilla-economy-trade.md).
+    /// </summary>
+    public const double KitchenCap = 15;
 
     /// <summary>
     /// Units a fibre or hemp deposit yields a day.
@@ -189,7 +195,7 @@ public sealed class EconomyCatalog
     /// </summary>
     static IEnumerable<FacilityType> Draft18Facilities()
     {
-        yield return Type("kitchen", "food", 30, arms: false, upkeep: false, In(("grain", 2), ("produce", 2.5), ("meat", 1)));
+        yield return Type("kitchen", "food", KitchenCap, arms: false, upkeep: false, In(("grain", 2), ("produce", 2.5), ("meat", 1)));
         yield return Type("brewery", "drink", 8, arms: false, upkeep: false, In(("grain", 2), ("produce", 2)));
         yield return Type("loom", "fabric", 10, arms: false, upkeep: true, In(("fibre", 1), ("hemp", 1)));
         yield return Type("refinery", "steel", 10, arms: false, upkeep: true, In(("iron", 1)));

@@ -106,33 +106,37 @@ public class EconomyTests
     }
 
     [Fact]
-    public void Each_day_deposits_fill_the_stock_and_facilities_turn_inputs_into_output_as_far_as_the_stock_feeds_them()
+    public void Each_day_deposits_fill_the_stock_and_facilities_turn_inputs_into_output_up_to_their_cap()
     {
         var network = Network();
 
         network.AdvanceTo(264);
 
         var farm = network.Economy.Goods(Farm);
-        Assert.Equal(EconomyCatalog.FoodYield / 2, farm[G("food")]);
+        Assert.Equal(EconomyCatalog.KitchenCap, farm[G("food")]);
         Assert.Equal(EconomyCatalog.FarmYield, farm[G("fibre")]);
-        Assert.False(farm.ContainsKey(G("grain")));
-        Assert.Equal(EconomyCatalog.FoodYield / 2, Only(network, Farm, "kitchen").MadeToday);
+        Assert.Equal(EconomyCatalog.FoodYield - 2 * EconomyCatalog.KitchenCap, farm[G("grain")]);
+        Assert.True(farm[G("grain")] > 0, "a kitchen leaves part of its grain deposit for breweries");
+        Assert.Equal(EconomyCatalog.KitchenCap, Only(network, Farm, "kitchen").MadeToday);
         Assert.Equal(EconomyCatalog.MineYield, network.Economy.Goods(Rebirth)[G("steel")]);
     }
 
     [Fact]
     public void A_kitchen_eats_its_options_in_order_and_stops_at_its_cap()
     {
-        var network = Network(Setup(), hour: 230);
+        var rules = new EconomyRules();
+        rules.SetDeposit("a.mod", Farm, G("grain"), 10);
+        var network = Network(Setup(rules), hour: 230);
         network.Economy.AddGoods(Farm, G("produce"), 10);
         network.Economy.AddGoods(Farm, G("meat"), 100);
 
         network.AdvanceTo(240);
 
         var farm = network.Economy.Goods(Farm);
-        Assert.Equal(30, farm[G("food")]);
+        Assert.Equal(EconomyCatalog.KitchenCap, farm[G("food")]);
+        Assert.False(farm.ContainsKey(G("grain")));
         Assert.False(farm.ContainsKey(G("produce")));
-        Assert.Equal(100 - (30 - EconomyCatalog.FoodYield / 2 - 4), farm[G("meat")]);
+        Assert.Equal(100 - (EconomyCatalog.KitchenCap - 5 - 4), farm[G("meat")]);
     }
 
     [Fact]
@@ -148,13 +152,13 @@ public class EconomyTests
         Assert.Equal(0, Only(network, Farm, "kitchen").MadeToday);
 
         network.AdvanceTo(288);
-        Assert.Equal(15, Only(network, Farm, "kitchen").MadeToday);
+        Assert.Equal(EconomyCatalog.KitchenCap / 2, Only(network, Farm, "kitchen").MadeToday);
         Assert.Contains(network.Pending, e => e is WorkerBack { Replaced: false });
 
         network.AdvanceTo(312);
         Assert.Contains(network.Pending, e => e is WorkerBack { Replaced: true });
-        Assert.Equal(30, Only(network, Farm, "kitchen").MadeToday);
-        Assert.Equal(15 + 30 - EconomyCatalog.ReplacementFood, network.Economy.Goods(Farm)[G("food")]);
+        Assert.Equal(EconomyCatalog.KitchenCap, Only(network, Farm, "kitchen").MadeToday);
+        Assert.Equal(EconomyCatalog.KitchenCap * 1.5 - EconomyCatalog.ReplacementFood, network.Economy.Goods(Farm)[G("food")]);
     }
 
     [Fact]
