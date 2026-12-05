@@ -227,7 +227,7 @@ public interface ILogisticsMod
     EconomyResult QueueFacility(string nodeId, string facilityType);
 
     /// <summary>
-    /// Rebuilds a wrecked facility in place for the same price and time as a new one. Serial phases only.
+    /// Rebuilds a wrecked facility in place for 30 food; it makes nothing for 3 to 7 days times the faction factor. Serial phases only.
     /// </summary>
     EconomyResult RebuildFacility(long facilityId);
 

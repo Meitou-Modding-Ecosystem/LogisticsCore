@@ -69,7 +69,7 @@ share ready.
 | Command | Takes from the node | Time | Event |
 | --- | --- | --- | --- |
 | `QueueFacility(node, type)` | 20 bmat, 10 steel | 7 to 14 days x faction factor | `FacilityStarted` (`From` null), then `FacilityReady` |
-| `RebuildFacility(id)` (a wrecked one, in place) | 20 bmat, 10 steel | 7 to 14 days x faction factor | `FacilityStarted` (`From` its type), then `FacilityReady` |
+| `RebuildFacility(id)` (a wrecked one, in place) | 30 food | 3 to 7 days x faction factor | `FacilityStarted` (`From` its type), then `FacilityReady` |
 | `ConvertFacility(id, type)` (a working one) | 10 bmat, 5 steel | 4 to 7 days x faction factor | `FacilityStarted` (`From` the old type), then `FacilityReady` |
 | `WreckFacility(id)` | | at once; work in progress is lost | `FacilityWrecked` |
 | `RemoveFacility(id)` | | at once; the slot is free | `FacilityRemoved` |

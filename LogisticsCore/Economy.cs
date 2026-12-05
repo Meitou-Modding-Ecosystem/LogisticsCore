@@ -339,7 +339,7 @@ public sealed class Economy
     }
 
     /// <summary>
-    /// Rebuilds a wrecked facility in place, paying <see cref="EconomyCatalog.Build"/>; it works again after the build days times its holder's
+    /// Rebuilds a wrecked facility in place, paying <see cref="EconomyCatalog.Rebuild"/>; it works again after the rebuild days times its holder's
     /// faction factor. Its workers come back with it.
     /// </summary>
     public EconomyResult RebuildFacility(long id)
@@ -348,9 +348,9 @@ public sealed class Economy
         if (facility.State != FacilityState.Wrecked) return EconomyResult.WrongState;
 
         _network.TryGet(facility.Node, out var node);
-        if (!Pay(facility.Node, EconomyCatalog.Build)) return EconomyResult.NotEnoughGoods;
+        if (!Pay(facility.Node, EconomyCatalog.Rebuild)) return EconomyResult.NotEnoughGoods;
 
-        Start(facility, node.Owner, EconomyCatalog.Build, from: facility.Type);
+        Start(facility, node.Owner, EconomyCatalog.Rebuild, from: facility.Type);
         return EconomyResult.Done;
     }
 
@@ -422,9 +422,11 @@ public sealed class Economy
     bool Pay(string nodeId, BuildCost cost)
     {
         if (Amount(nodeId, EconomyCatalog.Bmat) + Epsilon < cost.Bmat || Amount(nodeId, EconomyCatalog.Steel) + Epsilon < cost.Steel) return false;
+        if (Amount(nodeId, EconomyCatalog.Food) + Epsilon < cost.Food) return false;
 
         if (cost.Bmat > 0) Draw(nodeId, EconomyCatalog.Bmat, cost.Bmat);
         if (cost.Steel > 0) Draw(nodeId, EconomyCatalog.Steel, cost.Steel);
+        if (cost.Food > 0) Draw(nodeId, EconomyCatalog.Food, cost.Food);
         return true;
     }
 

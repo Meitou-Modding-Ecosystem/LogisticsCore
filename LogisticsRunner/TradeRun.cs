@@ -815,7 +815,8 @@ public sealed class TradeRun
         }
 
         Add(EconomyCatalog.Food, _network.Squads.People(node).Count * FoodPerHead * FoodDays);
-        if (_planned.Values.Any(p => p.Node == node) || _network.Economy.Facilities(node).Any(f => f.State == FacilityState.Wrecked))
+        if (_network.Economy.Facilities(node).Any(f => f.State == FacilityState.Wrecked)) Add(EconomyCatalog.Food, EconomyCatalog.Rebuild.Food);
+        if (_planned.Values.Any(p => p.Node == node))
         {
             Add(EconomyCatalog.Bmat, EconomyCatalog.Build.Bmat);
             Add(EconomyCatalog.Steel, EconomyCatalog.Build.Steel);
@@ -941,6 +942,33 @@ public sealed class TradeRun
     {
         _network.Squads.Kill(id);
         _gear.Remove(id);
+    }
+
+    /// <summary>
+    /// Takes the shipment on the road to <paramref name="faction"/>'s nodes that <paramref name="score"/> rates highest (none when nothing scores
+    /// above 0); returns its good and amount.
+    /// </summary>
+    internal (string Good, double Amount)? Intercept(string faction, Func<string, double, double> score)
+    {
+        int best = -1;
+        double top = 0;
+        for (int i = 0; i < _transit.Count; i++)
+        {
+            var t = _transit[i];
+            if (Owner(t.Node) != faction) continue;
+
+            double s = score(t.Good, t.Amount);
+            if (s <= top) continue;
+
+            best = i;
+            top = s;
+        }
+
+        if (best < 0) return null;
+
+        var taken = _transit[best];
+        _transit.RemoveAt(best);
+        return (taken.Good, taken.Amount);
     }
 
     /// <summary>

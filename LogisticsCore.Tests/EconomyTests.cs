@@ -252,10 +252,13 @@ public class EconomyTests
         network.AdvanceTo(264);
         Assert.False(economy.Goods(Farm).ContainsKey(G("food")));
 
-        economy.AddGoods(Farm, G("bmat"), 30);
-        economy.AddGoods(Farm, G("steel"), 15);
+        Assert.Equal(EconomyResult.NotEnoughGoods, economy.RebuildFacility(kitchen));
+        economy.AddGoods(Farm, G("food"), 30);
+        economy.AddGoods(Farm, G("bmat"), 10);
+        economy.AddGoods(Farm, G("steel"), 5);
         Assert.Equal(EconomyResult.Done, economy.RebuildFacility(kitchen));
         Assert.Contains(network.Pending, e => e is FacilityStarted { From: "vanilla:kitchen" });
+        Assert.False(economy.Goods(Farm).ContainsKey(G("food")));
         network.AdvanceTo(economy.FindFacility(kitchen)!.ReadyAtHour!.Value);
 
         Assert.Equal(EconomyResult.Done, economy.ConvertFacility(kitchen, G("brewery")));
@@ -277,12 +280,11 @@ public class EconomyTests
         Assert.Equal(1.5, network.Economy.FactionFactor(Holy));
         Assert.Equal(1, network.Economy.FactionFactor("nobody"));
 
-        network.Economy.AddGoods(Rebirth, G("bmat"), 20);
-        network.Economy.AddGoods(Rebirth, G("steel"), 10);
+        network.Economy.AddGoods(Rebirth, G("food"), 30);
         long refinery = Only(network, Rebirth, "refinery").Id;
         network.Economy.WreckFacility(refinery);
-        network.Economy.RebuildFacility(refinery);
-        Assert.InRange(network.Economy.FindFacility(refinery)!.ReadyAtHour!.Value - 240, 7 * 36, 14 * 36);
+        Assert.Equal(EconomyResult.Done, network.Economy.RebuildFacility(refinery));
+        Assert.InRange(network.Economy.FindFacility(refinery)!.ReadyAtHour!.Value - 240, 3 * 36, 7 * 36);
     }
 
     [Fact]

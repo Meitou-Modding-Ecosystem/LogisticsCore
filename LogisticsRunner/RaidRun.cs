@@ -16,7 +16,7 @@ public enum Pressure
     None,
 
     /// <summary>
-    /// The player's own squad raids.
+    /// The player's own squad raids a facility every other day and ambushes a caravan bound for the faction on the days between.
     /// </summary>
     Person,
 
@@ -441,11 +441,13 @@ public sealed class RaidRun
 
         int since = day - plan.From;
         var hit = Of(plan.Faction);
-        if (plan.Pressure is Pressure.Person or Pressure.Both && since % PersonEvery == 0 && PlayerTarget(plan.Faction, day, null) is { } node)
+        bool person = plan.Pressure is Pressure.Person or Pressure.Both;
+        if (person && since % PersonEvery == 0 && PlayerTarget(plan.Faction, day, null) is { } node)
         {
             hit.Player++;
             if (Rng.Float(Roll(node, day, 13)) < PersonWin) Win(node, day, hit, null, focus: true);
         }
+        else if (person) Ambush(plan.Faction, day, hit);
 
         if (plan.Pressure is Pressure.Contract or Pressure.Both && since % ContractEvery == 0
             && PlayerTarget(plan.Faction, day, n => day - _contractAt.GetValueOrDefault(n, int.MinValue / 2) >= ContractCooldown) is { } contracted)
@@ -454,6 +456,20 @@ public sealed class RaidRun
             hit.Contracts++;
             if (Rng.Float(Roll(contracted, day, 14)) < ContractWin) Win(contracted, day, hit, null, focus: true);
         }
+    }
+
+    /// <summary>
+    /// The player ambushes the biggest caravan on the road to the faction (food counts double) and keeps it.
+    /// </summary>
+    void Ambush(string faction, int day, Tally hit)
+    {
+        if (Rng.Float(Roll(faction, day, 16)) >= PersonWin) return;
+
+        var taken = _run.Intercept(faction, (good, amount) => amount * (good == EconomyCatalog.Food ? 2 : 1));
+        if (taken is not { } t) return;
+
+        hit.Ambushed++;
+        hit.SpoilsLost += t.Amount;
     }
 
     /// <summary>
@@ -604,9 +620,9 @@ public sealed class RaidRun
         public int Won, Wrecked, DepositsFailed, CaravansLost;
 
         /// <summary>
-        /// Its own war bands lost.
+        /// Its own war bands lost, and caravans to it the player ambushed.
         /// </summary>
-        public int BandsLost;
+        public int BandsLost, Ambushed;
 
         /// <summary>
         /// Units of goods raiders took from it, and units its bands took.
@@ -673,13 +689,13 @@ public sealed class RaidRun
             text.AppendLine($"The player presses on {_run.Name(p.Faction)} ({p.Pressure.ToString().ToLowerInvariant()}) from day {p.From} for {p.Days} days.")
                 .AppendLine();
         text.AppendLine("| Faction | Raids on it (bands / minors / wild / player / contracts) | Won | Wrecked | Deposits failed | Caravans lost "
-            + "| Spoils lost / taken | Bands lost | Lowest fed (7 days) | Fed at the end | Collapsed |");
-        text.AppendLine("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
+            + "| Spoils lost / taken | Bands lost | Caravans ambushed | Lowest fed (7 days) | Fed at the end | Collapsed |");
+        text.AppendLine("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
         foreach (string f in _run.Majors)
         {
             var t = Of(f);
             text.AppendLine($"| {_run.Name(f)} | {t.Bands} / {t.Minors} / {t.Wild} / {t.Player} / {t.Contracts} | {t.Won} | {t.Wrecked} "
-                + $"| {t.DepositsFailed} | {t.CaravansLost} | {N(t.SpoilsLost)} / {N(t.SpoilsTaken)} | {t.BandsLost} "
+                + $"| {t.DepositsFailed} | {t.CaravansLost} | {N(t.SpoilsLost)} / {N(t.SpoilsTaken)} | {t.BandsLost} | {t.Ambushed} "
                 + $"| {Pct(t.LowestFed)} (day {t.LowestDay}) | {Pct(FedAt(f, days))} | {(t.CollapsedAt is { } c ? $"day {c}" : "no")} |");
         }
 

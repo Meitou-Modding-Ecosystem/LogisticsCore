@@ -53,10 +53,15 @@ public sealed class EconomyCatalog
     public const long ReplacementHours = 48;
 
     /// <summary>
-    /// What a new facility, or a rebuild in place, takes from its node: building materials, steel, and the days it takes (a range, before the
-    /// faction factor).
+    /// What a new facility takes from its node: building materials, steel, and the days it takes (a range, before the faction factor).
     /// </summary>
     public static readonly BuildCost Build = new(20, 10, 7, 14);
+
+    /// <summary>
+    /// What rebuilding a wrecked facility in place takes: food for the town's labour and 3 to 7 days (Matthew, 2026-12-05: every raid's damage
+    /// can be undone with food, so a collapse is never permanent).
+    /// </summary>
+    public static readonly BuildCost Rebuild = new(0, 0, 3, 7, Food: 30);
 
     /// <summary>
     /// What a conversion to another type takes.
@@ -227,7 +232,7 @@ public sealed class EconomyCatalog
 }
 
 /// <summary>
-/// What building takes: <see cref="Bmat"/> building materials and <see cref="Steel"/> steel from the node's stock, and between
-/// <see cref="MinDays"/> and <see cref="MaxDays"/> days before the faction factor.
+/// What building takes: <see cref="Bmat"/> building materials, <see cref="Steel"/> steel and <see cref="Food"/> food from the node's stock, and
+/// between <see cref="MinDays"/> and <see cref="MaxDays"/> days before the faction factor.
 /// </summary>
-public sealed record BuildCost(double Bmat, double Steel, int MinDays, int MaxDays);
+public sealed record BuildCost(double Bmat, double Steel, int MinDays, int MaxDays, double Food = 0);
