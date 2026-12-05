@@ -99,8 +99,9 @@ sizes. `SetSlots(nodeId, slots)` replaces a node's count; the last mod to set it
 | Swampers | 20 | Shark, Mud Town 4, 2 Swamp Villages and Grayflayer Village 3; restored Swamped Lab 3 |
 | Cannibals | 20 | Cannibal Capital 3, 5 Cannibal Villages 3, First Village 2 |
 
-A restored node is a ruin the node network page lists as a new-node candidate. It holds facilities once its faction holds it: a dependent allows
-the faction (`AllowOwner`) and captures it (the balance runner's trade run does this at the start).
+Restored nodes (`VanillaEconomy.Restored`) are ruins the node network page lists as new-node candidates, held by their faction from the start
+(of several towns with the name, the one nearest the faction's towns): Shek Ruins (grain, fibre), Old Frontlines (iron) and Empty Ruins (none)
+for the Shek, Swamped Lab (stone) for the Swampers.
 
 ## Seeding
 

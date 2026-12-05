@@ -67,8 +67,7 @@ static int Economy(string[] args)
     int daysAt = Array.IndexOf(args, "--days");
     int days = daysAt >= 0 && daysAt + 1 < args.Length ? int.Parse(args[daysAt + 1]) : 30;
     bool trade = args.Contains("--trade");
-    var map = StockReport.Load(install, args.Contains("--mods"), m => Console.Error.WriteLine(m), trade ? TradeRun.Rules() : null,
-        trade ? TradeRun.Owners : null);
+    var map = StockReport.Load(install, args.Contains("--mods"), m => Console.Error.WriteLine(m), trade ? TradeRun.Rules() : null);
     var snapshots = new[] { days / 2, days }.Where(d => d > 0).Distinct().ToArray();
     Emit(args, trade ? new TradeRun(map, args.Contains("--calibrate"), args.Contains("--stores")).Run(days, snapshots) : EconomyReport.Write(map, days));
     return 0;

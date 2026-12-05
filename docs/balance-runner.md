@@ -52,15 +52,14 @@ made a day, its stock's worth in cats and its facilities that made nothing. `--m
 dotnet run --project LogisticsRunner -- economy --trade --stores --days 60 --out trade.md
 ```
 
-Runs the real map's economy under `TradeRun`, a stand-in for War Orchestration and Dustlife, with a snapshot at half time and at the end. It first
-restores four ruins ([economy.md](economy.md) "Slots by town"): Shek Ruins, Old Frontlines and Empty Ruins for the Shek, Swamped Lab for the Swampers. Each
+Runs the real map's economy under `TradeRun`, a stand-in for War Orchestration and Dustlife, with a snapshot at half time and at the end. Each
 day goods ship along the game's roads (shortest `VanillaEdges` path, 100,000 world units a day) to the nodes that want them: 3 days of each
 facility's inputs, 2 bmat of upkeep, 7 days of food for the people stocked there (0.1 a head a day), the goods for a planned building, and at
-each faction's muster food, weapons, armour and drink. Sources are the same faction first, then friendly factions, then hostile ones through
+each faction's muster food, weapons, armour and drink. Every node is first supplied from its own faction's surplus, then from friendly factions, then from hostile ones through
 neutral carriers who keep 30% (the Holy Nation against the United Cities and the Shek). The Cannibals trade with everyone through Deadcat
 smugglers who keep 40%, routed through the nearest Deadcat town (no trade if the map has none). Each
 producing faction builds the first chain link it lacks (kitchen, refinery, mill, loom, brewery, smithy, armoury, clinic), or converts a spare
-facility it has two of (never a kitchen), and every 3 days raises a basic squad of 5 recruits for 25 food. Levies take a weapon and armour when
+facility it has two of (never a kitchen), and adds a kitchen when its kitchens can't feed its people while its food deposits could, and every 3 days raises a basic squad of 5 recruits for 25 food. Levies take a weapon and armour when
 the muster has them, drill up (1% a day to veteran, 0.5% to elite) and are bought up to veteran for 2 drink. No raids or captures. These are the
 runner's assumptions, not Logistics Core's rules.
 

@@ -27,17 +27,15 @@ public static class StockReport
     public sealed record RealMap(LogisticsNetwork Network, IReadOnlyList<VanillaSquadType> Vanilla, GameDatabase Db, bool Mods, PopulationData Data);
 
     /// <summary>
-    /// The install's map under the base game (<paramref name="mods"/> false) or its mod list, with <paramref name="squadRules"/> (none when null)
-    /// and the owner rules <paramref name="owners"/> makes from the world's data (none when null).
+    /// The install's map under the base game (<paramref name="mods"/> false) or its mod list, with <paramref name="squadRules"/> (none when null).
     /// </summary>
-    public static RealMap Load(GameInstall install, bool mods, Action<string> log, SquadRules? squadRules = null,
-        Func<PopulationData, OwnerRules>? owners = null)
+    public static RealMap Load(GameInstall install, bool mods, Action<string> log, SquadRules? squadRules = null)
     {
         var order = mods ? LoadOrder.FromInstall(install) : LoadOrder.BaseGame(install);
         var db = GameDatabase.Load(order);
         var levels = mods ? WorldLevelData.Load(install, order) : WorldLevelData.LoadBaseGame(install);
         var data = PopulationData.Create(db, levels.Towns().ToList(), roads: levels.Roads());
-        var network = LogisticsCoreEntry.VanillaNetwork(data, owners?.Invoke(data) ?? new OwnerRules(), squadRules ?? new SquadRules(), new EconomyRules(),
+        var network = LogisticsCoreEntry.VanillaNetwork(data, new OwnerRules(), squadRules ?? new SquadRules(), new EconomyRules(),
             BalanceRunner.StartHour, log);
         return new RealMap(network, VanillaSquads.Types(db), db, mods, data);
     }

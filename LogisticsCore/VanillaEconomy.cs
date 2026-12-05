@@ -1,5 +1,8 @@
+using System.Numerics;
+using Logistics.Seed;
 using Meitou.Data;
 using Meitou.Data.Fcs;
+using Meitou.Data.Gameplay;
 
 namespace Logistics.Core;
 
@@ -34,8 +37,10 @@ public static class VanillaEconomy
         ["Holy Mines"] = ["iron"],
         ["Mourn"] = ["salvage"],
         ["Mud Town"] = ["grain"],
+        ["Old Frontlines"] = ["iron"],
         ["Rebirth"] = ["iron", "stone"],
         ["Shark"] = ["hemp", "grain"],
+        ["Shek Ruins"] = ["grain", "fibre"],
         ["Sho-Battai"] = ["copper", "stone"],
         ["Slave Farm"] = ["grain", "fibre"],
         ["Slave Farm South"] = ["grain", "fibre"],
@@ -44,9 +49,41 @@ public static class VanillaEconomy
         ["Stoat"] = ["copper"],
         ["Stone Camp"] = ["stone"],
         ["Swamp Village"] = ["grain", "hemp"],
+        ["Swamped Lab"] = ["stone"],
         ["Western Hive"] = ["fibre"],
         ["World's End"] = ["salvage"],
     });
+
+    /// <summary>
+    /// The restored nodes, by faction name and town name: ruins the node network page lists as new-node candidates, held by that faction from the
+    /// start (docs/economy.md "Slots by town").
+    /// </summary>
+    public static IReadOnlyList<(string Faction, string Town)> Restored { get; } =
+    [
+        ("Shek Kingdom", "Shek Ruins"), ("Shek Kingdom", "Old Frontlines"), ("Shek Kingdom", "Empty Ruins"), ("Swampers", "Swamped Lab"),
+    ];
+
+    /// <summary>
+    /// Each restored node's id and its faction's id in <paramref name="nodes"/>: of the towns with the ruin's name, the one nearest the faction's
+    /// own (not ruined) towns. A faction or town the world lacks is skipped.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string> Restore(IReadOnlyList<VanillaNode> nodes, GameDatabase db)
+    {
+        string? Name(string? id) => id is null ? null : db.Find(id)?.Name;
+        var ownable = nodes.Where(n => n.Ownable).ToList();
+        var found = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (faction, town) in Restored)
+        {
+            var own = ownable.Where(n => Name(n.Owner) == faction && n.Kind != TownType.Ruins).ToList();
+            if (own.Count == 0) continue;
+
+            var centre = own.Aggregate(Vector3.Zero, (sum, n) => sum + n.Position) / own.Count;
+            var ruin = ownable.Where(n => n.Name == town).MinBy(n => Vector3.Distance(n.Position, centre));
+            if (ruin is not null) found[ruin.Id] = own[0].Owner!;
+        }
+
+        return found;
+    }
 
     /// <summary>
     /// Slot counts by town name that even out the eight majors' production at 20 slots each (docs/economy.md "Slots"); every other town keeps

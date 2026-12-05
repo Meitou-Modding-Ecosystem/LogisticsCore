@@ -1,12 +1,9 @@
 using System.Globalization;
-using System.Numerics;
 using System.Text;
 using Logistics.Core;
 using Logistics.Edges;
-using Logistics.Seed;
 using Meitou.Data.Gameplay;
 using Meitou.Simulation;
-using Meitou.Simulation.Population;
 
 namespace Logistics.Runner;
 
@@ -139,46 +136,6 @@ public sealed class TradeRun
     }
 
     /// <summary>
-    /// The ruins the run restores at the start, by faction name and town name: the node network page's new-node candidates for the Shek and the
-    /// Swampers (docs/economy.md "Slots").
-    /// </summary>
-    public static readonly (string Faction, string Town)[] Restored =
-    [
-        ("Shek Kingdom", "Shek Ruins"), ("Shek Kingdom", "Old Frontlines"), ("Shek Kingdom", "Empty Ruins"), ("Swampers", "Swamped Lab"),
-    ];
-
-    /// <summary>
-    /// The owner rules that let each restoring faction hold its ruin.
-    /// </summary>
-    public static OwnerRules Owners(PopulationData data)
-    {
-        var rules = new OwnerRules();
-        foreach (var (node, faction) in Restorations(data)) rules.Add("runner", node, faction, allow: true);
-        return rules;
-    }
-
-    /// <summary>
-    /// Each restored ruin's node id and its faction's id: of the towns with the ruin's name, the one nearest the faction's own nodes.
-    /// </summary>
-    static List<(string Node, string Faction)> Restorations(PopulationData data)
-    {
-        var nodes = VanillaNodes.Build(data).Where(n => n.Ownable).ToList();
-        string? Name(string? id) => id is null ? null : data.Db.Find(id)?.Name;
-        var found = new List<(string, string)>();
-        foreach (var (factionName, town) in Restored)
-        {
-            var own = nodes.Where(n => Name(n.Owner) == factionName && n.Kind != TownType.Ruins).ToList();
-            if (own.Count == 0) continue;
-
-            var centre = own.Aggregate(Vector3.Zero, (sum, n) => sum + n.Position) / own.Count;
-            var ruin = nodes.Where(n => n.Name == town).MinBy(n => Vector3.Distance(n.Position, centre));
-            if (ruin is not null) found.Add((ruin.Id, own[0].Owner!));
-        }
-
-        return found;
-    }
-
-    /// <summary>
     /// How much more the majors' food deposits yield than Logistics Core's (1 = as seeded).
     /// </summary>
     public double FarmFactor { get; }
@@ -191,7 +148,6 @@ public sealed class TradeRun
     {
         _network = map.Network;
         _name = id => map.Db.Find(id)?.Name is { Length: > 0 } n ? n : id;
-        foreach (var (node, faction) in Restorations(map.Data)) _network.RequestCapture(node, faction);
 
         _majors = [.. _network.Nodes()
             .Where(n => n.Owner is not null && _network.Economy.Deposits(n.Id).Count > 0)
@@ -535,7 +491,39 @@ public sealed class TradeRun
         {
             if (PlanNew(faction, type) || PlanConversion(faction, type)) return;
         }
+
+        if (WantsKitchen(faction)) PlanNew(faction, EconomyCatalog.Id("kitchen"));
     }
+
+    /// <summary>
+    /// Whether a faction's kitchens can't feed its people and squads while its food deposits, less what its breweries brew, would feed one more.
+    /// </summary>
+    bool WantsKitchen(string faction)
+    {
+        var nodes = FactionNodes(faction);
+        var facilities = nodes.SelectMany(n => _network.Economy.Facilities(n)).Where(f => f.State != FacilityState.Wrecked).ToList();
+        double kitchens = facilities.Count(f => (f.ConvertingTo ?? f.Type) == EconomyCatalog.Id("kitchen")) * EconomyCatalog.KitchenCap;
+        double brewing = facilities.Count(f => (f.ConvertingTo ?? f.Type) == EconomyCatalog.Id("brewery")) * BreweryFood;
+        double need = nodes.Sum(n => _network.Squads.People(n).Count) * FoodPerHead + SquadFood / MusterEvery;
+        double raw = nodes.SelectMany(n => _network.Economy.Deposits(n)).Sum(d => d.PerDay / FoodPer(d.Good));
+        return kitchens < need && kitchens + EconomyCatalog.KitchenCap <= raw - brewing;
+    }
+
+    /// <summary>
+    /// The food a brewery's grain would have made: 8 drink a day at 2 grain each, 2 grain a food.
+    /// </summary>
+    const double BreweryFood = 8;
+
+    /// <summary>
+    /// Units of a raw good a kitchen takes per food (infinite for a good that makes no food).
+    /// </summary>
+    static double FoodPer(string good) => good switch
+    {
+        "vanilla:grain" => 2,
+        "vanilla:produce" => 2.5,
+        "vanilla:meat" => 1,
+        _ => double.PositiveInfinity,
+    };
 
     /// <summary>
     /// Starts or plans a new <paramref name="type"/> at the faction's first node that takes it (the muster first).
@@ -740,20 +728,23 @@ public sealed class TradeRun
     #region Shipping
 
     /// <summary>
-    /// Each node's wants are filled from other nodes' surplus, nearest first within the same faction, then friendly factions, then hostile ones
-    /// through carriers; the goods arrive after the road's days.
+    /// Each node's wants are filled from other nodes' surplus: first every node from its own faction's surplus, nearest first, then from friendly
+    /// factions, then hostile ones through carriers (so a faction feeds its own nodes before it sells); the goods arrive after the road's days.
     /// </summary>
     void Ship(int day)
     {
         var nodes = MajorNodes().ToList();
         var targets = nodes.ToDictionary(n => n, Targets, StringComparer.Ordinal);
         var surplus = nodes.ToDictionary(n => n, n => Surplus(n, targets[n]), StringComparer.Ordinal);
-        foreach (string node in nodes)
+        foreach (bool ownOnly in new[] { true, false })
         {
-            foreach (var (good, target) in targets[node])
+            foreach (string node in nodes)
             {
-                double want = target - _network.Economy.Amount(node, good) - Inbound(node, good);
-                if (want > 0.5) Fill(day, node, good, want, nodes, surplus);
+                foreach (var (good, target) in targets[node])
+                {
+                    double want = target - _network.Economy.Amount(node, good) - Inbound(node, good);
+                    if (want > 0.5) Fill(day, node, good, want, nodes, surplus, ownOnly);
+                }
             }
         }
     }
@@ -815,13 +806,16 @@ public sealed class TradeRun
     double Inbound(string node, string good) => _transit.Where(t => t.Node == node && t.Good == good).Sum(t => t.Amount);
 
     /// <summary>
-    /// Ships up to <paramref name="want"/> of a good to <paramref name="node"/> from the best sources.
+    /// Ships up to <paramref name="want"/> of a good to <paramref name="node"/> from the best sources (its own faction's only when
+    /// <paramref name="ownOnly"/>).
     /// </summary>
-    void Fill(int day, string node, string good, double want, List<string> nodes, Dictionary<string, Dictionary<string, double>> surplus)
+    void Fill(int day, string node, string good, double want, List<string> nodes, Dictionary<string, Dictionary<string, double>> surplus,
+        bool ownOnly)
     {
         string buyer = Owner(node)!;
+        int widest = ownOnly ? 0 : int.MaxValue;
         var sources = nodes
-            .Where(n => n != node && surplus[n].GetValueOrDefault(good) > 0.5 && Relation(buyer, Owner(n)!) >= 0)
+            .Where(n => n != node && surplus[n].GetValueOrDefault(good) > 0.5 && Relation(buyer, Owner(n)!) is var r && r >= 0 && r <= widest)
             .OrderBy(n => Relation(buyer, Owner(n)!))
             .ThenBy(n => TravelDays(n, node, Relation(buyer, Owner(n)!)))
             .ThenBy(n => n, StringComparer.Ordinal);

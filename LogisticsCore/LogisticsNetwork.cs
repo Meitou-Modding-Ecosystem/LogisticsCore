@@ -77,8 +77,25 @@ public sealed class LogisticsNetwork
     /// <summary>
     /// The seeds of the vanilla towns (<see cref="VanillaNodes"/>): ownable towns, and nests, markers and points of interest as destroyable.
     /// </summary>
-    public static IEnumerable<NodeSeed> Vanilla(IEnumerable<VanillaNode> nodes) =>
-        nodes.Select(n => new NodeSeed(n.Id, n.Name, n.Ownable ? NodeKind.Ownable : NodeKind.Destroyable, n.Owner, n.AllowedOwners, n.Kind));
+    public static IEnumerable<NodeSeed> Vanilla(IEnumerable<VanillaNode> nodes) => Vanilla(nodes, new Dictionary<string, string>());
+
+    /// <summary>
+    /// The seeds of the vanilla towns, each node in <paramref name="restored"/> (node id to FACTION id) held by and open to that faction.
+    /// </summary>
+    public static IEnumerable<NodeSeed> Vanilla(IEnumerable<VanillaNode> nodes, IReadOnlyDictionary<string, string> restored) =>
+        nodes.Select(n => Seed(n, restored.GetValueOrDefault(n.Id)));
+
+    /// <summary>
+    /// One vanilla town's seed, held by <paramref name="restoredTo"/> when it is set.
+    /// </summary>
+    static NodeSeed Seed(VanillaNode n, string? restoredTo)
+    {
+        var kind = n.Ownable ? NodeKind.Ownable : NodeKind.Destroyable;
+        if (restoredTo is null) return new NodeSeed(n.Id, n.Name, kind, n.Owner, n.AllowedOwners, n.Kind);
+
+        var allowed = n.AllowedOwners.Append(restoredTo).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+        return new NodeSeed(n.Id, n.Name, kind, restoredTo, allowed, n.Kind);
+    }
 
     /// <summary>
     /// Every node as dependents read it, sorted by id.

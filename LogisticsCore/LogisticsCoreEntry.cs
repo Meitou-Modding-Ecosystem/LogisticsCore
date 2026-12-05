@@ -77,7 +77,8 @@ public sealed class LogisticsCoreEntry : IMod, ILogisticsApi, IModDependents
     internal static LogisticsNetwork VanillaNetwork(PopulationData data, OwnerRules rules, SquadRules squadRules, EconomyRules economyRules, long hour,
         Action<string> log)
     {
-        var seeds = LogisticsNetwork.Vanilla(VanillaNodes.Build(data)).ToList();
+        var vanilla = VanillaNodes.Build(data);
+        var seeds = LogisticsNetwork.Vanilla(vanilla, VanillaEconomy.Restore(vanilla, data.Db)).ToList();
         var catalog = SquadCatalog.Build(VanillaSquads.Types(data.Db), squadRules, log);
         var nodeIds = new HashSet<string>(seeds.Select(s => s.Id), StringComparer.Ordinal);
         var garrisons = catalog.Garrisons(VanillaSquads.Garrisons(data), squadRules, nodeIds, log);

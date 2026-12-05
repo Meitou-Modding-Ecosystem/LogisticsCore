@@ -57,7 +57,7 @@ public class RealMapTests
         var install = GameInstall.Locate();
         Assert.SkipWhen(install is null, "No Kenshi install.");
 
-        string Run() => new TradeRun(StockReport.Load(install!, mods: false, _ => { }, TradeRun.Rules(), TradeRun.Owners), calibrate: true, stores: true).Run(9, [9]);
+        string Run() => new TradeRun(StockReport.Load(install!, mods: false, _ => { }, TradeRun.Rules()), calibrate: true, stores: true).Run(9, [9]);
 
         string first = Run();
         Assert.Equal(first, Run());
@@ -71,20 +71,19 @@ public class RealMapTests
         var install = GameInstall.Locate();
         Assert.SkipWhen(install is null, "No Kenshi install.");
 
-        var run = new TradeRun(StockReport.Load(install!, mods: false, _ => { }, TradeRun.Rules(), TradeRun.Owners), calibrate: false, stores: true);
+        var run = new TradeRun(StockReport.Load(install!, mods: false, _ => { }, TradeRun.Rules()), calibrate: false, stores: true);
         string report = run.Run(30, [30]);
 
         Assert.Matches(@"\| Cannibals \|[^\n]*\| [\d,.]+ / 0 / 0 / [1-9][\d,.]* \|", report);
     }
 
     [Fact]
-    public void With_the_restored_ruins_each_major_holds_twenty_slots()
+    public void The_restored_ruins_belong_to_the_Shek_and_Swampers_and_each_major_holds_twenty_slots()
     {
         var install = GameInstall.Locate();
         Assert.SkipWhen(install is null, "No Kenshi install.");
 
-        var map = StockReport.Load(install!, mods: false, _ => { }, TradeRun.Rules(), TradeRun.Owners);
-        _ = new TradeRun(map, calibrate: false, stores: false);
+        var map = StockReport.Load(install!, mods: false, _ => { });
         string[] majors = ["The Holy Nation", "United Cities", "Slave Traders", "Shek Kingdom", "Tech Hunters", "Western Hive", "Swampers", "Cannibals"];
         var slots = map.Network.Nodes()
             .Where(n => n.Owner is not null)
@@ -93,5 +92,10 @@ public class RealMapTests
 
         Assert.All(majors, m => Assert.Equal(20, slots[m]));
         Assert.Single(map.Network.Nodes(), n => n.Name == "Empty Ruins" && n.Owner is { } o && map.Db.Find(o)?.Name == "Shek Kingdom");
+        var lab = map.Network.Nodes().Single(n => n.Name == "Swamped Lab");
+        Assert.Equal("Swampers", map.Db.Find(lab.Owner!)?.Name);
+        Assert.Contains(map.Network.Economy.Facilities(lab.Id), f => f.Type == EconomyCatalog.Id("mill"));
+        var ruins = map.Network.Nodes().Single(n => n.Name == "Shek Ruins");
+        Assert.Contains(map.Network.Economy.Facilities(ruins.Id), f => f.Type == EconomyCatalog.Id("kitchen"));
     }
 }
