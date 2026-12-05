@@ -15,7 +15,7 @@ The base game's economy as Logistics Core seeds it ([economy.md](economy.md)), t
 | United Cities | 11 | 20 | copper 20, fibre 6, grain 80, produce 40, stone 4 | armoury 1, brewery 2, clinic 1, kitchen 3, mill 1, smithy 1, workshop 5 |
 | Slave Traders | 8 | 20 | fibre 12, grain 80, stone 8 | armoury 1, brewery 2, clinic 1, kitchen 2, mill 2, smithy 1 |
 | Tech Hunters | 8 | 20 | salvage 16 | armoury 1, clinic 1, smithy 1, workshop 4 |
-| Shek Kingdom | 7 | 20 | fibre 6, grain 80, iron 8, stone 4 | armoury 1, brewery 2, clinic 1, kitchen 2, loom 1, mill 1, refinery 2, smithy 1 |
+| Shek Kingdom | 7 | 20 | fibre 6, grain 80, iron 8, meat 40, stone 4 | armoury 1, brewery 2, clinic 1, kitchen 3, loom 1, mill 1, refinery 2, smithy 1 |
 | Cannibals | 7 | 20 | fibre 30, meat 280 | armoury 1, clinic 1, kitchen 7, loom 5, smithy 1 |
 | Swampers | 6 | 20 | grain 160, hemp 24, stone 4 | armoury 1, brewery 4, clinic 1, dryshed 2, kitchen 4, loom 4, mill 1, smithy 1 |
 
@@ -28,7 +28,7 @@ The base game's economy as Logistics Core seeds it ([economy.md](economy.md)), t
 | United Cities | bmat 4, drink 6.3, food 45 | 26,168 | armoury 1, clinic 1, smithy 1, workshop 5 |
 | Slave Traders | drink 10, food 30 | 19,020 | armoury 1, clinic 1, mill 2, smithy 1 |
 | Tech Hunters |  | 9,600 | armoury 1, clinic 1, smithy 1, workshop 4 |
-| Shek Kingdom | drink 10, fabric 5.2, food 30, steel 8 | 27,300 | armoury 1, clinic 1, mill 1, smithy 1 |
+| Shek Kingdom | drink 10, fabric 5.2, food 45, steel 8 | 36,300 | armoury 1, clinic 1, mill 1, smithy 1 |
 | Cannibals | fabric 26, food 105 | 79,200 | armoury 1, clinic 1, smithy 1 |
 | Swampers | drink 20, fabric 20.8, food 60, hashish 0.8 | 47,568 | armoury 1, clinic 1, mill 1, smithy 1 |
 
