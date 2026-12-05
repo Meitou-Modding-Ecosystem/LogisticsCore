@@ -91,7 +91,7 @@ dotnet run --project LogisticsRunner -- economy --trade --stores --raids --playe
   workers are out 7 days instead). The runner rebuilds wrecks (30 food each), kitchens first, when the node holds the food.
 - Shocks: a deposit fails for 3 to 7 days at 0.3% a day; a shipment of 3 road days or more is lost at 2%.
 - `--player NAME`: the player presses on one faction from `--from` (day 11) for `--for` (30) days. `--pressure person` raids a facility every 2 days and
-  ambushes the biggest caravan bound for the faction on the days between (food counts double), winning at 90%; `contract` buys a minor's raid every 3 days on a node no contract hit in 14 days, winning at 70%; `both` (the default) does both.
+  ambushes the biggest caravan bound for the faction on the days between (food counts double), winning at 90%; `contract` buys `--contracts` minor raids a day (default 1), each winning at 70%; `both` (the default) does both.
   The player hits the node whose facility carries the largest share of its faction's output of that good (kitchens count double), preferring a
   node that lost within 7 days.
 - A faction has collapsed when it ate under half its food over 7 days and raised no squad in 9. Runs without `--stores` starve in the first

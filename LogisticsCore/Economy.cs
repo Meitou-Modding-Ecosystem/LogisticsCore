@@ -422,13 +422,46 @@ public sealed class Economy
     bool Pay(string nodeId, BuildCost cost)
     {
         if (Amount(nodeId, EconomyCatalog.Bmat) + Epsilon < cost.Bmat || Amount(nodeId, EconomyCatalog.Steel) + Epsilon < cost.Steel) return false;
-        if (Amount(nodeId, EconomyCatalog.Food) + Epsilon < cost.Food) return false;
+        if (FoodValue(nodeId) + Epsilon < cost.Food) return false;
 
         if (cost.Bmat > 0) Draw(nodeId, EconomyCatalog.Bmat, cost.Bmat);
         if (cost.Steel > 0) Draw(nodeId, EconomyCatalog.Steel, cost.Steel);
-        if (cost.Food > 0) Draw(nodeId, EconomyCatalog.Food, cost.Food);
+        if (cost.Food > 0) DrawFood(nodeId, cost.Food);
         return true;
     }
+
+    /// <summary>
+    /// The food a node's stock is worth: its food, then its raw foods at what a kitchen takes for one food (a node whose kitchens are wrecked
+    /// still pays a rebuild from its harvest).
+    /// </summary>
+    double FoodValue(string nodeId) =>
+        Amount(nodeId, EconomyCatalog.Food) + RawFoods().Sum(o => Amount(nodeId, o.Good) / o.PerOutput);
+
+    /// <summary>
+    /// Takes <paramref name="food"/> worth of food from a node: food first, then raw foods in the kitchen's order.
+    /// </summary>
+    void DrawFood(string nodeId, double food)
+    {
+        double fromFood = Math.Min(food, Amount(nodeId, EconomyCatalog.Food));
+        if (fromFood > 0) Draw(nodeId, EconomyCatalog.Food, fromFood);
+        food -= fromFood;
+
+        foreach (var option in RawFoods())
+        {
+            if (food <= Epsilon) return;
+
+            double units = Math.Min(food * option.PerOutput, Amount(nodeId, option.Good));
+            if (units <= 0) continue;
+
+            Draw(nodeId, option.Good, units);
+            food -= units / option.PerOutput;
+        }
+    }
+
+    /// <summary>
+    /// The raw goods a kitchen makes food from, with the units per food.
+    /// </summary>
+    IReadOnlyList<RecipeOption> RawFoods() => Catalog.Facility(EconomyCatalog.Id("kitchen"))?.Inputs[0].Options ?? [];
 
     /// <summary>
     /// Puts a facility to building for <see cref="BuildHours"/>; its workers are all back when it opens.

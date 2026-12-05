@@ -34,7 +34,7 @@ public enum Pressure
 /// <summary>
 /// The player in a raid run: who it presses on, how, from which day and for how many days.
 /// </summary>
-public sealed record PlayerPlan(string Faction, Pressure Pressure, int From, int Days);
+public sealed record PlayerPlan(string Faction, Pressure Pressure, int From, int Days, int ContractsPerDay = 1);
 
 /// <summary>
 /// What a node's second lost raid within <see cref="RaidRun.RepeatDays"/> does to the facility hit.
@@ -104,9 +104,10 @@ public sealed class RaidRun
     public const double PersonWin = 0.9;
 
     /// <summary>
-    /// Days between two contracts the player buys, the days a node is safe from another contract, and a contract's chance to win.
+    /// Days between two rounds of contracts the player buys (<see cref="PlayerPlan.ContractsPerDay"/> each), and the days a node is safe from
+    /// another contract.
     /// </summary>
-    public const int ContractEvery = 3, ContractCooldown = 14;
+    public const int ContractEvery = 1, ContractCooldown = 0;
 
     /// <summary>
     /// Chance a contracted raid wins.
@@ -449,12 +450,16 @@ public sealed class RaidRun
         }
         else if (person) Ambush(plan.Faction, day, hit);
 
-        if (plan.Pressure is Pressure.Contract or Pressure.Both && since % ContractEvery == 0
-            && PlayerTarget(plan.Faction, day, n => day - _contractAt.GetValueOrDefault(n, int.MinValue / 2) >= ContractCooldown) is { } contracted)
+        if (plan.Pressure is not (Pressure.Contract or Pressure.Both) || since % ContractEvery != 0) return;
+
+        for (int i = 0; i < plan.ContractsPerDay; i++)
         {
+            var contracted = PlayerTarget(plan.Faction, day, n => day - _contractAt.GetValueOrDefault(n, int.MinValue / 2) >= ContractCooldown);
+            if (contracted is null) return;
+
             _contractAt[contracted] = day;
             hit.Contracts++;
-            if (Rng.Float(Roll(contracted, day, 14)) < ContractWin) Win(contracted, day, hit, null, focus: true);
+            if (Rng.Float(Roll(contracted, day, 14 + (ulong)i * 31)) < ContractWin) Win(contracted, day, hit, null, focus: true);
         }
     }
 

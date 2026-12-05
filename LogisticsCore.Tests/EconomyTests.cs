@@ -268,6 +268,24 @@ public class EconomyTests
     }
 
     [Fact]
+    public void A_node_with_no_food_pays_a_rebuild_from_its_raw_food_at_the_kitchens_rate()
+    {
+        var network = Network();
+        var economy = network.Economy;
+        long kitchen = Only(network, Farm, "kitchen").Id;
+        economy.WreckFacility(kitchen);
+        foreach (var (good, amount) in economy.Goods(Farm).ToList()) economy.TakeGoods(Farm, good, amount);
+
+        economy.AddGoods(Farm, G("food"), 10);
+        economy.AddGoods(Farm, G("grain"), 39);
+        Assert.Equal(EconomyResult.NotEnoughGoods, economy.RebuildFacility(kitchen));
+
+        economy.AddGoods(Farm, G("grain"), 1);
+        Assert.Equal(EconomyResult.Done, economy.RebuildFacility(kitchen));
+        Assert.Empty(economy.Goods(Farm));
+    }
+
+    [Fact]
     public void The_faction_factor_slows_a_grown_faction_and_speeds_a_shrunk_one_within_half_and_one_and_a_half()
     {
         var network = Network();
