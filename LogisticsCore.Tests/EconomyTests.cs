@@ -94,7 +94,7 @@ public class EconomyTests
 
         var network = Network(Setup(rules, log));
 
-        Assert.Equal([new Deposit(G("grain"), EconomyCatalog.FarmYield)], network.Economy.Deposits(Farm));
+        Assert.Equal([new Deposit(G("grain"), EconomyCatalog.FoodYield)], network.Economy.Deposits(Farm));
         Assert.Equal([new Deposit(G("copper"), 2)], network.Economy.Deposits(Fort));
         Assert.Equal([G("refinery"), G("mill"), G("workshop")], Types(network, Rebirth));
         Assert.Contains(log, m => m.Contains("smithy at town:1-test left out: the chain rule"));
@@ -113,10 +113,10 @@ public class EconomyTests
         network.AdvanceTo(264);
 
         var farm = network.Economy.Goods(Farm);
-        Assert.Equal(3, farm[G("food")]);
+        Assert.Equal(EconomyCatalog.FoodYield / 2, farm[G("food")]);
         Assert.Equal(EconomyCatalog.FarmYield, farm[G("fibre")]);
         Assert.False(farm.ContainsKey(G("grain")));
-        Assert.Equal(3, Only(network, Farm, "kitchen").MadeToday);
+        Assert.Equal(EconomyCatalog.FoodYield / 2, Only(network, Farm, "kitchen").MadeToday);
         Assert.Equal(EconomyCatalog.MineYield, network.Economy.Goods(Rebirth)[G("steel")]);
     }
 
@@ -132,7 +132,7 @@ public class EconomyTests
         var farm = network.Economy.Goods(Farm);
         Assert.Equal(30, farm[G("food")]);
         Assert.False(farm.ContainsKey(G("produce")));
-        Assert.Equal(100 - (30 - 3 - 4), farm[G("meat")]);
+        Assert.Equal(100 - (30 - EconomyCatalog.FoodYield / 2 - 4), farm[G("meat")]);
     }
 
     [Fact]

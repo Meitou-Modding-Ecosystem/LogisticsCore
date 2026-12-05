@@ -20,8 +20,9 @@ reports add up, never a limit on an NPC.
 
 ## Deposits
 
-A deposit adds its yield to its node's stock once a day: **6** a day for a farm good (grain, produce, meat, fibre, hemp), **4** for a mine good
-(iron, copper, stone, salvage). A node that is cleared, ruined or under the refused-flip penalty digs nothing that day.
+A deposit adds its yield to its node's stock once a day: **30** a day for a food good (grain, produce, meat), **6** for fibre or hemp, **4** for
+a mine good (iron, copper, stone, salvage). The food yield is set so the majors' farms feed the people stocked at their nodes (0.1 food a head
+a day, about 4,900 people on the base game) with a tenth to spare ([vanilla-economy-trade.md](vanilla-economy-trade.md)). A node that is cleared, ruined or under the refused-flip penalty digs nothing that day.
 
 The vanilla table (`VanillaEconomy.DepositsByTown`, from the node network page) gives every placed town of a listed name its goods, e.g. Rebirth
 and Admag iron and stone, Holy Farm grain and fibre, Shark hemp and grain, Cannibal Village meat and fibre. 32 names, 54 base-game nodes.

@@ -49,14 +49,15 @@ made a day, its stock's worth in cats and its facilities that made nothing. `--m
 ## Economy with trade, building and squads
 
 ```powershell
-dotnet run --project LogisticsRunner -- economy --trade --calibrate --stores --days 60 --out trade.md
+dotnet run --project LogisticsRunner -- economy --trade --stores --days 60 --out trade.md
 ```
 
 Runs the real map's economy under `TradeRun`, a stand-in for War Orchestration and Dustlife, with a snapshot at half time and at the end. Each
 day goods ship along the game's roads (shortest `VanillaEdges` path, 100,000 world units a day) to the nodes that want them: 3 days of each
 facility's inputs, 2 bmat of upkeep, 7 days of food for the people stocked there (0.1 a head a day), the goods for a planned building, and at
 each faction's muster food, weapons, armour and drink. Sources are the same faction first, then friendly factions, then hostile ones through
-neutral carriers who keep 30% (the Holy Nation against the United Cities and the Shek; the Cannibals trade only among themselves). Each
+neutral carriers who keep 30% (the Holy Nation against the United Cities and the Shek). The Cannibals trade with everyone through Deadcat
+smugglers who keep 40%, routed through the nearest Deadcat town (no trade if the map has none). Each
 producing faction builds the first chain link it lacks (kitchen, refinery, mill, loom, brewery, smithy, armoury, clinic), or converts a spare
 facility it has two of (never a kitchen), and every 3 days raises a basic squad of 5 recruits for 25 food. Levies take a weapon and armour when
 the muster has them, drill up (1% a day to veteran, 0.5% to elite) and are bought up to veteran for 2 drink. No raids or captures. These are the
@@ -64,7 +65,7 @@ runner's assumptions, not Logistics Core's rules.
 
 | Option | Meaning |
 | --- | --- |
-| `--calibrate` | raises the majors' farm yields until their food covers 1.1 times what their stocked people eat |
+| `--calibrate` | raises the majors' food yields further, until their food covers 1.1 times what their stocked people eat |
 | `--stores` | starts with two weeks of food at every major's node and the bmat and steel for each faction's missing links at its muster |
 
 The base game's run: [vanilla-economy-trade.md](vanilla-economy-trade.md).

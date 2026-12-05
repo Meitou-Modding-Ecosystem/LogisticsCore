@@ -62,6 +62,18 @@ public class RealMapTests
         string first = Run();
         Assert.Equal(first, Run());
         Assert.Contains("| The Holy Nation |", first);
-        Assert.DoesNotContain("| 0 / 0 / 0 |", first);
+        Assert.DoesNotContain("| 0 / 0 / 0 / 0 |", first);
+    }
+
+    [Fact]
+    public void The_Cannibals_trade_only_through_Deadcat_smugglers()
+    {
+        var install = GameInstall.Locate();
+        Assert.SkipWhen(install is null, "No Kenshi install.");
+
+        var run = new TradeRun(StockReport.Load(install!, mods: false, _ => { }, TradeRun.Rules()), calibrate: false, stores: true);
+        string report = run.Run(30, [30]);
+
+        Assert.Matches(@"\| Cannibals \|[^\n]*\| [\d,.]+ / 0 / 0 / [1-9][\d,.]* \|", report);
     }
 }

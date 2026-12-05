@@ -78,10 +78,15 @@ public sealed record EconomySetup(EconomyCatalog Catalog, IReadOnlyList<DepositS
     }
 
     /// <summary>
-    /// A raw good's daily yield at a deposit: a mine's for ores, stone and salvage, a farm's for the rest.
+    /// A raw good's daily yield at a deposit: a food deposit's for grain, produce and meat, a mine's for ores, stone and salvage, a farm's for
+    /// fibre and hemp.
     /// </summary>
-    public static double YieldOf(string good) =>
-        good is "vanilla:iron" or "vanilla:copper" or "vanilla:stone" or "vanilla:salvage" ? EconomyCatalog.MineYield : EconomyCatalog.FarmYield;
+    public static double YieldOf(string good) => good switch
+    {
+        "vanilla:grain" or "vanilla:produce" or "vanilla:meat" => EconomyCatalog.FoodYield,
+        "vanilla:iron" or "vanilla:copper" or "vanilla:stone" or "vanilla:salvage" => EconomyCatalog.MineYield,
+        _ => EconomyCatalog.FarmYield,
+    };
 
     /// <summary>
     /// The bans: the given ones and the dependents'.

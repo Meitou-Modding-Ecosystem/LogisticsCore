@@ -11,7 +11,13 @@ public sealed class EconomyCatalog
     #region Numbers
 
     /// <summary>
-    /// Units a farm deposit (grain, produce, meat, fibre, hemp) yields a day.
+    /// Units a food deposit (grain, produce, meat) yields a day: enough that the majors' farms feed the people stocked at their nodes
+    /// (0.1 food a head a day) with about a tenth to spare (docs/vanilla-economy-trade.md).
+    /// </summary>
+    public const double FoodYield = 30;
+
+    /// <summary>
+    /// Units a fibre or hemp deposit yields a day.
     /// </summary>
     public const double FarmYield = 6;
 
