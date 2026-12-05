@@ -2,14 +2,15 @@
 
 The `logistics.core` mod (folder `LogisticsCore/`, Meitou-Modding-Ecosystem/LogisticsCore#32): the node network that War Orchestration and its
 implementations build on. Neutral machinery: nodes, their allowed owners, captures, the refused-flip penalty, squad stock
-([squad-stock.md](squad-stock.md)), events and the save. Goods, deposits, facilities and transports come with LogisticsCore #47 and #33.
+([squad-stock.md](squad-stock.md)), the economy of goods, deposits and facilities ([economy.md](economy.md)), events and the save. Transports come
+with LogisticsCore #33.
 
 ## Assemblies
 
 | Assembly | What | Exported |
 | --- | --- | --- |
-| `LogisticsCore.Contracts.dll` | `ILogisticsApi`, `ILogisticsMod`, `NodeInfo`, `NodeKind`, `NodeState`, `CaptureResult`, the squad records (`SquadType`, `StockedPerson`, `StockSummary`, `Tier`, `SquadPrices`, ...), the events. No engine types | yes (the versioned contract) |
-| `LogisticsCore.dll` | the entry `Logistics.Core.LogisticsCoreEntry`, the network, the squad stock, the tick system, the save | yes (the entry) |
+| `LogisticsCore.Contracts.dll` | `ILogisticsApi`, `ILogisticsMod`, `NodeInfo`, `NodeKind`, `NodeState`, `CaptureResult`, the squad records (`SquadType`, `StockedPerson`, `StockSummary`, `Tier`, `SquadPrices`, ...), the economy records (`GoodType`, `FacilityType`, `FacilityInfo`, `Deposit`, `EconomyResult`, ...), the events. No engine types | yes (the versioned contract) |
+| `LogisticsCore.dll` | the entry `Logistics.Core.LogisticsCoreEntry`, the network, the squad stock, the economy and its vanilla table, the tick system, the save | yes (the entry) |
 | `LogisticsSeed.dll` | vanilla node seeding ([vanilla-nodes.md](vanilla-nodes.md)), vanilla squad types and garrisons ([squad-stock.md](squad-stock.md)) | no (private) |
 
 A breaking change to `LogisticsCore.Contracts` is a major version bump (a minor one while the version is 0.x).
@@ -17,7 +18,7 @@ A breaking change to `LogisticsCore.Contracts` is a major version bump (a minor 
 ## Using Logistics Core
 
 ```csharp
-// meitou.json: "dependencies": { "logistics.core": ">=0.2.0 <0.3.0" }; reference LogisticsCore.Contracts with Private="false".
+// meitou.json: "dependencies": { "logistics.core": ">=0.3.0 <0.4.0" }; reference LogisticsCore.Contracts with Private="false".
 public void Initialize(ModContext c)
 {
     var logistics = c.Dependency<ILogisticsApi>("logistics.core")!.For(c.Id);
@@ -25,14 +26,17 @@ public void Initialize(ModContext c)
     logistics.Subscribe($"{c.Id}:captures", order: 0, e => { if (e is OwnerChanged o) Queue(o); });
     logistics.SetSquadValue("vanilla:1406-gamedata.base", 650);           // Holy Army Patrol, per head
     logistics.DefineSquadType($"{c.Id}:levy", "Levy", null, "my-faction-id", heads: 6, pointsPerHead: 200, Tier.Recruit);
+    logistics.SetDeposit("town:9-rebirth-INGAME", "vanilla:copper", 4);
 }
 ```
 
 - `For(modId)` gives the dependent's handle. Ids it registers are `<modId>:<name>`; a wrong prefix or a duplicate throws.
-- `AllowOwner`, `DisallowOwner`, `Subscribe`, `DefineSquadType`, `SetSquadValue` and `SetGarrison` are for `Initialize` only: the first world
-  built closes registration and they throw after. A dependent whose `Initialize` fails loses them all (`IModDependents.DependentFailed`).
-- `RequestCapture` and the squad commands (`AddPeople`, `KnockOut`, `Kill`, `Move`, `SetTier`) are for a serial phase of a running world; they
-  throw when no world runs. `Nodes()`, `Node(id)`, `IsPenalized(id)` and the squad reads read the running world and are empty before one exists.
+- `AllowOwner`, `DisallowOwner`, `Subscribe`, `DefineSquadType`, `SetSquadValue`, `SetGarrison`, `SetDeposit`, `SetFacilities`, `SetSlots`
+  and `BanGood` are for `Initialize` only: the first world built closes registration and they throw after. A dependent whose `Initialize` fails loses them all (`IModDependents.DependentFailed`).
+- `RequestCapture`, the squad commands (`AddPeople`, `KnockOut`, `Kill`, `Move`, `SetTier`) and the economy commands (`AddGoods`, `TakeGoods`,
+  `MoveGoods`, `QueueFacility`, `RebuildFacility`, `ConvertFacility`, `WreckFacility`, `RemoveFacility`, `HitWorkers`) are for a serial phase of
+  a running world; they throw when no world runs. `Nodes()`, `Node(id)`, `IsPenalized(id)`, the squad reads and the economy reads read the
+  running world and are empty before one exists.
 
 ## Nodes and owners
 
@@ -62,30 +66,34 @@ A town that should flip but can't (its capture is refused as `NotAllowed`) is st
 - any passive resource generation it has that needs no worker squad is disabled.
 
 A refusal during the penalty restarts the 24 hours. `IsPenalized(nodeId)` and `NodeInfo.PenaltyUntilHour` (whole game hours, as
-`World.GameHours`) tell spawners and producers (Logistics Core's own squads and facilities once they exist, War Orchestration and its
-implementations) to hold back; `PenaltyEnded` is raised when it runs out.
+`World.GameHours`) tell spawners and producers (War Orchestration and its implementations) to hold back; Logistics Core's own deposits dig
+nothing while it lasts. `PenaltyEnded` is raised when it runs out.
 
 ## Events
 
-`OwnerChanged`, `CaptureRefused`, `PenaltyStarted`, `PenaltyEnded`, and the squad stock's `PeopleAdded`, `PersonKnockedOut`,
-`PersonRecovered`, `PersonDied`, `PersonMoved`, `TierChanged` (each with the game hour and node id). Queued when they happen and delivered
+`OwnerChanged`, `CaptureRefused`, `PenaltyStarted`, `PenaltyEnded`, the squad stock's `PeopleAdded`, `PersonKnockedOut`,
+`PersonRecovered`, `PersonDied`, `PersonMoved`, `TierChanged`, and the economy's `FacilityStarted`, `FacilityReady`, `FacilityWrecked`,
+`FacilityRemoved`, `WorkersHit`, `WorkerBack`, `UpkeepMissed` (each with the game hour and node id). Queued when they happen and delivered
 in Logistics Core's serial step, in queue order, to every handler in (`order`, handler id) order. Handlers may only queue commands. One that throws
 is logged and dropped for that world.
 
 ## Tick
 
 One system, `logistics.core/network`, after the population (`SystemAnchor.AfterPart(StandardParts.Population)`). `IWorldReady` sets its clock to
-the world's game hour; each slow-world step moves the clock to the whole game hour (ending penalties, recovering knocked-out people) and delivers
-the queued events. Its state (clock, every node's owner, state and penalty, the squad stock, the queued events) enters `World.StateHash`
-(`IStateHashed`).
+the world's game hour; each slow-world step moves the clock to the whole game hour (ending penalties, recovering knocked-out people, running the
+economy's hours and days) and delivers the queued events. Its state (clock, every node's owner, state and penalty, the squad stock, the economy,
+the queued events) enters `World.StateHash` (`IStateHashed`).
 
 ## Save
 
-An `IModSaveData` sidecar, JSON: `schema` (2), `hour`, `nextPerson`, `nodes` (`id`, `owner`, `state`, `penaltyUntil`, `people`: `id`, `type`,
-`faction`, `tier`, `recoversAt`) and the queued `events`.
+An `IModSaveData` sidecar, JSON: `schema` (3), `hour`, `nextPerson`, `nextFacility`, `lastDay`, `nodes` (`id`, `owner`, `state`,
+`penaltyUntil`, `people`: `id`, `type`, `faction`, `tier`, `recoversAt`; `goods`: good id to amount; `facilities`: `id`, `type`, `state`,
+`readyAt`, `convertingTo`, `neglected`, `madeToday`, `workers`: `outUntil`, `dead`) and the queued `events`. Deposits are not saved: they come
+from the seeding each load.
 
-- A saved node the world lacks (its mod is gone) is kept verbatim, people included, and written with the next save.
-- A schema 1 save (before squad stock) keeps the stock as seeded. A saved person of a squad type the world lacks is dropped, logged.
+- A saved node the world lacks (its mod is gone) is kept verbatim, people and facilities included, and written with the next save.
+- A schema 1 save (before squad stock) keeps the stock as seeded; a schema 1 or 2 save (before the economy) keeps the economy as seeded. A saved
+  person of a squad type, a good, or a facility of a type the world lacks is dropped, logged.
 - A saved owner that is no longer allowed (the dependent that allowed it is gone) reverts to the node's seeded owner, logged.
 - A schema newer than this build reads leaves the network as seeded, logged.
 

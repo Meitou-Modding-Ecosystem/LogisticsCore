@@ -1,10 +1,11 @@
+using System.Text.RegularExpressions;
 using Logistics.Runner;
 using Meitou.Content;
 
 namespace Logistics.Core.Tests;
 
 /// <summary>
-/// Squad stock seeded from the real base game (docs/squad-stock.md); skipped without a game install.
+/// Squad stock and the economy seeded from the real base game (docs/squad-stock.md, docs/economy.md); skipped without a game install.
 /// </summary>
 public class RealMapTests
 {
@@ -26,5 +27,139 @@ public class RealMapTests
         var holy = map.Network.Nodes().Where(n => n.Owner is { } o && map.Db.Find(o)?.Name == "The Holy Nation" && n.Kind == NodeKind.Ownable).ToList();
         Assert.NotEmpty(holy);
         Assert.True(holy.Sum(n => map.Network.Squads.Summary(n.Id)!.Ready) > 500);
+    }
+
+    [Fact]
+    public void The_base_game_matches_every_deposit_town_and_only_the_eight_producing_factions_start_with_facilities()
+    {
+        var install = GameInstall.Locate();
+        Assert.SkipWhen(install is null, "No Kenshi install.");
+
+        var map = StockReport.Load(install!, mods: false, _ => { });
+        var network = map.Network;
+        var names = network.Nodes().Select(n => n.Name).ToHashSet(StringComparer.Ordinal);
+        string Name(string? id) => id is null ? "" : map.Db.Find(id)?.Name ?? id;
+
+        Assert.All(VanillaEconomy.DepositsByTown.Keys, town => Assert.Contains(town, names));
+        var producers = network.Nodes()
+            .Where(n => network.Economy.Facilities(n.Id).Count > 0)
+            .Select(n => Name(n.Owner))
+            .ToHashSet(StringComparer.Ordinal);
+        Assert.Equal(8, producers.Count);
+        Assert.Contains("The Holy Nation", producers);
+        Assert.Contains("Cannibals", producers);
+        Assert.DoesNotContain(network.Nodes(), n => Name(n.Owner) == "The Holy Nation"
+            && network.Economy.Facilities(n.Id).Any(f => f.Type == "vanilla:dryshed"));
+    }
+
+    [Fact]
+    public void The_trade_run_raises_squads_for_the_majors_and_gives_the_same_report_twice()
+    {
+        var install = GameInstall.Locate();
+        Assert.SkipWhen(install is null, "No Kenshi install.");
+
+        string Run() => new TradeRun(StockReport.Load(install!, mods: false, _ => { }, TradeRun.Rules()), calibrate: true, stores: true).Run(9, [9]);
+
+        string first = Run();
+        Assert.Equal(first, Run());
+        Assert.Contains("| The Holy Nation |", first);
+        Assert.DoesNotContain("| 0 / 0 / 0 / 0 |", first);
+    }
+
+    [Fact]
+    public void The_Cannibals_trade_only_through_Deadcat_smugglers()
+    {
+        var install = GameInstall.Locate();
+        Assert.SkipWhen(install is null, "No Kenshi install.");
+
+        var run = new TradeRun(StockReport.Load(install!, mods: false, _ => { }, TradeRun.Rules()), calibrate: false, stores: true);
+        string report = run.Run(30, [30]);
+
+        Assert.Matches(@"\| Cannibals \|[^\n]*\| [\d,.]+ / 0 / 0 / [1-9][\d,.]* \|", report);
+    }
+
+    [Fact]
+    public void The_restored_ruins_belong_to_the_Shek_and_Swampers_and_each_major_holds_twenty_slots()
+    {
+        var install = GameInstall.Locate();
+        Assert.SkipWhen(install is null, "No Kenshi install.");
+
+        var map = StockReport.Load(install!, mods: false, _ => { });
+        string[] majors = ["The Holy Nation", "United Cities", "Slave Traders", "Shek Kingdom", "Tech Hunters", "Western Hive", "Swampers", "Cannibals"];
+        var slots = map.Network.Nodes()
+            .Where(n => n.Owner is not null)
+            .GroupBy(n => map.Db.Find(n.Owner!)?.Name ?? n.Owner!)
+            .ToDictionary(g => g.Key, g => g.Sum(n => map.Network.Economy.Slots(n.Id)));
+
+        Assert.All(majors, m => Assert.Equal(20, slots[m]));
+        Assert.Single(map.Network.Nodes(), n => n.Name == "Empty Ruins" && n.Owner is { } o && map.Db.Find(o)?.Name == "Shek Kingdom");
+        var lab = map.Network.Nodes().Single(n => n.Name == "Swamped Lab");
+        Assert.Equal("Swampers", map.Db.Find(lab.Owner!)?.Name);
+        Assert.Contains(map.Network.Economy.Facilities(lab.Id), f => f.Type == EconomyCatalog.Id("mill"));
+        var frontlines = map.Network.Nodes().Single(n => n.Name == "Old Frontlines");
+        Assert.Contains(map.Network.Economy.Deposits(frontlines.Id), d => d.Good == EconomyCatalog.Id("meat"));
+        var ruins = map.Network.Nodes().Single(n => n.Name == "Shek Ruins");
+        Assert.Contains(map.Network.Economy.Facilities(ruins.Id), f => f.Type == EconomyCatalog.Id("kitchen"));
+    }
+
+    [Fact]
+    public void With_raids_and_shocks_no_major_collapses_alone_in_ninety_days_and_the_report_repeats()
+    {
+        var install = GameInstall.Locate();
+        Assert.SkipWhen(install is null, "No Kenshi install.");
+
+        string Run() => new TradeRun(StockReport.Load(install!, mods: false, _ => { }, TradeRun.Rules()), calibrate: false, stores: true,
+            raids: true, player: null, RepeatHit.Wreck).Run(90, [90]);
+
+        string first = Run();
+        Assert.Equal(first, Run());
+        Assert.Contains("## Raids and shocks", first);
+        Assert.DoesNotMatch(@"\| day \d+ \|\r?\n", first);
+    }
+
+    [Fact]
+    public void A_player_who_raids_the_Shek_every_other_day_for_thirty_days_collapses_them_and_they_recover()
+    {
+        var install = GameInstall.Locate();
+        Assert.SkipWhen(install is null, "No Kenshi install.");
+
+        var map = StockReport.Load(install!, mods: false, _ => { }, TradeRun.Rules());
+        string shek = map.Network.Nodes().Select(n => n.Owner).OfType<string>().First(o => map.Db.Find(o)?.Name == "Shek Kingdom");
+        string report = new TradeRun(map, calibrate: false, stores: true, raids: true, new PlayerPlan(shek, Pressure.Person, 11, 30),
+            RepeatHit.Wreck).Run(90, [90]);
+
+        var row = Regex.Match(report, @"\| Shek Kingdom \| \d+ / \d+ / \d+ / 15 / 0 \|[^\n]*\| (\d+)% \| day \d+ \|");
+        Assert.True(row.Success, report);
+        Assert.True(int.Parse(row.Groups[1].Value) >= 50, row.Value);
+        Assert.Single(Regex.Matches(report, @"\| day \d+ \|\r?\n"));
+    }
+
+    [Fact]
+    public void Food_deposits_follow_each_majors_food_factor_and_the_Tech_Hunters_cook_their_own_lagoon_meat()
+    {
+        var install = GameInstall.Locate();
+        Assert.SkipWhen(install is null, "No Kenshi install.");
+
+        var map = StockReport.Load(install!, mods: false, _ => { }, TradeRun.Rules());
+        double Yield(string town, string good) => map.Network.Economy.Deposits(map.Network.Nodes().First(n => n.Name == town).Id)
+            .Single(d => d.Good == EconomyCatalog.Id(good)).PerDay;
+        Assert.Equal(EconomyCatalog.FoodYield * VanillaEconomy.FoodFactorByFaction["The Holy Nation"], Yield("Holy Farm", "grain"), 6);
+        Assert.Equal(EconomyCatalog.FoodYield * VanillaEconomy.FoodFactorByFaction["Tech Hunters"], Yield("Flats Lagoon", "meat"), 6);
+
+        string report = new TradeRun(map, calibrate: false, stores: true).Run(60, [20, 60]);
+        var made = Regex.Matches(report, @"\| Tech Hunters \|(?:[^|\n]*\|){4} food (\d+)").Last();
+        Assert.True(made.Success && int.Parse(made.Groups[1].Value) >= 30, made.Value);
+    }
+
+    [Fact]
+    public void Every_major_feeds_the_same_number_of_people_whatever_its_towns_hold()
+    {
+        var install = GameInstall.Locate();
+        Assert.SkipWhen(install is null, "No Kenshi install.");
+
+        string report = new TradeRun(StockReport.Load(install!, mods: false, _ => { }, TradeRun.Rules()), calibrate: false, stores: true).Run(1, [1]);
+
+        string[] majors = ["The Holy Nation", "United Cities", "Slave Traders", "Shek Kingdom", "Tech Hunters", "Western Hive", "Swampers", "Cannibals"];
+        Assert.All(majors, m => Assert.Contains($"| {m} | {TradeRun.PeoplePerMajor} |", report));
     }
 }

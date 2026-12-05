@@ -27,6 +27,11 @@ public sealed class LogisticsCoreEntry : IMod, ILogisticsApi, IModDependents
     readonly SquadRules _squadRules = new();
 
     /// <summary>
+    /// The dependents' deposits, starting facilities and bans.
+    /// </summary>
+    readonly EconomyRules _economyRules = new();
+
+    /// <summary>
     /// The dependents' event handlers.
     /// </summary>
     readonly Subscriptions _subscriptions = new();
@@ -54,27 +59,32 @@ public sealed class LogisticsCoreEntry : IMod, ILogisticsApi, IModDependents
     }
 
     /// <summary>
-    /// A world's system: registration closes, the vanilla towns are seeded with the dependents' owner changes and the squad stock with the vanilla
-    /// garrisons and the dependents' squad registrations.
+    /// A world's system: registration closes, the vanilla towns are seeded with the dependents' owner changes, the squad stock with the vanilla
+    /// garrisons and the dependents' squad registrations, and the economy with the vanilla deposits and the dependents' economy registrations.
     /// </summary>
     LogisticsSystem Build(SystemBuildContext context) => Build(NetworkFor(context.Data));
 
     /// <summary>
     /// The network of a world's population data, at its first hour unknown (0) until the system's first step.
     /// </summary>
-    LogisticsNetwork NetworkFor(PopulationData data) => VanillaNetwork(data, _rules, _squadRules, 0, _log);
+    LogisticsNetwork NetworkFor(PopulationData data) => VanillaNetwork(data, _rules, _squadRules, _economyRules, 0, _log);
 
     /// <summary>
     /// The network of a world's population data at <paramref name="hour"/>: the vanilla towns with <paramref name="rules"/>, the vanilla squad types
-    /// and garrisons with <paramref name="squadRules"/> (also how the runner seeds the real map).
+    /// and garrisons with <paramref name="squadRules"/>, the Draft 18 economy from the vanilla table with <paramref name="economyRules"/> (also how
+    /// the runner seeds the real map).
     /// </summary>
-    internal static LogisticsNetwork VanillaNetwork(PopulationData data, OwnerRules rules, SquadRules squadRules, long hour, Action<string> log)
+    internal static LogisticsNetwork VanillaNetwork(PopulationData data, OwnerRules rules, SquadRules squadRules, EconomyRules economyRules, long hour,
+        Action<string> log)
     {
-        var seeds = LogisticsNetwork.Vanilla(VanillaNodes.Build(data)).ToList();
+        var vanilla = VanillaNodes.Build(data);
+        var seeds = LogisticsNetwork.Vanilla(vanilla, VanillaEconomy.Restore(vanilla, data.Db)).ToList();
         var catalog = SquadCatalog.Build(VanillaSquads.Types(data.Db), squadRules, log);
         var nodeIds = new HashSet<string>(seeds.Select(s => s.Id), StringComparer.Ordinal);
         var garrisons = catalog.Garrisons(VanillaSquads.Garrisons(data), squadRules, nodeIds, log);
-        return new LogisticsNetwork(seeds, rules, hour, log, catalog, garrisons);
+        var economy = EconomySetup.Build(seeds, EconomyCatalog.Draft18, VanillaEconomy.DepositsByTown, VanillaEconomy.Bans(data.Db), economyRules, log,
+            VanillaEconomy.SlotsByTown, VanillaEconomy.FoodFactors(data.Db));
+        return new LogisticsNetwork(seeds, rules, hour, log, catalog, garrisons, economy);
     }
 
     /// <summary>
@@ -84,6 +94,7 @@ public sealed class LogisticsCoreEntry : IMod, ILogisticsApi, IModDependents
     {
         _rules.Freeze();
         _squadRules.Freeze();
+        _economyRules.Freeze();
         _subscriptions.Freeze();
         _current = new LogisticsSystem(network, _subscriptions.ForWorld(_log), _log);
         return _current;
@@ -98,6 +109,11 @@ public sealed class LogisticsCoreEntry : IMod, ILogisticsApi, IModDependents
     /// The squad registrations, for building a network outside a world.
     /// </summary>
     internal SquadRules SquadRules => _squadRules;
+
+    /// <summary>
+    /// The economy registrations, for building a network outside a world.
+    /// </summary>
+    internal EconomyRules EconomyRules => _economyRules;
 
     /// <inheritdoc />
     public ILogisticsMod For(string modId)
@@ -132,10 +148,35 @@ public sealed class LogisticsCoreEntry : IMod, ILogisticsApi, IModDependents
     public StockSummary? Stock(string nodeId) => _current?.Network.Squads.Summary(nodeId);
 
     /// <inheritdoc />
+    public IReadOnlyList<GoodType> GoodTypes() => _current?.Network.Economy.Catalog.Goods ?? [];
+
+    /// <inheritdoc />
+    public IReadOnlyList<FacilityType> FacilityTypes() => _current?.Network.Economy.Catalog.Facilities ?? [];
+
+    /// <inheritdoc />
+    public IReadOnlyDictionary<string, double> Goods(string nodeId) => _current?.Network.Economy.Goods(nodeId) ?? new Dictionary<string, double>();
+
+    /// <inheritdoc />
+    public IReadOnlyList<Deposit> Deposits(string nodeId) => _current?.Network.Economy.Deposits(nodeId) ?? [];
+
+    /// <inheritdoc />
+    public IReadOnlyList<FacilityInfo> Facilities(string nodeId) => _current?.Network.Economy.Facilities(nodeId) ?? [];
+
+    /// <inheritdoc />
+    public FacilityInfo? Facility(long facilityId) => _current?.Network.Economy.FindFacility(facilityId);
+
+    /// <inheritdoc />
+    public int FacilitySlots(string nodeId) => _current?.Network.Economy.Slots(nodeId) ?? 0;
+
+    /// <inheritdoc />
+    public double FactionFactor(string faction) => _current?.Network.Economy.FactionFactor(faction) ?? 1;
+
+    /// <inheritdoc />
     public void DependentFailed(string modId)
     {
         _rules.Remove(modId);
         _squadRules.Remove(modId);
+        _economyRules.Remove(modId);
         _subscriptions.Remove(modId);
         _handles.Remove(modId);
     }
@@ -187,6 +228,48 @@ public sealed class LogisticsCoreEntry : IMod, ILogisticsApi, IModDependents
 
         /// <inheritdoc />
         public StockResult SetTier(long personId, Tier tier) => Running.Squads.SetTier(personId, tier);
+
+        /// <inheritdoc />
+        public void SetDeposit(string nodeId, string good, double perDay) => core._economyRules.SetDeposit(modId, nodeId, good, perDay);
+
+        /// <inheritdoc />
+        public void SetFacilities(string nodeId, IReadOnlyList<string> facilityTypes) =>
+            core._economyRules.SetFacilities(modId, nodeId, facilityTypes);
+
+        /// <inheritdoc />
+        public void BanGood(string faction, string good) => core._economyRules.Ban(modId, faction, good);
+
+        /// <inheritdoc/>
+        public void SetSlots(string nodeId, int slots) => core._economyRules.SetSlots(modId, nodeId, slots);
+
+        /// <inheritdoc />
+        public EconomyResult AddGoods(string nodeId, string good, double amount) => Running.Economy.AddGoods(nodeId, good, amount);
+
+        /// <inheritdoc />
+        public EconomyResult TakeGoods(string nodeId, string good, double amount) => Running.Economy.TakeGoods(nodeId, good, amount);
+
+        /// <inheritdoc />
+        public EconomyResult MoveGoods(string fromNodeId, string toNodeId, string good, double amount) =>
+            Running.Economy.MoveGoods(fromNodeId, toNodeId, good, amount);
+
+        /// <inheritdoc />
+        public EconomyResult QueueFacility(string nodeId, string facilityType) => Running.Economy.QueueFacility(nodeId, facilityType);
+
+        /// <inheritdoc />
+        public EconomyResult RebuildFacility(long facilityId) => Running.Economy.RebuildFacility(facilityId);
+
+        /// <inheritdoc />
+        public EconomyResult ConvertFacility(long facilityId, string facilityType) => Running.Economy.ConvertFacility(facilityId, facilityType);
+
+        /// <inheritdoc />
+        public EconomyResult WreckFacility(long facilityId) => Running.Economy.WreckFacility(facilityId);
+
+        /// <inheritdoc />
+        public EconomyResult RemoveFacility(long facilityId) => Running.Economy.RemoveFacility(facilityId);
+
+        /// <inheritdoc />
+        public EconomyResult HitWorkers(long facilityId, int knockOut, long hours, int kill) =>
+            Running.Economy.HitWorkers(facilityId, knockOut, hours, kill);
 
         /// <summary>
         /// The running world's network; throws when no world runs.

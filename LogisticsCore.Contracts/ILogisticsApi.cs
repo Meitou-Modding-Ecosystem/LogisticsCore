@@ -53,6 +53,48 @@ public interface ILogisticsApi
     /// The node's squad stock in sum; null when there is no such node.
     /// </summary>
     StockSummary? Stock(string nodeId);
+
+    /// <summary>
+    /// Every good of the running world, sorted by id, with its price in cats; empty before a world exists (docs/economy.md).
+    /// </summary>
+    IReadOnlyList<GoodType> GoodTypes();
+
+    /// <summary>
+    /// Every facility type of the running world, sorted by id; empty before a world exists.
+    /// </summary>
+    IReadOnlyList<FacilityType> FacilityTypes();
+
+    /// <summary>
+    /// The node's goods, by good id (only goods it holds); empty for a node with none or no such node.
+    /// </summary>
+    IReadOnlyDictionary<string, double> Goods(string nodeId);
+
+    /// <summary>
+    /// The node's deposits; empty for a node with none or no such node.
+    /// </summary>
+    IReadOnlyList<Deposit> Deposits(string nodeId);
+
+    /// <summary>
+    /// The node's facilities, by id (wrecked ones included); empty for a node with none or no such node.
+    /// </summary>
+    IReadOnlyList<FacilityInfo> Facilities(string nodeId);
+
+    /// <summary>
+    /// The facility with <paramref name="facilityId"/>; null when there is none.
+    /// </summary>
+    FacilityInfo? Facility(long facilityId);
+
+    /// <summary>
+    /// How many facilities the node can hold (towns 3, military bases 2 of arms work, villages, outposts, slave camps and prisons 1); 0 for no such
+    /// node.
+    /// </summary>
+    int FacilitySlots(string nodeId);
+
+    /// <summary>
+    /// How much longer than normal the faction's building takes now: its ownable nodes held over those held at the start, 0.5 to 1.5
+    /// (docs/economy.md "Faction factor"); 1 before a world exists.
+    /// </summary>
+    double FactionFactor(string faction);
 }
 
 /// <summary>
@@ -135,4 +177,81 @@ public interface ILogisticsMod
     /// Sets the person's tier (drill, a fight survived, a bought tier, maintenance unpaid). Serial phases only.
     /// </summary>
     StockResult SetTier(long personId, Tier tier);
+
+    /// <summary>
+    /// Sets the node's deposit of the raw <paramref name="good"/> to <paramref name="perDay"/> units a day (0 removes it), over the vanilla table.
+    /// <c>Initialize</c> only; the last mod to set a node's good wins. A node or good the world lacks is logged and ignored.
+    /// </summary>
+    void SetDeposit(string nodeId, string good, double perDay);
+
+    /// <summary>
+    /// Sets the facilities the node starts a new world with, replacing the default seeding's (an empty list removes them). <c>Initialize</c> only;
+    /// the last mod to set a node wins. A type the world lacks, or one past the node's slots or against the chain rule, is logged and left out.
+    /// Saved games keep their facilities.
+    /// </summary>
+    void SetFacilities(string nodeId, IReadOnlyList<string> facilityTypes);
+
+    /// <summary>
+    /// Bans <paramref name="good"/> for <paramref name="faction"/> (a FACTION id): its nodes neither build nor run a facility making it.
+    /// <c>Initialize</c> only; union across mods.
+    /// </summary>
+    void BanGood(string faction, string good);
+
+    /// <summary>
+    /// Sets how many facilities the node holds, in place of the vanilla table's or its kind of town's (docs/economy.md "Slots"). <c>Initialize</c>
+    /// only; the last mod to set a node wins. A military base still holds arms work only.
+    /// </summary>
+    void SetSlots(string nodeId, int slots);
+
+    /// <summary>
+    /// Puts goods into the node's stock (a caravan's arrival, loot, a mod's own production). Serial phases only.
+    /// </summary>
+    EconomyResult AddGoods(string nodeId, string good, double amount);
+
+    /// <summary>
+    /// Takes goods out of the node's stock (sold, looted, eaten): all of <paramref name="amount"/>, or nothing when the node has less
+    /// (<see cref="EconomyResult.NotEnoughGoods"/>). Serial phases only.
+    /// </summary>
+    EconomyResult TakeGoods(string nodeId, string good, double amount);
+
+    /// <summary>
+    /// Moves goods from one node's stock to another's at once, all or nothing. Serial phases only.
+    /// </summary>
+    EconomyResult MoveGoods(string fromNodeId, string toNodeId, string good, double amount);
+
+    /// <summary>
+    /// Starts a new facility at the node, paying 20 building materials and 10 steel from its stock; it works after 7 to 14 days times its holder's
+    /// faction factor (<see cref="FacilityStarted"/>, then <see cref="FacilityReady"/>). Refused without a free slot, against the chain rule, for a
+    /// banned output, or without the goods. Serial phases only.
+    /// </summary>
+    EconomyResult QueueFacility(string nodeId, string facilityType);
+
+    /// <summary>
+    /// Rebuilds a wrecked facility in place for 30 food (raw food at a kitchen's rate makes up a shortfall); it makes nothing for 3 to 7 days times the faction factor. Serial phases only.
+    /// </summary>
+    EconomyResult RebuildFacility(long facilityId);
+
+    /// <summary>
+    /// Converts a working facility to another type, paying 10 building materials and 5 steel; it makes nothing for 4 to 7 days times the faction
+    /// factor. Serial phases only.
+    /// </summary>
+    EconomyResult ConvertFacility(long facilityId, string facilityType);
+
+    /// <summary>
+    /// Wrecks a facility (a raid won against its node): it makes nothing and holds its slot until rebuilt or removed (<see cref="FacilityWrecked"/>).
+    /// Serial phases only.
+    /// </summary>
+    EconomyResult WreckFacility(long facilityId);
+
+    /// <summary>
+    /// Takes a facility down and frees its slot (<see cref="FacilityRemoved"/>). Serial phases only.
+    /// </summary>
+    EconomyResult RemoveFacility(long facilityId);
+
+    /// <summary>
+    /// Hits a facility's ready workers: <paramref name="knockOut"/> knocked out for <paramref name="hours"/> and <paramref name="kill"/> killed
+    /// (<see cref="WorkersHit"/>). Its output falls with the share of workers out; a killed worker is replaced from the town after 48 hours for 5
+    /// food from the node's stock (<see cref="WorkerBack"/>). Serial phases only.
+    /// </summary>
+    EconomyResult HitWorkers(long facilityId, int knockOut, long hours, int kill);
 }
