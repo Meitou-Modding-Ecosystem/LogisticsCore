@@ -1,9 +1,12 @@
 using System.Globalization;
+using System.Numerics;
 using System.Text;
 using Logistics.Core;
 using Logistics.Edges;
+using Logistics.Seed;
 using Meitou.Data.Gameplay;
 using Meitou.Simulation;
+using Meitou.Simulation.Population;
 
 namespace Logistics.Runner;
 
@@ -136,6 +139,46 @@ public sealed class TradeRun
     }
 
     /// <summary>
+    /// The ruins the run restores at the start, by faction name and town name: the node network page's new-node candidates for the Shek and the
+    /// Swampers (docs/economy.md "Slots").
+    /// </summary>
+    public static readonly (string Faction, string Town)[] Restored =
+    [
+        ("Shek Kingdom", "Shek Ruins"), ("Shek Kingdom", "Old Frontlines"), ("Shek Kingdom", "Empty Ruins"), ("Swampers", "Swamped Lab"),
+    ];
+
+    /// <summary>
+    /// The owner rules that let each restoring faction hold its ruin.
+    /// </summary>
+    public static OwnerRules Owners(PopulationData data)
+    {
+        var rules = new OwnerRules();
+        foreach (var (node, faction) in Restorations(data)) rules.Add("runner", node, faction, allow: true);
+        return rules;
+    }
+
+    /// <summary>
+    /// Each restored ruin's node id and its faction's id: of the towns with the ruin's name, the one nearest the faction's own nodes.
+    /// </summary>
+    static List<(string Node, string Faction)> Restorations(PopulationData data)
+    {
+        var nodes = VanillaNodes.Build(data).Where(n => n.Ownable).ToList();
+        string? Name(string? id) => id is null ? null : data.Db.Find(id)?.Name;
+        var found = new List<(string, string)>();
+        foreach (var (factionName, town) in Restored)
+        {
+            var own = nodes.Where(n => Name(n.Owner) == factionName && n.Kind != TownType.Ruins).ToList();
+            if (own.Count == 0) continue;
+
+            var centre = own.Aggregate(Vector3.Zero, (sum, n) => sum + n.Position) / own.Count;
+            var ruin = nodes.Where(n => n.Name == town).MinBy(n => Vector3.Distance(n.Position, centre));
+            if (ruin is not null) found.Add((ruin.Id, own[0].Owner!));
+        }
+
+        return found;
+    }
+
+    /// <summary>
     /// How much more the majors' food deposits yield than Logistics Core's (1 = as seeded).
     /// </summary>
     public double FarmFactor { get; }
@@ -148,6 +191,8 @@ public sealed class TradeRun
     {
         _network = map.Network;
         _name = id => map.Db.Find(id)?.Name is { Length: > 0 } n ? n : id;
+        foreach (var (node, faction) in Restorations(map.Data)) _network.RequestCapture(node, faction);
+
         _majors = [.. _network.Nodes()
             .Where(n => n.Owner is not null && _network.Economy.Deposits(n.Id).Count > 0)
             .Select(n => n.Owner!)
@@ -828,10 +873,10 @@ public sealed class TradeRun
     {
         int span = to - from + 1;
         text.AppendLine($"## Day {to} (days {from} to {to})").AppendLine();
-        text.AppendLine("| Faction | People | Facilities (working / building / idle) | Built | Made a day | Food eaten "
+        text.AppendLine("| Faction | People | Slots | Facilities (working / building / idle) | Built | Made a day | Food eaten "
             + "| Received (own / friendly / carried / smuggled) "
             + "| Squads raised | Levies (recruit / veteran / elite) | Armed / armoured | Veterans bought | Chain links missing |");
-        text.AppendLine("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
+        text.AppendLine("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
         foreach (string faction in _majors) Row(text, faction, span);
         text.AppendLine();
         _tally.Clear();
@@ -853,8 +898,9 @@ public sealed class TradeRun
         string food = t.FoodNeeded > 0 ? Pct(t.FoodEaten / t.FoodNeeded) : "";
 
         int people = MajorNodes().Where(n => Owner(n) == faction).Sum(n => _network.Squads.People(n).Count);
+        int slots = MajorNodes().Where(n => Owner(n) == faction).Sum(_network.Economy.Slots);
         string output = string.Join(", ", made.Select(m => $"{m.g} {N(m.Item2)}"));
-        text.AppendLine($"| {_name(faction)} | {people:#,0} | {working} / {building} / {idle} | {t.Built} | {output} "
+        text.AppendLine($"| {_name(faction)} | {people:#,0} | {slots} | {working} / {building} / {idle} | {t.Built} | {output} "
             + $"| {food} | {N(t.Own)} / {N(t.Friendly)} / {N(t.Carried)} / {N(t.Smuggled)} | {t.Squads} | {Tiers(levies)} | {Share(armed, levies.Count)} / "
             + $"{Share(armoured, levies.Count)} | {t.Bought} | {MissingText(faction)} |");
     }

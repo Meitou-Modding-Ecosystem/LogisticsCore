@@ -45,7 +45,8 @@ and Admag iron and stone, Holy Farm grain and fibre, Shark hemp and grain, Canni
 | dryshed | hashish | 6 | 2 hemp | 2 bmat |
 
 - **Slots**: a town holds 3, a military base 2 (smithy, armoury, clinic only), a village, outpost, slave camp or prison 1; ruins, nests and points
-  of interest none (`FacilitySlots`). A wrecked facility keeps its slot.
+  of interest none (`FacilitySlots`), unless the slot table or a dependent sets the node's count (below). A military base holds arms work only
+  whatever its count. A wrecked facility keeps its slot.
 - **Chain rule**: a node never holds a facility beside one that feeds it or eats its output (no refinery with a smithy), so goods have to travel.
 - **Bans**: a faction neither builds nor runs a facility whose output it bans. Vanilla: the Holy Nation, Shek Kingdom, United Cities and Slave
   Traders ban hashish (their trade cultures). `BanGood(faction, good)` adds one.
@@ -82,9 +83,29 @@ chain rule and bans; a job opens with every worker back. Nothing is paid unless 
 multiplied by it: a faction that has grown rebuilds slower and one that has shrunk faster. This is the "arbitrary tilt" of the proposal: it pulls
 the map back toward its start without stopping anyone. 1 for a faction that held nothing at the start.
 
+## Slots by town
+
+The vanilla slot table (`VanillaEconomy.SlotsByTown`, by town name) evens out the eight majors at 20 slots each, for balance over the game's town
+sizes. `SetSlots(nodeId, slots)` replaces a node's count; the last mod to set it wins.
+
+| Faction | Slots | Towns |
+| --- | --- | --- |
+| The Holy Nation | 20 | Stack 3, Rebirth 2, Bad Teeth, Blister Hill, Okran's Shield, Okran's Fist 1, 6 Holy Farms and 5 Holy Mines 1, 2 Holy Military Bases and Narko's Trap 0 |
+| United Cities | 20 | 9 towns 2, Farming Village and Tengu's Vault 1 |
+| Slave Traders | 20 | Eyesocket, Port North, Port South, Slave Markets 3, 2 Slave Farms and 2 Stone Camps 2 |
+| Shek Kingdom | 20 | Admag, Squin, Last Stand 3, The Great Fortress 2; restored Shek Ruins, Old Frontlines, Empty Ruins 3 |
+| Tech Hunters | 20 | Mourn, Black Scratch, World's End, Flats Lagoon 3, 4 Waystations 2 |
+| Western Hive | 20 | Western Hive and the 2 Distant Hive Villages 4, 8 Hive Villages 1 |
+| Swampers | 20 | Shark, Mud Town 4, 2 Swamp Villages and Grayflayer Village 3; restored Swamped Lab 3 |
+| Cannibals | 20 | Cannibal Capital 3, 5 Cannibal Villages 3, First Village 2 |
+
+A restored node is a ruin the node network page lists as a new-node candidate. It holds facilities once its faction holds it: a dependent allows
+the faction (`AllowOwner`) and captures it (the balance runner's trade run does this at the start).
+
 ## Seeding
 
-What a new world starts with (`EconomySetup.Build`): the deposit table, then the dependents' deposits; the vanilla bans, then theirs; facilities
+What a new world starts with (`EconomySetup.Build`): the deposit table, then the dependents' deposits; the vanilla bans, then theirs; the slot
+table, then the dependents' counts; facilities
 from the default policy, then each node a dependent lists (`SetFacilities`, the last mod wins; a type past the slots, against the chain rule or
 unknown is logged and left out). Stocks start empty.
 
@@ -102,7 +123,7 @@ towns) start with no facilities. On the base game that is the 8 majors ([vanilla
 | `Goods(node)`, `Deposits(node)`, `Facilities(node)`, `Facility(id)`, `FacilitySlots(node)` | one node's economy |
 | `FactionFactor(faction)` | the faction factor now |
 
-`SetDeposit`, `SetFacilities` and `BanGood` are for `Initialize` only. `AddGoods`, `TakeGoods` and `MoveGoods` (all or nothing; moves are
+`SetDeposit`, `SetFacilities`, `SetSlots` and `BanGood` are for `Initialize` only. `AddGoods`, `TakeGoods` and `MoveGoods` (all or nothing; moves are
 instant until caravans exist) and the facility commands are for serial phases. They answer an `EconomyResult`.
 
 ## Clock, hash and save

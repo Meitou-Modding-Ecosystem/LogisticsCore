@@ -106,6 +106,39 @@ public class EconomyTests
     }
 
     [Fact]
+    public void A_slot_table_by_town_name_and_a_dependents_slot_counts_replace_the_kind_of_towns_and_seeding_fills_them()
+    {
+        var rules = new EconomyRules();
+        rules.SetSlots("a.mod", Camp, 0);
+        rules.SetSlots("a.mod", Fort, 3);
+        rules.SetSlots("a.mod", "town:missing", 2);
+        var log = new List<string>();
+        var byName = new Dictionary<string, int> { ["Holy Farm"] = 2, ["Bandit Camp"] = 4 };
+
+        var setup = EconomySetup.Build(Seeds, EconomyCatalog.Draft18, VanillaEconomy.DepositsByTown, Bans, rules, log.Add, byName);
+        var network = Network(setup);
+
+        Assert.Equal(2, network.Economy.Slots(Farm));
+        Assert.Equal([G("kitchen"), G("brewery")], Types(network, Farm));
+        Assert.Equal(0, network.Economy.Slots(Camp));
+        Assert.Equal(3, network.Economy.Slots(Fort));
+        Assert.Equal(3, network.Economy.Slots(Rebirth));
+        Assert.Contains(log, m => m.Contains("slots for town:missing ignored"));
+        rules.Freeze();
+        Assert.Throws<InvalidOperationException>(() => rules.SetSlots("a.mod", Farm, 1));
+    }
+
+    [Fact]
+    public void The_vanilla_slot_table_gives_each_listed_town_a_count()
+    {
+        Assert.Equal(4, VanillaEconomy.SlotsByTown["Western Hive"]);
+        Assert.Equal(4, VanillaEconomy.SlotsByTown["Distant Hive Village"]);
+        Assert.Equal(3, VanillaEconomy.SlotsByTown["Shek Ruins"]);
+        Assert.Equal(3, VanillaEconomy.SlotsByTown["Swamped Lab"]);
+        Assert.All(VanillaEconomy.SlotsByTown.Values, v => Assert.InRange(v, 0, 4));
+    }
+
+    [Fact]
     public void Each_day_deposits_fill_the_stock_and_facilities_turn_inputs_into_output_up_to_their_cap()
     {
         var network = Network();

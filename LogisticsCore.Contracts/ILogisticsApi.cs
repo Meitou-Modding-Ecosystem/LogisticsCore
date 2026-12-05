@@ -198,6 +198,12 @@ public interface ILogisticsMod
     void BanGood(string faction, string good);
 
     /// <summary>
+    /// Sets how many facilities the node holds, in place of the vanilla table's or its kind of town's (docs/economy.md "Slots"). <c>Initialize</c>
+    /// only; the last mod to set a node wins. A military base still holds arms work only.
+    /// </summary>
+    void SetSlots(string nodeId, int slots);
+
+    /// <summary>
     /// Puts goods into the node's stock (a caravan's arrival, loot, a mod's own production). Serial phases only.
     /// </summary>
     EconomyResult AddGoods(string nodeId, string good, double amount);

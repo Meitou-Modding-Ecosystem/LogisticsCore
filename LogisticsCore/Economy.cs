@@ -301,7 +301,7 @@ public sealed class Economy
     /// <summary>
     /// How many facilities the node can hold; 0 for no such node.
     /// </summary>
-    public int Slots(string nodeId) => _network.TryGet(nodeId, out var node) ? EconomyCatalog.SlotsOf(node.Seed.Site) : 0;
+    public int Slots(string nodeId) => _network.TryGet(nodeId, out var node) ? Setup.SlotsOf(node.Seed) : 0;
 
     /// <summary>
     /// The facilities at a node, by id.
@@ -409,7 +409,7 @@ public sealed class Economy
     EconomyResult? Placement(LogisticsNetwork.NodeRecord node, FacilityType type, IEnumerable<string> others)
     {
         var list = others.ToList();
-        if (list.Count >= EconomyCatalog.SlotsOf(node.Seed.Site)) return EconomyResult.NoSlot;
+        if (list.Count >= Setup.SlotsOf(node.Seed)) return EconomyResult.NoSlot;
         if (node.Seed.Site == TownType.Military && !type.ArmsWork) return EconomyResult.NoSlot;
         if (!Catalog.ChainAllows(list, type.Id)) return EconomyResult.ChainConflict;
         if (Setup.IsBanned(node.Owner, type.Output)) return EconomyResult.Banned;

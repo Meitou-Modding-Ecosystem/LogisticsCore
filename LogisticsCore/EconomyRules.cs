@@ -2,7 +2,7 @@ namespace Logistics.Core;
 
 /// <summary>
 /// The dependents' economy registrations (<see cref="ILogisticsMod.SetDeposit"/>, <see cref="ILogisticsMod.SetFacilities"/>,
-/// <see cref="ILogisticsMod.BanGood"/>), kept by the mod that made them and applied over each world's default seeding. Frozen once the first world
+/// <see cref="ILogisticsMod.BanGood"/>, <see cref="ILogisticsMod.SetSlots"/>), kept by the mod that made them and applied over each world's default seeding. Frozen once the first world
 /// is built.
 /// </summary>
 public sealed class EconomyRules
@@ -23,6 +23,11 @@ public sealed class EconomyRules
     internal sealed record BanRule(string Mod, string Faction, string Good);
 
     /// <summary>
+    /// How many facilities a node holds, in place of what its kind of town gives.
+    /// </summary>
+    internal sealed record SlotsRule(string Mod, string NodeId, int Slots);
+
+    /// <summary>
     /// The deposits in registration order.
     /// </summary>
     readonly List<DepositRule> _deposits = [];
@@ -36,6 +41,11 @@ public sealed class EconomyRules
     /// The bans in registration order.
     /// </summary>
     readonly List<BanRule> _bans = [];
+
+    /// <summary>
+    /// The slot counts in registration order.
+    /// </summary>
+    readonly List<SlotsRule> _slots = [];
 
     /// <summary>
     /// Whether registration has closed.
@@ -78,6 +88,17 @@ public sealed class EconomyRules
     }
 
     /// <summary>
+    /// Records <paramref name="mod"/>'s slot count for a node.
+    /// </summary>
+    public void SetSlots(string mod, string nodeId, int slots)
+    {
+        Open();
+        ArgumentException.ThrowIfNullOrEmpty(nodeId);
+        ArgumentOutOfRangeException.ThrowIfNegative(slots);
+        _slots.Add(new SlotsRule(mod, nodeId, slots));
+    }
+
+    /// <summary>
     /// Closes registration.
     /// </summary>
     public void Freeze() => Frozen = true;
@@ -90,6 +111,7 @@ public sealed class EconomyRules
         _deposits.RemoveAll(d => d.Mod == mod);
         _facilities.RemoveAll(f => f.Mod == mod);
         _bans.RemoveAll(b => b.Mod == mod);
+        _slots.RemoveAll(s => s.Mod == mod);
     }
 
     /// <summary>
@@ -106,6 +128,11 @@ public sealed class EconomyRules
     /// The bans in registration order.
     /// </summary>
     internal IReadOnlyList<BanRule> Bans => _bans;
+
+    /// <summary>
+    /// The slot counts in registration order.
+    /// </summary>
+    internal IReadOnlyList<SlotsRule> Slots => _slots;
 
     /// <summary>
     /// Throws once registration has closed.

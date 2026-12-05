@@ -81,7 +81,8 @@ public sealed class LogisticsCoreEntry : IMod, ILogisticsApi, IModDependents
         var catalog = SquadCatalog.Build(VanillaSquads.Types(data.Db), squadRules, log);
         var nodeIds = new HashSet<string>(seeds.Select(s => s.Id), StringComparer.Ordinal);
         var garrisons = catalog.Garrisons(VanillaSquads.Garrisons(data), squadRules, nodeIds, log);
-        var economy = EconomySetup.Build(seeds, EconomyCatalog.Draft18, VanillaEconomy.DepositsByTown, VanillaEconomy.Bans(data.Db), economyRules, log);
+        var economy = EconomySetup.Build(seeds, EconomyCatalog.Draft18, VanillaEconomy.DepositsByTown, VanillaEconomy.Bans(data.Db), economyRules, log,
+            VanillaEconomy.SlotsByTown);
         return new LogisticsNetwork(seeds, rules, hour, log, catalog, garrisons, economy);
     }
 
@@ -236,6 +237,9 @@ public sealed class LogisticsCoreEntry : IMod, ILogisticsApi, IModDependents
 
         /// <inheritdoc />
         public void BanGood(string faction, string good) => core._economyRules.Ban(modId, faction, good);
+
+        /// <inheritdoc/>
+        public void SetSlots(string nodeId, int slots) => core._economyRules.SetSlots(modId, nodeId, slots);
 
         /// <inheritdoc />
         public EconomyResult AddGoods(string nodeId, string good, double amount) => Running.Economy.AddGoods(nodeId, good, amount);

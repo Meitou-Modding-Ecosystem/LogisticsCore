@@ -49,6 +49,41 @@ public static class VanillaEconomy
     });
 
     /// <summary>
+    /// Slot counts by town name that even out the eight majors' production at 20 slots each (docs/economy.md "Slots"); every other town keeps
+    /// its kind's. Ruins listed here are the restored nodes (Shek Ruins, Old Frontlines and Empty Ruins for the Shek, Swamped Lab for the
+    /// Swampers): they hold facilities once a faction holds them.
+    /// </summary>
+    public static IReadOnlyDictionary<string, int> SlotsByTown { get; } = new Dictionary<string, int>(StringComparer.Ordinal)
+    {
+        // The Holy Nation: 9 war nodes and 11 estates.
+        ["Stack"] = 3, ["Rebirth"] = 2, ["Bad Teeth"] = 1, ["Blister Hill"] = 1, ["Okran's Shield"] = 1, ["Okran's Fist"] = 1,
+        ["Holy Military Base"] = 0, ["Narko's Trap"] = 0,
+
+        // The United Cities.
+        ["Bark"] = 2, ["Brink"] = 2, ["Catun"] = 2, ["Clownsteady"] = 2, ["Drifter's Last"] = 2, ["Heft"] = 2, ["Heng"] = 2, ["Sho-Battai"] = 2,
+        ["Stoat"] = 2,
+
+        // Slave Traders.
+        ["Eyesocket"] = 3, ["Port North"] = 3, ["Port South"] = 3, ["Slave Markets"] = 3, ["Slave Farm"] = 2, ["Slave Farm South"] = 2,
+        ["Stone Camp"] = 2, ["South Stone Camp"] = 2,
+
+        // Shek Kingdom, with three restored nodes.
+        ["Last Stand"] = 3, ["Shek Ruins"] = 3, ["Old Frontlines"] = 3, ["Empty Ruins"] = 3,
+
+        // Tech Hunters.
+        ["Waystation"] = 2,
+
+        // Western Hive: the main hive and the two distant hives work as cities.
+        ["Western Hive"] = 4, ["Distant Hive Village"] = 4,
+
+        // Swampers, with one restored node.
+        ["Shark"] = 4, ["Mud Town"] = 4, ["Swamp Village"] = 3, ["Grayflayer Village"] = 3, ["Swamped Lab"] = 3,
+
+        // Cannibals.
+        ["Cannibal Village"] = 3, ["First Village"] = 2,
+    };
+
+    /// <summary>
     /// The goods each faction bans, by faction name (trade culture, type 104: these ban hashish, record "Narcotics").
     /// </summary>
     public static IReadOnlyDictionary<string, IReadOnlyList<string>> BansByFaction { get; } = Table(new()

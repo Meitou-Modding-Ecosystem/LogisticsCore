@@ -52,7 +52,8 @@ made a day, its stock's worth in cats and its facilities that made nothing. `--m
 dotnet run --project LogisticsRunner -- economy --trade --stores --days 60 --out trade.md
 ```
 
-Runs the real map's economy under `TradeRun`, a stand-in for War Orchestration and Dustlife, with a snapshot at half time and at the end. Each
+Runs the real map's economy under `TradeRun`, a stand-in for War Orchestration and Dustlife, with a snapshot at half time and at the end. It first
+restores four ruins ([economy.md](economy.md) "Slots by town"): Shek Ruins, Old Frontlines and Empty Ruins for the Shek, Swamped Lab for the Swampers. Each
 day goods ship along the game's roads (shortest `VanillaEdges` path, 100,000 world units a day) to the nodes that want them: 3 days of each
 facility's inputs, 2 bmat of upkeep, 7 days of food for the people stocked there (0.1 a head a day), the goods for a planned building, and at
 each faction's muster food, weapons, armour and drink. Sources are the same faction first, then friendly factions, then hostile ones through

@@ -13,11 +13,11 @@ public sealed record DepositSeed(string NodeId, string Good, double PerDay);
 public sealed record FacilitySeed(string NodeId, string Type);
 
 /// <summary>
-/// What a world's economy starts with (docs/economy.md "Seeding"): the catalog, each node's deposits and working facilities, and the goods each
-/// faction bans (FACTION id to good ids).
+/// What a world's economy starts with (docs/economy.md "Seeding"): the catalog, each node's deposits and working facilities, the goods each
+/// faction bans (FACTION id to good ids), and the nodes whose slot count replaces their kind of town's (node id to slots).
 /// </summary>
 public sealed record EconomySetup(EconomyCatalog Catalog, IReadOnlyList<DepositSeed> Deposits, IReadOnlyList<FacilitySeed> Facilities,
-    IReadOnlyDictionary<string, IReadOnlySet<string>> Bans)
+    IReadOnlyDictionary<string, IReadOnlySet<string>> Bans, IReadOnlyDictionary<string, int>? Slots = null)
 {
     /// <summary>
     /// No goods, deposits or facilities.
@@ -29,21 +29,29 @@ public sealed record EconomySetup(EconomyCatalog Catalog, IReadOnlyList<DepositS
     /// </summary>
     public bool IsBanned(string? faction, string good) => faction is not null && Bans.TryGetValue(faction, out var goods) && goods.Contains(good);
 
+    /// <summary>
+    /// How many facilities <paramref name="node"/> holds: its slot count when one is set, else its kind of town's
+    /// (<see cref="EconomyCatalog.SlotsOf"/>).
+    /// </summary>
+    public int SlotsOf(NodeSeed node) => Slots is not null && Slots.TryGetValue(node.Id, out int slots) ? slots : EconomyCatalog.SlotsOf(node.Site);
+
     #region Building
 
     /// <summary>
     /// The setup of <paramref name="nodes"/>: deposits from <paramref name="depositsByName"/> (town name to good ids, the farm or mine yield each),
-    /// then the dependents' deposits; bans from <paramref name="bans"/> and the dependents'; facilities from the default policy
-    /// (<see cref="DefaultFacilities"/>), then the dependents' lists. A rule for a node, good or type the world lacks is logged and ignored.
+    /// then the dependents' deposits; bans from <paramref name="bans"/> and the dependents'; slot counts from <paramref name="slotsByName"/> (town
+    /// name to slots), then the dependents'; facilities from the default policy (<see cref="DefaultFacilities"/>), then the dependents' lists. A rule
+    /// for a node, good or type the world lacks is logged and ignored.
     /// </summary>
     public static EconomySetup Build(IReadOnlyList<NodeSeed> nodes, EconomyCatalog catalog,
         IReadOnlyDictionary<string, IReadOnlyList<string>> depositsByName, IReadOnlyDictionary<string, IReadOnlySet<string>> bans, EconomyRules rules,
-        Action<string> log)
+        Action<string> log, IReadOnlyDictionary<string, int>? slotsByName = null)
     {
         var byId = nodes.ToDictionary(n => n.Id, StringComparer.Ordinal);
         var deposits = SeedDeposits(nodes, catalog, depositsByName, rules, byId, log);
         var allBans = SeedBans(catalog, bans, rules, log);
-        var draft = new EconomySetup(catalog, deposits, [], allBans);
+        var slots = SeedSlots(nodes, slotsByName, rules, byId, log);
+        var draft = new EconomySetup(catalog, deposits, [], allBans, slots);
         var facilities = SeedFacilities(draft, nodes, rules, byId, log);
         return draft with { Facilities = facilities };
     }
@@ -87,6 +95,27 @@ public sealed record EconomySetup(EconomyCatalog Catalog, IReadOnlyList<DepositS
         "vanilla:iron" or "vanilla:copper" or "vanilla:stone" or "vanilla:salvage" => EconomyCatalog.MineYield,
         _ => EconomyCatalog.FarmYield,
     };
+
+    /// <summary>
+    /// The slot counts: the table's by town name, then the dependents' (the last for a node wins).
+    /// </summary>
+    static Dictionary<string, int> SeedSlots(IReadOnlyList<NodeSeed> nodes, IReadOnlyDictionary<string, int>? byName, EconomyRules rules,
+        Dictionary<string, NodeSeed> byId, Action<string> log)
+    {
+        var slots = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var node in nodes.Where(n => n.Kind == NodeKind.Ownable))
+        {
+            if (byName is not null && byName.TryGetValue(node.Name, out int count)) slots[node.Id] = count;
+        }
+
+        foreach (var rule in rules.Slots)
+        {
+            if (byId.ContainsKey(rule.NodeId)) slots[rule.NodeId] = rule.Slots;
+            else log($"{rule.Mod}: slots for {rule.NodeId} ignored: the world has no such node");
+        }
+
+        return slots;
+    }
 
     /// <summary>
     /// The bans: the given ones and the dependents'.
@@ -148,7 +177,7 @@ public sealed record EconomySetup(EconomyCatalog Catalog, IReadOnlyList<DepositS
     static string? Placeable(EconomySetup setup, NodeSeed node, List<string> here, string type)
     {
         if (setup.Catalog.Facility(type) is not { } t) return "no such facility type";
-        if (here.Count >= EconomyCatalog.SlotsOf(node.Site)) return "no free slot";
+        if (here.Count >= setup.SlotsOf(node)) return "no free slot";
         if (node.Site == TownType.Military && !t.ArmsWork) return "a military node holds arms work only";
         if (!setup.Catalog.ChainAllows(here, type)) return "the chain rule";
         return null;
@@ -173,7 +202,7 @@ public sealed record EconomySetup(EconomyCatalog Catalog, IReadOnlyList<DepositS
     public static List<FacilitySeed> DefaultFacilities(EconomySetup setup, IReadOnlyList<NodeSeed> nodes)
     {
         var held = nodes
-            .Where(n => n.Kind == NodeKind.Ownable && n.Owner is not null && EconomyCatalog.SlotsOf(n.Site) > 0)
+            .Where(n => n.Kind == NodeKind.Ownable && n.Owner is not null && setup.SlotsOf(n) > 0)
             .OrderBy(n => n.Id, StringComparer.Ordinal)
             .ToList();
         var here = held.ToDictionary(n => n.Id, _ => new List<string>(), StringComparer.Ordinal);
