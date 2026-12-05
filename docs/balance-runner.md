@@ -60,7 +60,8 @@ neutral carriers who keep 30% (the Holy Nation against the United Cities and the
 smugglers who keep 40%, routed through the nearest Deadcat town (no trade if the map has none). Each
 producing faction builds the first chain link it lacks (kitchen, refinery, mill, loom, brewery, smithy, armoury, clinic), or converts a spare
 facility it has two of (never a kitchen), and adds a kitchen when its kitchens can't feed its people while its food deposits could, and every 3 days raises a basic squad of 5 recruits for 25 food. Levies take a weapon and armour when
-the muster has them, drill up (1% a day to veteran, 0.5% to elite) and are bought up to veteran for 2 drink. No raids or captures. These are the
+the muster has them, drill up (1% a day to veteran, 0.5% to elite) and are bought up to veteran for 2 drink. No raids or captures unless
+`--raids` (below). These are the
 runner's assumptions, not Logistics Core's rules.
 
 | Option | Meaning |
@@ -69,5 +70,31 @@ runner's assumptions, not Logistics Core's rules.
 | `--stores` | starts with two weeks of food at every major's node and the bmat and steel for each faction's missing links at its muster |
 
 The base game's run: [vanilla-economy-trade.md](vanilla-economy-trade.md).
+
+### Raids and shocks
+
+```powershell
+dotnet run --project LogisticsRunner -- economy --trade --stores --raids --days 90 --out raids.md
+dotnet run --project LogisticsRunner -- economy --trade --stores --raids --player "Shek Kingdom" --pressure person --from 11 --for 30 --days 70 --out shek.md
+```
+
+`--raids` adds `RaidRun` to the trade run and a "Raids and shocks" table to the report:
+
+- War bands: every 5 to 9 days a major at war (the Holy Nation against the United Cities and the Shek, both ways, and the Cannibals against
+  everyone) sends its best 5 ready levies against a node of its enemy within 5 road days, weighted to the enemy that has grown the most. A
+  band wins at 40%, up to 80% for elites; a lost band dies.
+- Minor raiders (Reavers, Crab Raiders, Skin Bandits, Skeleton Bandits, Rebel Farmers, Berserkers, Holy Nation Outlaws, Flotsam Ninjas,
+  Anti-Slavers, Southern Hive, Cannibal Hunters, United Heroes League) raid a major they are hostile to within 3 road days: 3% a day per town,
+  winning 40%. Wild beasts and roaming bandits raid a working node at 1% a day, winning 30%.
+- A won raid takes a quarter of each good in the node's stores (at most 50 of each; a major's band carries them home) and knocks one
+  facility's workers out for 3 days. Nobody is killed. A node that loses again within 7 days has that facility wrecked (`--ransack`: its
+  workers are out 7 days instead). The runner rebuilds wrecks, kitchens first, when the node holds the goods.
+- Shocks: a deposit fails for 3 to 7 days at 0.3% a day; a shipment of 3 road days or more is lost at 2%.
+- `--player NAME`: the player presses on one faction from `--from` (day 11) for `--for` (30) days. `--pressure person` raids every 2 days and
+  wins at 90%; `contract` buys a minor's raid every 3 days on a node no contract hit in 14 days, winning at 70%; `both` (the default) does both.
+  The player hits the node whose facility carries the largest share of its faction's output of that good (kitchens count double), preferring a
+  node that lost within 7 days.
+- A faction has collapsed when it ate under half its food over 7 days and raised no squad in 9. Runs without `--stores` starve in the first
+  week while trade starts, so judge collapse with stores.
 
 `LogisticsCore.Tests` (`SaveTests`) checks that a save and load mid-run gives the same hash, and that the same seed gives the same run.

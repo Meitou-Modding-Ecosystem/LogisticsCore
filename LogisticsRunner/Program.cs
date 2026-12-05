@@ -3,7 +3,7 @@ using Meitou.Content;
 
 // dotnet run --project LogisticsRunner -- [--days N] [--towns N] [--nests N] [--seed N] [--save-at HOUR]   (docs/balance-runner.md)
 // dotnet run --project LogisticsRunner -- stock [--mods] [--out FILE]   (squad stock on the real map; needs the game install)
-// dotnet run --project LogisticsRunner -- economy [--mods] [--trade [--calibrate] [--stores]] [--days N] [--out FILE]   (the economy on the real map; needs the game install)
+// dotnet run --project LogisticsRunner -- economy [--mods] [--trade [--calibrate] [--stores] [--raids [--ransack]] [--player NAME [--pressure person|contract|both] [--from DAY] [--for DAYS]]] [--days N] [--out FILE]   (the economy on the real map; needs the game install)
 if (args.Length > 0 && args[0] == "stock") return Stock(args[1..]);
 if (args.Length > 0 && args[0] == "economy") return Economy(args[1..]);
 
@@ -69,8 +69,40 @@ static int Economy(string[] args)
     bool trade = args.Contains("--trade");
     var map = StockReport.Load(install, args.Contains("--mods"), m => Console.Error.WriteLine(m), trade ? TradeRun.Rules() : null);
     var snapshots = new[] { days / 2, days }.Where(d => d > 0).Distinct().ToArray();
-    Emit(args, trade ? new TradeRun(map, args.Contains("--calibrate"), args.Contains("--stores")).Run(days, snapshots) : EconomyReport.Write(map, days));
+    if (!trade)
+    {
+        Emit(args, EconomyReport.Write(map, days));
+        return 0;
+    }
+
+    var player = Player(args, map);
+    var run = new TradeRun(map, args.Contains("--calibrate"), args.Contains("--stores"), args.Contains("--raids"), player,
+        args.Contains("--ransack") ? RepeatHit.Ransack : RepeatHit.Wreck);
+    Emit(args, run.Run(days, snapshots));
     return 0;
+}
+
+// The player's plan from --player NAME [--pressure person|contract|both] [--from DAY] [--for DAYS], or null.
+static PlayerPlan? Player(string[] args, StockReport.RealMap map)
+{
+    int at = Array.IndexOf(args, "--player");
+    if (at < 0 || at + 1 >= args.Length) return null;
+
+    string name = args[at + 1];
+    string faction = map.Network.Nodes().Select(n => n.Owner).OfType<string>().Distinct()
+        .FirstOrDefault(o => string.Equals(map.Db.Find(o)?.Name, name, StringComparison.OrdinalIgnoreCase))
+        ?? throw new ArgumentException($"No faction named {name} holds a node.");
+    var pressure = Option(args, "--pressure") is { } p ? Enum.Parse<Pressure>(p, ignoreCase: true) : Pressure.Both;
+    int from = Option(args, "--from") is { } f ? int.Parse(f) : 11;
+    int days = Option(args, "--for") is { } d ? int.Parse(d) : 30;
+    return new PlayerPlan(faction, pressure, from, days);
+}
+
+// The value after an option, or null.
+static string? Option(string[] args, string name)
+{
+    int at = Array.IndexOf(args, name);
+    return at >= 0 && at + 1 < args.Length ? args[at + 1] : null;
 }
 
 // Writes a report to --out's file, else the console.

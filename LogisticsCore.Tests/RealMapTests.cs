@@ -98,4 +98,33 @@ public class RealMapTests
         var ruins = map.Network.Nodes().Single(n => n.Name == "Shek Ruins");
         Assert.Contains(map.Network.Economy.Facilities(ruins.Id), f => f.Type == EconomyCatalog.Id("kitchen"));
     }
+
+    [Fact]
+    public void With_raids_and_shocks_no_major_collapses_alone_in_sixty_days_and_the_report_repeats()
+    {
+        var install = GameInstall.Locate();
+        Assert.SkipWhen(install is null, "No Kenshi install.");
+
+        string Run() => new TradeRun(StockReport.Load(install!, mods: false, _ => { }, TradeRun.Rules()), calibrate: false, stores: true,
+            raids: true, player: null, RepeatHit.Wreck).Run(60, [60]);
+
+        string first = Run();
+        Assert.Equal(first, Run());
+        Assert.Contains("## Raids and shocks", first);
+        Assert.DoesNotMatch(@"\| day \d+ \|\r?\n", first);
+    }
+
+    [Fact]
+    public void A_player_who_raids_the_Shek_in_person_for_thirty_days_collapses_them()
+    {
+        var install = GameInstall.Locate();
+        Assert.SkipWhen(install is null, "No Kenshi install.");
+
+        var map = StockReport.Load(install!, mods: false, _ => { }, TradeRun.Rules());
+        string shek = map.Network.Nodes().Select(n => n.Owner).OfType<string>().First(o => map.Db.Find(o)?.Name == "Shek Kingdom");
+        string report = new TradeRun(map, calibrate: false, stores: true, raids: true, new PlayerPlan(shek, Pressure.Person, 11, 30),
+            RepeatHit.Wreck).Run(60, [60]);
+
+        Assert.Matches(@"\| Shek Kingdom \| \d+ / \d+ / \d+ / 1[0-9] / 0 \|[^\n]*\| day \d+ \|", report);
+    }
 }

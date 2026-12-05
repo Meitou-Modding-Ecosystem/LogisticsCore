@@ -144,7 +144,15 @@ public sealed class TradeRun
     /// A run of <paramref name="map"/> (loaded with <see cref="Rules"/>). <paramref name="calibrate"/> raises the majors' farm yields until their
     /// food covers 1.1 times what their stocked people eat (as the plan's stress tests did); otherwise the draft yields stand.
     /// </summary>
-    public TradeRun(StockReport.RealMap map, bool calibrate, bool stores)
+    public TradeRun(StockReport.RealMap map, bool calibrate, bool stores) : this(map, calibrate, stores, false, null, RepeatHit.Wreck)
+    {
+    }
+
+    /// <summary>
+    /// A run as above with raids and shocks when <paramref name="raids"/> (<see cref="RaidRun"/>), and <paramref name="player"/> pressing on one
+    /// faction; <paramref name="repeats"/> says what a node's repeat loss does.
+    /// </summary>
+    public TradeRun(StockReport.RealMap map, bool calibrate, bool stores, bool raids, PlayerPlan? player, RepeatHit repeats)
     {
         _network = map.Network;
         _name = id => map.Db.Find(id)?.Name is { Length: > 0 } n ? n : id;
@@ -155,11 +163,17 @@ public sealed class TradeRun
             .Distinct()
             .OrderBy(f => f, StringComparer.Ordinal)];
         _hubs = [.. _network.Nodes().Where(n => n.Kind == NodeKind.Ownable && n.Owner is { } o && _name(o) == "Deadcat").Select(n => n.Id)];
-        Distances(VanillaEdges.Build(map.Data));
+        Distances(VanillaEdges.Build(map.Data), raids ? [.. RaidRun.RaiderNodes(this)] : []);
         FarmFactor = calibrate ? Math.Max(1, 1.1 * FoodNeed() / FoodFromFarms()) : 1;
         Stores = stores;
         if (stores) Stock();
+        if (raids || player is not null) _raids = new RaidRun(this, player, repeats);
     }
+
+    /// <summary>
+    /// The raids and shocks, when the run has them.
+    /// </summary>
+    readonly RaidRun? _raids;
 
     /// <summary>
     /// Whether the run starts with stores: two weeks of food at every major's node, and at each major's muster the building materials and steel
@@ -230,7 +244,7 @@ public sealed class TradeRun
     /// <summary>
     /// Shortest road distances between the majors' nodes, in whole days (at least 1).
     /// </summary>
-    void Distances(IReadOnlyList<VanillaEdge> edges)
+    void Distances(IReadOnlyList<VanillaEdge> edges, IReadOnlyList<string> extra)
     {
         var adjacent = new Dictionary<string, List<(string To, double Cost)>>(StringComparer.Ordinal);
         foreach (var e in edges)
@@ -239,7 +253,7 @@ public sealed class TradeRun
             Link(adjacent, e.To, e.From, e.Cost);
         }
 
-        var nodes = MajorNodes().Concat(_hubs).ToList();
+        var nodes = MajorNodes().Concat(_hubs).Concat(extra).Distinct().ToList();
         foreach (string from in nodes)
         {
             var cost = Dijkstra(adjacent, from);
@@ -284,14 +298,14 @@ public sealed class TradeRun
     /// <summary>
     /// The ownable nodes the majors hold, by id.
     /// </summary>
-    IEnumerable<string> MajorNodes() => _network.Nodes()
+    internal IEnumerable<string> MajorNodes() => _network.Nodes()
         .Where(n => n.Kind == NodeKind.Ownable && n.Owner is { } o && _majors.Contains(o))
         .Select(n => n.Id);
 
     /// <summary>
     /// The holder of a node.
     /// </summary>
-    string? Owner(string nodeId) => _network.Node(nodeId)?.Owner;
+    internal string? Owner(string nodeId) => _network.Node(nodeId)?.Owner;
 
     /// <summary>
     /// How two factions trade: 0 the same, 1 friendly, 2 hostile through a neutral carrier, 3 the Cannibals with anyone else through Deadcat's
@@ -364,7 +378,7 @@ public sealed class TradeRun
         /// <summary>
         /// Facilities it started, squads it raised, veterans it bought with drink.
         /// </summary>
-        public int Built, Squads, Bought;
+        public int Built, Squads, Bought, Rebuilt;
 
         /// <summary>
         /// Units made, by good.
@@ -393,7 +407,8 @@ public sealed class TradeRun
             : $"food deposits at {EconomyCatalog.FoodYield} a day";
         text.AppendLine($"The base game's economy ([economy.md](economy.md)) with {yields}{opening} for {days} days under the runner's trade policy "
             + "([balance-runner.md](balance-runner.md)): goods ship along the roads, factions build what their chain lacks, and producing factions "
-            + "raise basic squads that arm with what they can afford and drill up. No raids or captures. "
+            + "raise basic squads that arm with what they can afford and drill up. "
+            + (_raids is null ? "No raids or captures. " : "With raids and shocks ([balance-runner.md](balance-runner.md), \"Raids and shocks\"). ")
             + $"Written by `dotnet run --project LogisticsRunner -- economy --trade{(FarmFactor > 1 ? " --calibrate" : "")}{(Stores ? " --stores" : "")} "
             + $"--days {days} --out <file>`.").AppendLine();
 
@@ -410,8 +425,14 @@ public sealed class TradeRun
             from = day + 1;
         }
 
+        _raids?.Report(text, days);
         return text.ToString();
     }
+
+    /// <summary>
+    /// The day being run.
+    /// </summary>
+    int _today;
 
     /// <summary>
     /// One day of the policy.
@@ -420,7 +441,9 @@ public sealed class TradeRun
     {
         _madeGoods = MadeGoods();
         _muster = _majors.ToDictionary(f => f, MusterNode, StringComparer.Ordinal);
+        _today = day;
         CountMade();
+        _raids?.Shocks(day);
         Grow();
         Arrive(day);
         Build();
@@ -428,7 +451,9 @@ public sealed class TradeRun
         Muster(day);
         Equip();
         Train(day);
+        _raids?.Raids(day);
         Ship(day);
+        _raids?.Judge(day);
     }
 
     /// <summary>
@@ -466,6 +491,7 @@ public sealed class TradeRun
     {
         foreach (string faction in _majors)
         {
+            Rebuild(faction);
             if (_planned.TryGetValue(faction, out var plan))
             {
                 var result = plan.Convert is { } id
@@ -478,6 +504,22 @@ public sealed class TradeRun
             }
 
             Plan(faction);
+        }
+    }
+
+    /// <summary>
+    /// Rebuilds the faction's wrecked facilities whose nodes hold the goods, kitchens first.
+    /// </summary>
+    void Rebuild(string faction)
+    {
+        var wrecked = FactionNodes(faction)
+            .SelectMany(n => _network.Economy.Facilities(n))
+            .Where(f => f.State == FacilityState.Wrecked)
+            .OrderBy(f => f.Type == EconomyCatalog.Id("kitchen") ? 0 : 1)
+            .ThenBy(f => f.Id);
+        foreach (var f in wrecked)
+        {
+            if (_network.Economy.RebuildFacility(f.Id) == EconomyResult.Done) TallyOf(faction).Rebuilt++;
         }
     }
 
@@ -568,7 +610,7 @@ public sealed class TradeRun
     /// <summary>
     /// The ownable nodes a faction holds, by id.
     /// </summary>
-    List<string> FactionNodes(string faction) =>
+    internal List<string> FactionNodes(string faction) =>
         [.. _network.Nodes().Where(n => n.Owner == faction && n.Kind == NodeKind.Ownable).Select(n => n.Id)];
 
     /// <summary>
@@ -644,6 +686,7 @@ public sealed class TradeRun
             var tally = TallyOf(Owner(node)!);
             tally.FoodNeeded += need;
             tally.FoodEaten += eaten;
+            _raids?.Ate(Owner(node)!, _today, need, eaten);
         }
     }
 
@@ -674,6 +717,7 @@ public sealed class TradeRun
             _network.Squads.Add(node, Levy, SquadSize, Tier.Recruit, faction);
             for (long id = first; id < _network.Squads.NextId; id++) _gear[id] = (false, false);
             TallyOf(faction).Squads++;
+            _raids?.Mustered(faction, day);
         }
     }
 
@@ -771,7 +815,7 @@ public sealed class TradeRun
         }
 
         Add(EconomyCatalog.Food, _network.Squads.People(node).Count * FoodPerHead * FoodDays);
-        if (_planned.Values.Any(p => p.Node == node))
+        if (_planned.Values.Any(p => p.Node == node) || _network.Economy.Facilities(node).Any(f => f.State == FacilityState.Wrecked))
         {
             Add(EconomyCatalog.Bmat, EconomyCatalog.Build.Bmat);
             Add(EconomyCatalog.Steel, EconomyCatalog.Build.Steel);
@@ -843,13 +887,66 @@ public sealed class TradeRun
             3 => amount * (1 - SmugglerCut),
             _ => amount,
         };
-        _transit.Add((day + TravelDays(from, to, relation), to, good, arrives));
+        int travel = TravelDays(from, to, relation);
+        if (_raids?.Lost(day, from, to, good, travel) == true) return;
+
+        _transit.Add((day + travel, to, good, arrives));
         var tally = TallyOf(Owner(to)!);
         if (relation == 0) tally.Own += arrives;
         else if (relation == 1) tally.Friendly += arrives;
         else if (relation == 2) tally.Carried += arrives;
         else tally.Smuggled += arrives;
     }
+
+    #endregion
+
+    #region Raid access
+
+    /// <summary>
+    /// The network run.
+    /// </summary>
+    internal LogisticsNetwork Network => _network;
+
+    /// <summary>
+    /// A faction's name.
+    /// </summary>
+    internal string Name(string faction) => _name(faction);
+
+    /// <summary>
+    /// The producing factions.
+    /// </summary>
+    internal IReadOnlyList<string> Majors => _majors;
+
+    /// <summary>
+    /// A faction's muster node today.
+    /// </summary>
+    internal string? MusterOf(string faction) => _muster.GetValueOrDefault(faction);
+
+    /// <summary>
+    /// Whether <paramref name="raider"/> sends war bands against <paramref name="target"/>: the hostile pairs both ways, and the Cannibals against
+    /// everyone (nobody marches into the Cannibal Plains; the Cannibal Hunters raid them).
+    /// </summary>
+    internal bool AtWar(string raider, string target) =>
+        raider != target && (Relation(raider, target) == 2 || _name(raider) == "Cannibals");
+
+    /// <summary>
+    /// Road days between two nodes the run measured (30 when it didn't).
+    /// </summary>
+    internal int Days(string from, string to) => from == to ? 0 : _days.GetValueOrDefault((from, to), 30);
+
+    /// <summary>
+    /// A levy dies in a lost raid.
+    /// </summary>
+    internal void LoseLevy(long id)
+    {
+        _network.Squads.Kill(id);
+        _gear.Remove(id);
+    }
+
+    /// <summary>
+    /// Puts goods on the road to a node.
+    /// </summary>
+    internal void Deliver(int day, string node, string good, double amount) => _transit.Add((day, node, good, amount));
 
     #endregion
 
