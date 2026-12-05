@@ -43,9 +43,15 @@ public sealed class TradeRun
     public const double InputDays = 3;
 
     /// <summary>
-    /// Food a stocked person eats a day.
+    /// Food a fed person eats a day.
     /// </summary>
     public const double FoodPerHead = 0.1;
+
+    /// <summary>
+    /// People every major feeds at the start, whatever its towns' resident tables hold (Matthew, 2026-12-05: balance over headcount, and mods
+    /// change town sizes). Each node feeds its share of its faction's starting residents; residents who die take their share with them.
+    /// </summary>
+    public const double PeoplePerMajor = 575;
 
     /// <summary>
     /// Days of food a node keeps for its people.
@@ -164,10 +170,28 @@ public sealed class TradeRun
             .OrderBy(f => f, StringComparer.Ordinal)];
         _hubs = [.. _network.Nodes().Where(n => n.Kind == NodeKind.Ownable && n.Owner is { } o && _name(o) == "Deadcat").Select(n => n.Id)];
         Distances(VanillaEdges.Build(map.Data), raids ? [.. RaidRun.RaiderNodes(this)] : []);
+        foreach (string f in _majors)
+            _scale[f] = PeoplePerMajor / Math.Max(1, MajorNodes().Where(n => Owner(n) == f).Sum(n => _network.Squads.People(n).Count));
         FarmFactor = calibrate ? Math.Max(1, 1.1 * FoodNeed() / FoodFromFarms()) : 1;
         Stores = stores;
         if (stores) Stock();
         if (raids || player is not null) _raids = new RaidRun(this, player, repeats);
+    }
+
+    /// <summary>
+    /// Fed people per stocked resident, by faction, fixed at the start (<see cref="PeoplePerMajor"/>).
+    /// </summary>
+    readonly Dictionary<string, double> _scale = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The people a node feeds: its residents scaled to its faction's <see cref="PeoplePerMajor"/>, plus its levies one each.
+    /// </summary>
+    double Heads(string node)
+    {
+        var people = _network.Squads.People(node);
+        int levies = people.Count(p => p.SquadType == Levy);
+        double scale = Owner(node) is { } o ? _scale.GetValueOrDefault(o, 1) : 1;
+        return (people.Count - levies) * scale + levies;
     }
 
     /// <summary>
@@ -194,7 +218,7 @@ public sealed class TradeRun
         _madeGoods = MadeGoods();
         foreach (string n in MajorNodes())
         {
-            double food = _network.Squads.People(n).Count * FoodPerHead * StoreDays;
+            double food = Heads(n) * FoodPerHead * StoreDays;
             if (food > 0) _network.Economy.AddGoods(n, EconomyCatalog.Food, food);
         }
 
@@ -212,7 +236,7 @@ public sealed class TradeRun
     /// Food the majors' stocked people eat a day, plus a squad's food every muster.
     /// </summary>
     double FoodNeed() =>
-        MajorNodes().Sum(n => _network.Squads.People(n).Count) * FoodPerHead + _majors.Count * SquadFood / MusterEvery;
+        MajorNodes().Sum(Heads) * FoodPerHead + _majors.Count * SquadFood / MusterEvery;
 
     /// <summary>
     /// Food the majors' farm deposits make a day through kitchens at the draft yield.
@@ -546,7 +570,7 @@ public sealed class TradeRun
         var facilities = nodes.SelectMany(n => _network.Economy.Facilities(n)).Where(f => f.State != FacilityState.Wrecked).ToList();
         double kitchens = facilities.Count(f => (f.ConvertingTo ?? f.Type) == EconomyCatalog.Id("kitchen")) * EconomyCatalog.KitchenCap;
         double brewing = facilities.Count(f => (f.ConvertingTo ?? f.Type) == EconomyCatalog.Id("brewery")) * BreweryFood;
-        double need = nodes.Sum(n => _network.Squads.People(n).Count) * FoodPerHead + SquadFood / MusterEvery;
+        double need = nodes.Sum(Heads) * FoodPerHead + SquadFood / MusterEvery;
         double raw = nodes.SelectMany(n => _network.Economy.Deposits(n)).Sum(d => d.PerDay / FoodPer(d.Good));
         return kitchens < need && kitchens + EconomyCatalog.KitchenCap <= raw - brewing;
     }
@@ -678,7 +702,7 @@ public sealed class TradeRun
     {
         foreach (string node in MajorNodes())
         {
-            double need = _network.Squads.People(node).Count * FoodPerHead;
+            double need = Heads(node) * FoodPerHead;
             if (need <= 0) continue;
 
             double eaten = Math.Min(need, _network.Economy.Amount(node, EconomyCatalog.Food));
@@ -814,7 +838,7 @@ public sealed class TradeRun
             if (type.PaysUpkeep) Add(EconomyCatalog.Bmat, EconomyCatalog.UpkeepBmat);
         }
 
-        Add(EconomyCatalog.Food, _network.Squads.People(node).Count * FoodPerHead * FoodDays);
+        Add(EconomyCatalog.Food, Heads(node) * FoodPerHead * FoodDays);
         if (_network.Economy.Facilities(node).Any(f => f.State == FacilityState.Wrecked)) Add(EconomyCatalog.Food, EconomyCatalog.Rebuild.Food);
         if (_planned.Values.Any(p => p.Node == node))
         {
@@ -992,7 +1016,7 @@ public sealed class TradeRun
     {
         int span = to - from + 1;
         text.AppendLine($"## Day {to} (days {from} to {to})").AppendLine();
-        text.AppendLine("| Faction | People | Slots | Facilities (working / building / idle) | Built | Made a day | Food eaten "
+        text.AppendLine("| Faction | Fed people | Slots | Facilities (working / building / idle) | Built | Made a day | Food eaten "
             + "| Received (own / friendly / carried / smuggled) "
             + "| Squads raised | Levies (recruit / veteran / elite) | Armed / armoured | Veterans bought | Chain links missing |");
         text.AppendLine("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
@@ -1016,10 +1040,10 @@ public sealed class TradeRun
         int armed = levies.Count(p => _gear[p.Id].Weapon), armoured = levies.Count(p => _gear[p.Id].Armour);
         string food = t.FoodNeeded > 0 ? Pct(t.FoodEaten / t.FoodNeeded) : "";
 
-        int people = MajorNodes().Where(n => Owner(n) == faction).Sum(n => _network.Squads.People(n).Count);
+        double people = MajorNodes().Where(n => Owner(n) == faction).Sum(Heads);
         int slots = MajorNodes().Where(n => Owner(n) == faction).Sum(_network.Economy.Slots);
         string output = string.Join(", ", made.Select(m => $"{m.g} {N(m.Item2)}"));
-        text.AppendLine($"| {_name(faction)} | {people:#,0} | {slots} | {working} / {building} / {idle} | {t.Built} | {output} "
+        text.AppendLine($"| {_name(faction)} | {N(people)} | {slots} | {working} / {building} / {idle} | {t.Built} | {output} "
             + $"| {food} | {N(t.Own)} / {N(t.Friendly)} / {N(t.Carried)} / {N(t.Smuggled)} | {t.Squads} | {Tiers(levies)} | {Share(armed, levies.Count)} / "
             + $"{Share(armoured, levies.Count)} | {t.Bought} | {MissingText(faction)} |");
     }

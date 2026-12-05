@@ -95,6 +95,8 @@ public class RealMapTests
         var lab = map.Network.Nodes().Single(n => n.Name == "Swamped Lab");
         Assert.Equal("Swampers", map.Db.Find(lab.Owner!)?.Name);
         Assert.Contains(map.Network.Economy.Facilities(lab.Id), f => f.Type == EconomyCatalog.Id("mill"));
+        var frontlines = map.Network.Nodes().Single(n => n.Name == "Old Frontlines");
+        Assert.Contains(map.Network.Economy.Deposits(frontlines.Id), d => d.Good == EconomyCatalog.Id("meat"));
         var ruins = map.Network.Nodes().Single(n => n.Name == "Shek Ruins");
         Assert.Contains(map.Network.Economy.Facilities(ruins.Id), f => f.Type == EconomyCatalog.Id("kitchen"));
     }
@@ -115,16 +117,28 @@ public class RealMapTests
     }
 
     [Fact]
-    public void A_player_who_raids_the_Shek_in_person_for_thirty_days_collapses_them()
+    public void A_player_who_raids_the_Shek_and_buys_three_raids_a_day_for_thirty_days_collapses_them()
     {
         var install = GameInstall.Locate();
         Assert.SkipWhen(install is null, "No Kenshi install.");
 
         var map = StockReport.Load(install!, mods: false, _ => { }, TradeRun.Rules());
         string shek = map.Network.Nodes().Select(n => n.Owner).OfType<string>().First(o => map.Db.Find(o)?.Name == "Shek Kingdom");
-        string report = new TradeRun(map, calibrate: false, stores: true, raids: true, new PlayerPlan(shek, Pressure.Person, 11, 30),
+        string report = new TradeRun(map, calibrate: false, stores: true, raids: true, new PlayerPlan(shek, Pressure.Both, 11, 30, ContractsPerDay: 3),
             RepeatHit.Wreck).Run(60, [60]);
 
-        Assert.Matches(@"\| Shek Kingdom \| \d+ / \d+ / \d+ / 1[0-9] / 0 \|[^\n]*\| day \d+ \|", report);
+        Assert.Matches(@"\| Shek Kingdom \| \d+ / \d+ / \d+ / 1[0-9] / \d+ \|[^\n]*\| day \d+ \|", report);
+    }
+
+    [Fact]
+    public void Every_major_feeds_the_same_number_of_people_whatever_its_towns_hold()
+    {
+        var install = GameInstall.Locate();
+        Assert.SkipWhen(install is null, "No Kenshi install.");
+
+        string report = new TradeRun(StockReport.Load(install!, mods: false, _ => { }, TradeRun.Rules()), calibrate: false, stores: true).Run(1, [1]);
+
+        string[] majors = ["The Holy Nation", "United Cities", "Slave Traders", "Shek Kingdom", "Tech Hunters", "Western Hive", "Swampers", "Cannibals"];
+        Assert.All(majors, m => Assert.Contains($"| {m} | 575 |", report));
     }
 }

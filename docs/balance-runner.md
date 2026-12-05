@@ -54,7 +54,8 @@ dotnet run --project LogisticsRunner -- economy --trade --stores --days 60 --out
 
 Runs the real map's economy under `TradeRun`, a stand-in for War Orchestration and Dustlife, with a snapshot at half time and at the end. Each
 day goods ship along the game's roads (shortest `VanillaEdges` path, 100,000 world units a day) to the nodes that want them: 3 days of each
-facility's inputs, 2 bmat of upkeep, 7 days of food for the people stocked there (0.1 a head a day), the goods for a planned building, and at
+facility's inputs, 2 bmat of upkeep, 7 days of food for the people fed there (0.1 a head a day; every major feeds 575 people at the start, split across its nodes by their
+resident tables, so mods that change town sizes don't change the balance; levies eat one each, and a resident who dies takes their share), the goods for a planned building, and at
 each faction's muster food, weapons, armour and drink. Every node is first supplied from its own faction's surplus, then from friendly factions, then from hostile ones through
 neutral carriers who keep 30% (the Holy Nation against the United Cities and the Shek). The Cannibals trade with everyone through Deadcat
 smugglers who keep 40%, routed through the nearest Deadcat town (no trade if the map has none). Each

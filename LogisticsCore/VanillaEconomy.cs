@@ -37,7 +37,7 @@ public static class VanillaEconomy
         ["Holy Mines"] = ["iron"],
         ["Mourn"] = ["salvage"],
         ["Mud Town"] = ["grain"],
-        ["Old Frontlines"] = ["iron"],
+        ["Old Frontlines"] = ["iron", "meat"], // the fort's hunters (Matthew, 2026-12-05: Shek food)
         ["Rebirth"] = ["iron", "stone"],
         ["Shark"] = ["hemp", "grain"],
         ["Shek Ruins"] = ["grain", "fibre"],

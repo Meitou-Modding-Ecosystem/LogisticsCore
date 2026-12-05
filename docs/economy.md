@@ -100,7 +100,7 @@ sizes. `SetSlots(nodeId, slots)` replaces a node's count; the last mod to set it
 | Cannibals | 20 | Cannibal Capital 3, 5 Cannibal Villages 3, First Village 2 |
 
 Restored nodes (`VanillaEconomy.Restored`) are ruins the node network page lists as new-node candidates, held by their faction from the start
-(of several towns with the name, the one nearest the faction's towns): Shek Ruins (grain, fibre), Old Frontlines (iron) and Empty Ruins (none)
+(of several towns with the name, the one nearest the faction's towns): Shek Ruins (grain, fibre), Old Frontlines (iron, and meat from its hunters) and Empty Ruins (none)
 for the Shek, Swamped Lab (stone) for the Swampers.
 
 ## Seeding
