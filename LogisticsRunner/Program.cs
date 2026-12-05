@@ -1,9 +1,10 @@
+using Logistics.Core;
 using Logistics.Runner;
 using Meitou.Content;
 
 // dotnet run --project LogisticsRunner -- [--days N] [--towns N] [--nests N] [--seed N] [--save-at HOUR]   (docs/balance-runner.md)
 // dotnet run --project LogisticsRunner -- stock [--mods] [--out FILE]   (squad stock on the real map; needs the game install)
-// dotnet run --project LogisticsRunner -- economy [--mods] [--trade [--calibrate] [--stores] [--raids [--ransack]] [--player NAME [--pressure person|contract|both] [--from DAY] [--for DAYS] [--contracts N]]] [--days N] [--out FILE]   (the economy on the real map; needs the game install)
+// dotnet run --project LogisticsRunner -- economy [--mods] [--trade [--calibrate] [--stores] [--raids [--ransack]] [--player NAME [--pressure person|contract|both] [--from DAY] [--for DAYS] [--contracts N]] [--caravans N]] [--days N] [--out FILE]   (the economy on the real map; needs the game install)
 if (args.Length > 0 && args[0] == "stock") return Stock(args[1..]);
 if (args.Length > 0 && args[0] == "economy") return Economy(args[1..]);
 
@@ -77,7 +78,10 @@ static int Economy(string[] args)
 
     var player = Player(args, map);
     var run = new TradeRun(map, args.Contains("--calibrate"), args.Contains("--stores"), args.Contains("--raids"), player,
-        args.Contains("--ransack") ? RepeatHit.Ransack : RepeatHit.Wreck);
+        args.Contains("--ransack") ? RepeatHit.Ransack : RepeatHit.Wreck)
+    {
+        CaravansPerDay = Option(args, "--caravans") is { } c ? int.Parse(c) : LogisticsSettings.DefaultCaravansPerDay,
+    };
     Emit(args, run.Run(days, snapshots));
     return 0;
 }

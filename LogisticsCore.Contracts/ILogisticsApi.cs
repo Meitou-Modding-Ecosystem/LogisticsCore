@@ -13,6 +13,12 @@ public interface ILogisticsApi
     ILogisticsMod For(string modId);
 
     /// <summary>
+    /// Caravans a node sends a day at most (the player's "Caravans per node a day" setting, 1 to 10, default 2): a dependent that moves goods
+    /// loads mixed goods for one node per caravan, and a war band leaving a node takes one of its caravans.
+    /// </summary>
+    int CaravansPerDay { get; }
+
+    /// <summary>
     /// Every node of the running world, sorted by id; empty before a world exists.
     /// </summary>
     IReadOnlyList<NodeInfo> Nodes();

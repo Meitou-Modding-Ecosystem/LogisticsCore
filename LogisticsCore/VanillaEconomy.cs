@@ -146,14 +146,14 @@ public static class VanillaEconomy
     /// </summary>
     public static IReadOnlyDictionary<string, double> FoodFactorByFaction { get; } = new Dictionary<string, double>(StringComparer.Ordinal)
     {
-        ["The Holy Nation"] = 0.33,
-        ["Western Hive"] = 0.18,
-        ["Cannibals"] = 0.08,
+        ["The Holy Nation"] = 0.28,
+        ["Western Hive"] = 0.19,
+        ["Cannibals"] = 0.1,
         ["Swampers"] = 0.5,
         ["Shek Kingdom"] = 1,
         ["United Cities"] = 1.5,
-        ["Slave Traders"] = 1.9,
-        ["Tech Hunters"] = 1.7,
+        ["Slave Traders"] = 1.8,
+        ["Tech Hunters"] = 1.8,
     };
 
     /// <summary>

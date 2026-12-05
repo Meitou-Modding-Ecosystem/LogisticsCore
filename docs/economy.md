@@ -28,7 +28,7 @@ a day, about 4,900 people on the base game) while a kitchen, capped at 15 food a
 
 | Holy Nation | Western Hive | Cannibals | Swampers | Shek | United Cities | Slave Traders | Tech Hunters |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 0.33 | 0.18 | 0.08 | 0.5 | 1 | 1.5 | 1.9 | 1.7 |
+| 0.28 | 0.19 | 0.1 | 0.5 | 1 | 1.5 | 1.8 | 1.8 |
 
 A node that is cleared, ruined or under the refused-flip penalty digs nothing that day.
 
@@ -131,9 +131,18 @@ towns) start with no facilities. On the base game that is the 8 majors ([vanilla
 | `GoodTypes()`, `FacilityTypes()` | the catalog, sorted by id |
 | `Goods(node)`, `Deposits(node)`, `Facilities(node)`, `Facility(id)`, `FacilitySlots(node)` | one node's economy |
 | `FactionFactor(faction)` | the faction factor now |
+| `CaravansPerDay` | caravans a node sends a day at most (Settings) |
 
 `SetDeposit`, `SetFacilities`, `SetSlots` and `BanGood` are for `Initialize` only. `AddGoods`, `TakeGoods` and `MoveGoods` (all or nothing; moves are
 instant until caravans exist) and the facility commands are for serial phases. They answer an `EconomyResult`.
+
+## Settings
+
+Logistics Core's row on the Settings screen's Mods page (`LogisticsSettings`):
+
+| Setting | Range | Default | Meaning |
+| --- | --- | --- | --- |
+| Caravans per node a day | 1 to 10 | 2 | caravans each town sends a day; each carries up to 100 units of mixed goods to up to 4 towns within 2 road days of each other, and a war band leaving a town takes one. Dependents that move goods read it as `CaravansPerDay`. |
 
 ## Clock, hash and save
 

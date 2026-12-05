@@ -84,9 +84,15 @@ public sealed class TradeRun
     public const double VeteranDrink = 2;
 
     /// <summary>
-    /// The facility kinds each producing faction wants one of, in the order it builds them.
+    /// The facility types by how much a faction needs them, most first: the one it keeps longest, and the order it asks for their inputs.
     /// </summary>
-    static readonly string[] Chain = ["kitchen", "refinery", "mill", "loom", "brewery", "smithy", "armoury", "clinic"];
+    internal static readonly string[] Rank = ["kitchen", "mill", "refinery", "loom", "smithy", "armoury", "brewery", "clinic", "workshop", "dryshed"];
+
+    /// <summary>
+    /// The facilities a faction's best squads come from, best first: a faction builds the first it lacks that trade can feed and buys the middle
+    /// goods (steel, fabric, building materials) before it makes them.
+    /// </summary>
+    static readonly string[] Ends = ["smithy", "armoury", "brewery", "clinic"];
 
     /// <summary>
     /// Pairs of hostile majors by name (the plan's stress tests). The Cannibals are hostile to everyone: their trade with others goes through
@@ -176,6 +182,7 @@ public sealed class TradeRun
         Stores = stores;
         if (stores) Stock();
         if (raids || player is not null) _raids = new RaidRun(this, player, repeats);
+        _review = new FacilityReview(this);
     }
 
     /// <summary>
@@ -359,7 +366,54 @@ public sealed class TradeRun
     /// <summary>
     /// Goods on the road: the day they arrive, where, what and how much.
     /// </summary>
-    readonly List<(int Day, string Node, string Good, double Amount)> _transit = [];
+    readonly List<(int Day, string Node, string Good, double Amount, long Trip)> _transit = [];
+
+    /// <summary>
+    /// One caravan leaving a node today: the towns it stops at, the units loaded, its id and whether the road takes it.
+    /// </summary>
+    sealed class Trip
+    {
+        /// <summary>
+        /// The nodes it drops goods at, in order (none for a slot a war band took).
+        /// </summary>
+        public List<string> Stops { get; } = [];
+
+        /// <summary>
+        /// How its buyers trade with the sender (<see cref="Relation"/>): one caravan serves one kind of buyer.
+        /// </summary>
+        public int Relation;
+
+        /// <summary>
+        /// Units loaded so far, at most <see cref="CaravanLoad"/>.
+        /// </summary>
+        public double Load;
+
+        /// <summary>
+        /// Its id on the road: an ambush takes every good with it.
+        /// </summary>
+        public long Id;
+
+        /// <summary>
+        /// Whether the road takes it (<see cref="RaidRun.Lost"/>).
+        /// </summary>
+        public bool Lost;
+    }
+
+    /// <summary>
+    /// The caravans each node sends today.
+    /// </summary>
+    readonly Dictionary<string, List<Trip>> _trips = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The last caravan id given.
+    /// </summary>
+    long _lastTrip;
+
+    /// <summary>
+    /// Caravans a node sends a day at most, each carrying up to <see cref="CaravanLoad"/> units of mixed goods to one node (Logistics Core's
+    /// "Caravans per node a day" setting; the runner's <c>--caravans</c>). A war band leaving a node takes one.
+    /// </summary>
+    public int CaravansPerDay { get; init; } = LogisticsSettings.DefaultCaravansPerDay;
 
     /// <summary>
     /// The facility each faction is gathering goods to build, by faction.
@@ -407,6 +461,16 @@ public sealed class TradeRun
         public double Own, Friendly, Carried, Smuggled;
 
         /// <summary>
+        /// What it gave and got by barter, each at its own prices (cats).
+        /// </summary>
+        public double Gave, Got;
+
+        /// <summary>
+        /// Caravans its nodes sent.
+        /// </summary>
+        public int Caravans;
+
+        /// <summary>
         /// Facilities it started, squads it raised, veterans it bought with drink.
         /// </summary>
         public int Built, Squads, Bought, Rebuilt;
@@ -437,7 +501,7 @@ public sealed class TradeRun
         string yields = FarmFactor > 1 ? $"farm yields x {FarmFactor.ToString("0.0", CultureInfo.InvariantCulture)} (calibrated to the stocked people)"
             : $"food deposits at {EconomyCatalog.FoodYield} a day times each major's food factor";
         text.AppendLine($"The base game's economy ([economy.md](economy.md)) with {yields}{opening} for {days} days under the runner's trade policy "
-            + "([balance-runner.md](balance-runner.md)): goods ship along the roads, factions build what their chain lacks, and producing factions "
+            + "([balance-runner.md](balance-runner.md)): caravans carry goods along the roads, factions barter at their own prices and build from the chain's end down, and producing factions "
             + "raise basic squads that arm with what they can afford and drill up. "
             + (_raids is null ? "No raids or captures. " : "With raids and shocks ([balance-runner.md](balance-runner.md), \"Raids and shocks\"). ")
             + $"Written by `dotnet run --project LogisticsRunner -- economy --trade{(FarmFactor > 1 ? " --calibrate" : "")}{(Stores ? " --stores" : "")} "
@@ -466,6 +530,11 @@ public sealed class TradeRun
     int _today;
 
     /// <summary>
+    /// The 15-day review of the majors' nodes.
+    /// </summary>
+    readonly FacilityReview _review;
+
+    /// <summary>
     /// One day of the policy.
     /// </summary>
     void Day(int day)
@@ -475,10 +544,12 @@ public sealed class TradeRun
         _muster = _majors.ToDictionary(f => f, MusterNode, StringComparer.Ordinal);
         _today = day;
         CountMade();
+        _review.Count(day);
         _raids?.Shocks(day);
         Grow();
         Arrive(day);
         Build();
+        _review.Review(day);
         Eat();
         Muster(day);
         Equip();
@@ -508,6 +579,7 @@ public sealed class TradeRun
     /// </summary>
     void Arrive(int day)
     {
+        _trips.Clear();
         foreach (var t in _transit.Where(t => t.Day <= day)) _network.Economy.AddGoods(t.Node, t.Good, t.Amount);
         _transit.RemoveAll(t => t.Day <= day);
     }
@@ -557,18 +629,91 @@ public sealed class TradeRun
     }
 
     /// <summary>
-    /// Picks the first chain link <paramref name="faction"/> has no facility for and its trade can feed: built new at its first node that takes
-    /// it, else converted from a facility it has two or more of.
+    /// Picks what <paramref name="faction"/> builds next: a kitchen when its people go short and its farms could feed one; else a facility to use a
+    /// deposit of its own nothing eats; else the best end of a chain it lacks that trade can feed. Middle links are left to trade and to the
+    /// 15-day review (<see cref="FacilityReview"/>).
     /// </summary>
     void Plan(string faction)
     {
         if (WantsKitchen(faction) && (PlanNew(faction, Kitchen) || PlanIdleToKitchen(faction))) return;
 
+        foreach (string type in DepositEaters(faction))
+        {
+            if (PlanNew(faction, type)) return;
+        }
+
         foreach (string type in Missing(faction))
         {
-            if (PlanNew(faction, type) || PlanConversion(faction, type)) return;
+            if (PlanNew(faction, type)) return;
         }
     }
+
+    /// <summary>
+    /// For the first raw good a faction's deposits make that none of its facilities eats, the facility types that would, by <see cref="Rank"/>.
+    /// </summary>
+    IEnumerable<string> DepositEaters(string faction)
+    {
+        var nodes = FactionNodes(faction);
+        var facilities = nodes.SelectMany(n => _network.Economy.Facilities(n)).Where(f => f.State != FacilityState.Wrecked).ToList();
+        var eaten = facilities
+            .SelectMany(f => _network.Economy.Catalog.Facility(f.ConvertingTo ?? f.Type)!.Inputs)
+            .SelectMany(i => i.Options.Select(o => o.Good))
+            .ToHashSet(StringComparer.Ordinal);
+        string? unused = nodes.SelectMany(n => _network.Economy.Deposits(n)).Select(d => d.Good).Order(StringComparer.Ordinal)
+            .FirstOrDefault(g => !eaten.Contains(g));
+        if (unused is null) return [];
+
+        return Rank.Select(EconomyCatalog.Id).Where(t => Eats(t, unused) && Feedable(t, faction));
+    }
+
+    /// <summary>
+    /// Starts or plans a facility of <paramref name="type"/> at a node, new or (with <paramref name="convert"/>) by converting that facility; whether
+    /// it started or was planned (a faction plans one at a time).
+    /// </summary>
+    internal bool Start(string faction, string node, string type, long? convert)
+    {
+        if (_planned.ContainsKey(faction)) return false;
+
+        var result = convert is { } id ? _network.Economy.ConvertFacility(id, type) : _network.Economy.QueueFacility(node, type);
+        if (result == EconomyResult.Done) TallyOf(faction).Built++;
+        if (result == EconomyResult.NotEnoughGoods) _planned[faction] = (node, type, convert);
+        return result is EconomyResult.Done or EconomyResult.NotEnoughGoods;
+    }
+
+    /// <summary>
+    /// The input a facility is shortest of at its node: building materials when it is neglected, else the input whose best option the node holds
+    /// the fewest days of.
+    /// </summary>
+    internal string ShortInput(string node, FacilityInfo facility)
+    {
+        if (facility.Neglected) return EconomyCatalog.Bmat;
+
+        var type = _network.Economy.Catalog.Facility(facility.Type)!;
+        return type.Inputs
+            .Select(i => i.Options
+                .Select(o => (o.Good, Days: (_network.Economy.Amount(node, o.Good) + Inbound(node, o.Good)) / (o.PerOutput * type.CapPerDay)))
+                .OrderByDescending(o => o.Days)
+                .First())
+            .OrderBy(o => o.Days)
+            .First().Good;
+    }
+
+    /// <summary>
+    /// Whether some node the faction trades with holds more of a good than it wants: trade could fill a shortage of it.
+    /// </summary>
+    internal bool OnOffer(string faction, string good) => MajorNodes().Any(n =>
+        Relation(faction, Owner(n)!) >= 0 && _network.Economy.Amount(n, good) - Wanted(n, good) > 1);
+
+    /// <summary>
+    /// Units of a good a node wants to hold in all, as of the last shipping.
+    /// </summary>
+    internal double Wanted(string node, string good) => _wanted.GetValueOrDefault((node, good));
+
+    /// <summary>
+    /// Whether a facility type takes <paramref name="good"/> as one of its inputs.
+    /// </summary>
+    internal bool Eats(string type, string good) =>
+        _network.Economy.Catalog.Facility(type)!.Inputs.Any(i => i.Options.Any(o => o.Good == good));
 
     /// <summary>
     /// Whether a faction's kitchens can't feed its people and squads while its food deposits, less what its breweries brew, would feed one more.
@@ -627,7 +772,7 @@ public sealed class TradeRun
     /// <summary>
     /// The kitchen's facility type.
     /// </summary>
-    static readonly string Kitchen = EconomyCatalog.Id("kitchen");
+    internal static readonly string Kitchen = EconomyCatalog.Id("kitchen");
 
     /// <summary>
     /// Starts or plans converting one of the faction's idle facilities (working, nothing made today) into a kitchen, for a faction short of food
@@ -651,41 +796,19 @@ public sealed class TradeRun
     }
 
     /// <summary>
-    /// Starts or plans converting one of the faction's facilities of a kind it has two or more of into <paramref name="type"/>; kitchens are never
-    /// converted, since food is what every faction runs short of first.
-    /// </summary>
-    bool PlanConversion(string faction, string type)
-    {
-        var facilities = FactionNodes(faction).SelectMany(n => _network.Economy.Facilities(n)).Where(f => f.State == FacilityState.Working).ToList();
-        var spare = facilities
-            .Where(f => f.Type != EconomyCatalog.Id("kitchen"))
-            .GroupBy(f => f.Type)
-            .Where(g => g.Count() >= 2)
-            .SelectMany(g => g.OrderByDescending(f => f.Id));
-        foreach (var f in spare)
-        {
-            var result = _network.Economy.ConvertFacility(f.Id, type);
-            if (result == EconomyResult.Done) TallyOf(faction).Built++;
-            if (result == EconomyResult.NotEnoughGoods) _planned[faction] = (f.NodeId, type, f.Id);
-            if (result is EconomyResult.Done or EconomyResult.NotEnoughGoods) return true;
-        }
-
-        return false;
-    }
-
-    /// <summary>
     /// The ownable nodes a faction holds, by id.
     /// </summary>
     internal List<string> FactionNodes(string faction) =>
         [.. _network.Nodes().Where(n => n.Owner == faction && n.Kind == NodeKind.Ownable).Select(n => n.Id)];
 
     /// <summary>
-    /// The chain links <paramref name="faction"/> has no facility for and the world can feed, in building order.
+    /// The chain ends (<see cref="Ends"/>) <paramref name="faction"/> has no facility for and trade can feed, best first.
     /// </summary>
     IEnumerable<string> Missing(string faction)
     {
-        var have = FactionNodes(faction).SelectMany(n => _network.Economy.Facilities(n)).Select(f => f.Type).ToHashSet(StringComparer.Ordinal);
-        return Chain.Select(EconomyCatalog.Id).Where(t => !have.Contains(t) && Feedable(t, faction));
+        var have = FactionNodes(faction).SelectMany(n => _network.Economy.Facilities(n)).Select(f => f.ConvertingTo ?? f.Type)
+            .ToHashSet(StringComparer.Ordinal);
+        return Ends.Select(EconomyCatalog.Id).Where(t => !have.Contains(t) && Feedable(t, faction));
     }
 
     /// <summary>
@@ -702,7 +825,7 @@ public sealed class TradeRun
     /// Whether every input of <paramref name="type"/> has an option some deposit or facility makes in a faction <paramref name="faction"/> trades
     /// with.
     /// </summary>
-    bool Feedable(string type, string faction) =>
+    internal bool Feedable(string type, string faction) =>
         _network.Economy.Catalog.Facility(type)!.Inputs.All(i => i.Options.Any(o => MadeFor(o.Good, faction)));
 
     /// <summary>
@@ -843,81 +966,186 @@ public sealed class TradeRun
     #region Shipping
 
     /// <summary>
-    /// Each node's wants are filled from other nodes' surplus: first every node from its own faction's surplus, nearest first, then from friendly
-    /// factions, then hostile ones through carriers (so a faction feeds its own nodes before it sells); the goods arrive after the road's days.
+    /// Units of a good a node wants to hold in all, counting every tier up to <see cref="Tier"/>: lower tiers are filled first across all nodes
+    /// (1 food for 3 days, 2 upkeep building materials, 3 kitchen food, rebuild food and a planned kitchen's goods, 4 other inputs by
+    /// <see cref="Rank"/>, 5 another planned building's goods, 6 a muster's food and gear, 7 its drink, 8 food for the rest of the week).
+    /// </summary>
+    readonly record struct Want(string Node, string Good, double Upto, double Tier);
+
+    /// <summary>
+    /// The tier from which a want is a top-up: a node sells anything it holds above its wants below this tier.
+    /// </summary>
+    const double SellAbove = 5;
+
+    /// <summary>
+    /// Wants of this tier or higher (muster goods, drink, top-ups) travel at most <see cref="ShortHaul"/> road days.
+    /// </summary>
+    const double NearTier = 6;
+
+    /// <summary>
+    /// Road days a want of <see cref="NearTier"/> or higher travels at most.
+    /// </summary>
+    public const int ShortHaul = 6;
+
+    /// <summary>
+    /// Units each node wants to hold in all, by node and good, as of today's shipping.
+    /// </summary>
+    Dictionary<(string Node, string Good), double> _wanted = [];
+
+    /// <summary>
+    /// Fills every node's wants tier by tier: within a tier, first from its own faction's surplus (free), then by barter from other factions at
+    /// the seller's price (<see cref="Barter"/>); the goods arrive after the road's days.
     /// </summary>
     void Ship(int day)
     {
         var nodes = MajorNodes().ToList();
-        var targets = nodes.ToDictionary(n => n, Targets, StringComparer.Ordinal);
-        var surplus = nodes.ToDictionary(n => n, n => Surplus(n, targets[n]), StringComparer.Ordinal);
-        foreach (bool ownOnly in new[] { true, false })
+        var wants = nodes.SelectMany(Wants).ToList();
+        _wanted = wants.GroupBy(w => (w.Node, w.Good)).ToDictionary(g => g.Key, g => g.Max(w => w.Upto));
+        var surplus = nodes.ToDictionary(n => n, n => Surplus(n, wants, forSale: false), StringComparer.Ordinal);
+        var forSale = nodes.ToDictionary(n => n, n => Surplus(n, wants, forSale: true), StringComparer.Ordinal);
+        _short = Shortages(wants);
+        foreach (var tier in wants.GroupBy(w => w.Tier).OrderBy(g => g.Key))
         {
-            foreach (string node in nodes)
+            foreach (bool ownOnly in new[] { true, false })
             {
-                foreach (var (good, target) in targets[node])
+                foreach (var w in tier)
                 {
-                    double want = target - _network.Economy.Amount(node, good) - Inbound(node, good);
-                    if (want > 0.5) Fill(day, node, good, want, nodes, surplus, ownOnly);
+                    double want = w.Upto - _network.Economy.Amount(w.Node, w.Good) - Inbound(w.Node, w.Good);
+                    if (want > 0.5) Fill(day, w, want, nodes, ownOnly ? surplus : forSale, ownOnly ? forSale : surplus, ownOnly);
                 }
             }
         }
     }
 
     /// <summary>
-    /// What a node wants to hold, by good: its facilities' inputs for a few days (the option its own faction makes, else one any major makes), building materials for upkeep, food for its people, the goods for
-    /// a planned building, and at a muster food, weapons, armour and drink for its squads.
+    /// What a node wants to hold, tier by tier (<see cref="Want"/>): food, upkeep, its facilities' inputs for a few days (the option its own faction
+    /// makes, else one any major makes; none for a facility whose other input can't be had), a planned building's goods, and at a muster food, gear
+    /// and drink.
     /// </summary>
-    Dictionary<string, double> Targets(string node)
+    List<Want> Wants(string node)
     {
-        var want = new Dictionary<string, double>(StringComparer.Ordinal);
-        void Add(string good, double amount) => want[good] = want.GetValueOrDefault(good) + amount;
+        var parts = new List<(string Good, double Amount, double Tier)>();
+        double daily = Heads(node) * FoodPerHead;
+        parts.Add((EconomyCatalog.Food, daily * 3, 1));
+        parts.Add((EconomyCatalog.Food, daily * (FoodDays - 3), 8));
+        FacilityWants(node, parts);
+        if (_network.Economy.Facilities(node).Any(f => f.State == FacilityState.Wrecked)) parts.Add((EconomyCatalog.Food, EconomyCatalog.Rebuild.Food, 3));
+        foreach (var plan in _planned.Values.Where(p => p.Node == node))
+        {
+            double tier = plan.Type == Kitchen ? 3 : 5;
+            parts.Add((EconomyCatalog.Bmat, EconomyCatalog.Build.Bmat, tier));
+            parts.Add((EconomyCatalog.Steel, EconomyCatalog.Build.Steel, tier));
+        }
 
+        if (Owner(node) is { } owner && _muster.GetValueOrDefault(owner) == node)
+        {
+            Muster(parts);
+            Reserve(owner, parts);
+        }
+
+        return Cumulative(node, parts);
+    }
+
+    /// <summary>
+    /// A node's facilities' inputs and upkeep, by tier.
+    /// </summary>
+    void FacilityWants(string node, List<(string Good, double Amount, double Tier)> parts)
+    {
         var home = Owner(node) is { } o ? _homeGoods.GetValueOrDefault(o) ?? [] : [];
         foreach (var f in _network.Economy.Facilities(node).Where(f => f.State != FacilityState.Wrecked))
         {
             var type = _network.Economy.Catalog.Facility(f.ConvertingTo ?? f.Type)!;
-            foreach (var input in type.Inputs)
-            {
-                var option = input.Options.FirstOrDefault(o => home.Contains(o.Good))
-                    ?? input.Options.FirstOrDefault(o => Made(o.Good))
-                    ?? input.Options[0];
-                Add(option.Good, type.CapPerDay * option.PerOutput * InputDays);
-            }
+            if (type.PaysUpkeep) parts.Add((EconomyCatalog.Bmat, EconomyCatalog.UpkeepBmat, 2));
 
-            if (type.PaysUpkeep) Add(EconomyCatalog.Bmat, EconomyCatalog.UpkeepBmat);
+            var options = type.Inputs.Select(input => input.Options.FirstOrDefault(o => home.Contains(o.Good))
+                ?? input.Options.FirstOrDefault(o => Made(o.Good))
+                ?? input.Options[0]).ToList();
+            if (options.Any(o => !Obtainable(node, o.Good))) continue;
+
+            double tier = type.Id == Kitchen ? 3 : 4 + Array.IndexOf(Rank, Short(type.Id)) / 100.0;
+            foreach (var option in options) parts.Add((option.Good, type.CapPerDay * option.PerOutput * InputDays, tier));
         }
-
-        Add(EconomyCatalog.Food, Heads(node) * FoodPerHead * FoodDays);
-        if (_network.Economy.Facilities(node).Any(f => f.State == FacilityState.Wrecked)) Add(EconomyCatalog.Food, EconomyCatalog.Rebuild.Food);
-        if (_planned.Values.Any(p => p.Node == node))
-        {
-            Add(EconomyCatalog.Bmat, EconomyCatalog.Build.Bmat);
-            Add(EconomyCatalog.Steel, EconomyCatalog.Build.Steel);
-        }
-
-        if (Owner(node) is { } owner && _muster.GetValueOrDefault(owner) == node) Muster(Add);
-        return want;
     }
 
     /// <summary>
-    /// What a muster wants on top: food for the next squad and gear and drink for it.
+    /// Whether a node holds or awaits some of a good, or some major makes it: inputs for a facility are asked for only when all of them can be had.
     /// </summary>
-    static void Muster(Action<string, double> add)
+    bool Obtainable(string node, string good) =>
+        _network.Economy.Amount(node, good) + Inbound(node, good) > 0.5 || Made(good);
+
+    /// <summary>
+    /// What a muster wants on top: food for the next squad and gear (tier 6), and drink (tier 7).
+    /// </summary>
+    static void Muster(List<(string Good, double Amount, double Tier)> parts)
     {
-        add(EconomyCatalog.Food, SquadFood);
-        add(EconomyCatalog.Id("weapons"), SquadSize * 2);
-        add(EconomyCatalog.Id("armour"), SquadSize * 2);
-        add(EconomyCatalog.Id("drink"), VeteranDrink * 5);
+        parts.Add((EconomyCatalog.Food, SquadFood, 6));
+        parts.Add((EconomyCatalog.Id("weapons"), SquadSize * 2, 6));
+        parts.Add((EconomyCatalog.Id("armour"), SquadSize * 2, 6));
+        parts.Add((EconomyCatalog.Id("drink"), VeteranDrink * 5, 7));
     }
 
     /// <summary>
-    /// What a node can spare, by good: its stock above what it wants to hold.
+    /// The tier of a muster's reserve: kept from other factions, not from its own.
     /// </summary>
-    Dictionary<string, double> Surplus(string node, Dictionary<string, double> targets) => _network.Economy.Goods(node)
-        .Select(g => (g.Key, Spare: g.Value - targets.GetValueOrDefault(g.Key)))
-        .Where(g => g.Spare > 0.5)
-        .ToDictionary(g => g.Key, g => g.Spare, StringComparer.Ordinal);
+    const double ReserveTier = 4.9;
+
+    /// <summary>
+    /// What a muster keeps back for the faction's next builds (the kitchens it wants and the chain ends it lacks, less the one it is gathering
+    /// for), so it never trades its building goods away to other factions (<see cref="ReserveTier"/>).
+    /// </summary>
+    void Reserve(string faction, List<(string Good, double Amount, double Tier)> parts)
+    {
+        int builds = KitchensWanted(faction) + Missing(faction).Count() - (_planned.ContainsKey(faction) ? 1 : 0);
+        if (builds == 0) return;
+
+        parts.Add((EconomyCatalog.Bmat, builds * EconomyCatalog.Build.Bmat, ReserveTier));
+        parts.Add((EconomyCatalog.Steel, builds * EconomyCatalog.Build.Steel, ReserveTier));
+    }
+
+    /// <summary>
+    /// A node's wants with each tier's amount added to the lower tiers' of the same good.
+    /// </summary>
+    static List<Want> Cumulative(string node, List<(string Good, double Amount, double Tier)> parts)
+    {
+        var running = new Dictionary<string, double>(StringComparer.Ordinal);
+        var wants = new List<Want>();
+        foreach (var part in parts.OrderBy(p => p.Tier))
+        {
+            running[part.Good] = running.GetValueOrDefault(part.Good) + part.Amount;
+            wants.Add(new Want(node, part.Good, running[part.Good], part.Tier));
+        }
+
+        return wants;
+    }
+
+    /// <summary>
+    /// What a node can spare, by good: its stock above what it wants below <see cref="SellAbove"/> (for its own faction, not counting the muster's
+    /// reserve; <paramref name="forSale"/>, counting it).
+    /// </summary>
+    Dictionary<string, double> Surplus(string node, List<Want> wants, bool forSale)
+    {
+        double below = forSale ? SellAbove : ReserveTier;
+        var keep = wants.Where(w => w.Node == node && w.Tier < below).GroupBy(w => w.Good).ToDictionary(g => g.Key, g => g.Max(w => w.Upto));
+        return _network.Economy.Goods(node)
+            .Select(g => (g.Key, Spare: g.Value - keep.GetValueOrDefault(g.Key)))
+            .Where(g => g.Spare > 0.5)
+            .ToDictionary(g => g.Key, g => g.Spare, StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// The goods each faction's own nodes lack below <see cref="SellAbove"/>, as of today's shipping: never offered in payment.
+    /// </summary>
+    HashSet<(string Faction, string Good)> _short = [];
+
+    /// <summary>
+    /// The goods some node of each faction holds and awaits less of than it wants below <see cref="SellAbove"/>.
+    /// </summary>
+    HashSet<(string Faction, string Good)> Shortages(List<Want> wants) =>
+    [
+        .. wants
+            .Where(w => w.Tier < SellAbove && w.Upto > _network.Economy.Amount(w.Node, w.Good) + Inbound(w.Node, w.Good) + 0.5)
+            .Select(w => (Owner(w.Node)!, w.Good)),
+    ];
 
     /// <summary>
     /// Units of a good on the way to a node.
@@ -925,47 +1153,229 @@ public sealed class TradeRun
     double Inbound(string node, string good) => _transit.Where(t => t.Node == node && t.Good == good).Sum(t => t.Amount);
 
     /// <summary>
-    /// Ships up to <paramref name="want"/> of a good to <paramref name="node"/> from the best sources (its own faction's only when
-    /// <paramref name="ownOnly"/>).
+    /// Ships up to <paramref name="want"/> of a good to a node from the best sources: its own faction's nearest first; then (unless
+    /// <paramref name="ownOnly"/>) other factions' that don't lack it themselves, cheapest delivered first, each paid by barter. A near-tier want skips sources past
+    /// <see cref="ShortHaul"/>. <paramref name="other"/> is the other surplus table, kept in step.
     /// </summary>
-    void Fill(int day, string node, string good, double want, List<string> nodes, Dictionary<string, Dictionary<string, double>> surplus,
-        bool ownOnly)
+    void Fill(int day, Want w, double want, List<string> nodes, Dictionary<string, Dictionary<string, double>> surplus,
+        Dictionary<string, Dictionary<string, double>> other, bool ownOnly)
     {
-        string buyer = Owner(node)!;
-        int widest = ownOnly ? 0 : int.MaxValue;
+        string buyer = Owner(w.Node)!;
         var sources = nodes
-            .Where(n => n != node && surplus[n].GetValueOrDefault(good) > 0.5 && Relation(buyer, Owner(n)!) is var r && r >= 0 && r <= widest)
-            .OrderBy(n => Relation(buyer, Owner(n)!))
-            .ThenBy(n => TravelDays(n, node, Relation(buyer, Owner(n)!)))
-            .ThenBy(n => n, StringComparer.Ordinal);
-        foreach (string source in sources)
+            .Where(n => n != w.Node && surplus[n].GetValueOrDefault(w.Good) > 0.5)
+            .Select(n => (Node: n, Relation: Relation(buyer, Owner(n)!)))
+            .Where(s => s.Relation >= 0 && (s.Relation == 0) == ownOnly)
+            .Where(s => s.Relation == 0 || !_short.Contains((Owner(s.Node)!, w.Good)))
+            .Select(s => (s.Node, s.Relation, Days: TravelDays(s.Node, w.Node, s.Relation)))
+            .Where(s => w.Tier < NearTier || s.Days <= ShortHaul)
+            .OrderBy(s => s.Relation == 0 ? 0 : Price(s.Node, w.Good) / Arriving(s.Relation))
+            .ThenBy(s => s.Days)
+            .ThenBy(s => s.Node, StringComparer.Ordinal)
+            .ToList();
+        foreach (var source in sources)
         {
             if (want <= 0.5) return;
 
-            double sent = Math.Min(Math.Min(want, surplus[source][good]), CaravanLoad);
-            if (_network.Economy.TakeGoods(source, good, sent) != EconomyResult.Done) continue;
+            double sent = Math.Min(Math.Min(want, surplus[source.Node][w.Good]), Room(source.Node, w.Node, source.Relation));
+            if (sent > 0.5 && source.Relation > 0) sent = Barter(day, w.Node, source.Node, w.Good, sent, source.Relation, surplus);
+            if (sent <= 0.5 || _network.Economy.TakeGoods(source.Node, w.Good, sent) != EconomyResult.Done) continue;
 
-            surplus[source][good] -= sent;
+            surplus[source.Node][w.Good] -= sent;
+            if (other[source.Node].ContainsKey(w.Good)) other[source.Node][w.Good] -= sent;
             want -= sent;
-            Send(day, source, node, good, sent, Relation(buyer, Owner(source)!));
+            Send(day, source.Node, w.Node, w.Good, sent, source.Relation);
         }
     }
 
     /// <summary>
-    /// Puts a shipment on the road and counts it for the buyer.
+    /// The share of a shipment that arrives: carriers and smugglers keep their cut.
+    /// </summary>
+    static double Arriving(int relation) => relation switch
+    {
+        2 => 1 - CarrierCut,
+        3 => 1 - SmugglerCut,
+        _ => 1,
+    };
+
+    #endregion
+
+    #region Barter
+
+    /// <summary>
+    /// What a good is worth to each node beyond its catalogue price, by good: a signature good is worth what it would deliver there now.
+    /// </summary>
+    readonly Dictionary<string, Func<string, double>> _worth = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Values <paramref name="good"/> at each node by <paramref name="worth"/> (cats for what it would deliver at that node now) instead of by its
+    /// price and the node's need: e.g. a good that brings back missing workers is worth their replacement cost where workers are missing, 0 where
+    /// none are.
+    /// </summary>
+    public void SetWorth(string good, Func<string, double> worth) => _worth[good] = worth;
+
+    /// <summary>
+    /// What a node pays or asks for one unit of a good, in cats: the good's catalogue price times the node's need for it (<see cref="Need"/>), or
+    /// its worth there (<see cref="SetWorth"/>). The same number prices the good for the player at that node.
+    /// </summary>
+    public double Price(string node, string good)
+    {
+        if (_worth.TryGetValue(good, out var worth)) return worth(node);
+
+        double cats = _network.Economy.Catalog.Good(good)?.Cats ?? 0;
+        double held = _network.Economy.Amount(node, good) + Inbound(node, good);
+        return cats * Need(held, _wanted.GetValueOrDefault((node, good)));
+    }
+
+    /// <summary>
+    /// The lowest and highest need: a good piled far past what a node wants sells at a quarter of its price, one it has none of costs four times.
+    /// </summary>
+    public const double LeastNeed = 0.25, MostNeed = 4;
+
+    /// <summary>
+    /// The need for a good a node doesn't use: it can only sell it on.
+    /// </summary>
+    public const double ResaleNeed = 0.5;
+
+    /// <summary>
+    /// A node's need for a good: what it wants over what it holds, between <see cref="LeastNeed"/> and <see cref="MostNeed"/>
+    /// (<see cref="ResaleNeed"/> for a good it doesn't want).
+    /// </summary>
+    public static double Need(double held, double wanted)
+    {
+        if (wanted <= 0) return ResaleNeed;
+        if (held <= 0) return MostNeed;
+        return Math.Clamp(wanted / held, LeastNeed, MostNeed);
+    }
+
+    /// <summary>
+    /// Pays for up to <paramref name="sent"/> of a good from another faction's node in goods the buyer's faction can spare, chosen by what the seller
+    /// values most against what the buyer gives up; returns how much is paid for (0 when the buyer can't pay or wouldn't gain by its own prices).
+    /// </summary>
+    double Barter(int day, string node, string seller, string good, double sent, int relation, Dictionary<string, Dictionary<string, double>> surplus)
+    {
+        string buyer = Owner(node)!;
+        double ask = Price(seller, good);
+        double owed = sent * ask;
+        if (owed <= 0) return sent;
+
+        var payment = Payment(buyer, seller, good, owed, surplus);
+        double paid = payment.Sum(p => p.Units * Price(seller, p.Good));
+        double bought = sent * Math.Min(1, paid / owed);
+        double cost = payment.Sum(p => p.Units * Price(p.Node, p.Good));
+        if (bought <= 0.5 || cost >= bought * Price(node, good) * Arriving(relation)) return 0;
+
+        foreach (var p in payment) Pay(day, p.Node, seller, p.Good, p.Units, relation, surplus);
+        var tally = TallyOf(buyer);
+        tally.Gave += cost;
+        tally.Got += bought * Price(node, good) * Arriving(relation);
+        return bought;
+    }
+
+    /// <summary>
+    /// The goods a faction's nodes can spare to pay <paramref name="owed"/> cats to a seller (none its own nodes lack), best trade first (seller's
+    /// price over payer's).
+    /// </summary>
+    List<(string Node, string Good, double Units)> Payment(string buyer, string seller, string good, double owed,
+        Dictionary<string, Dictionary<string, double>> surplus)
+    {
+        var offers = FactionNodes(buyer)
+            .Where(surplus.ContainsKey)
+            .SelectMany(n => surplus[n].Where(g => g.Key != good && g.Value > 0.5 && !_short.Contains((buyer, g.Key)))
+                .Select(g => (Node: n, Good: g.Key, Units: g.Value)))
+            .Select(o => (o.Node, o.Good, o.Units, Theirs: Price(seller, o.Good), Ours: Price(o.Node, o.Good)))
+            .Where(o => o.Theirs > 0)
+            .OrderByDescending(o => o.Theirs / Math.Max(o.Ours, 0.01))
+            .ThenBy(o => o.Node, StringComparer.Ordinal)
+            .ThenBy(o => o.Good, StringComparer.Ordinal);
+        var payment = new List<(string, string, double)>();
+        foreach (var o in offers)
+        {
+            if (owed <= 0.01) break;
+
+            double units = Math.Min(o.Units, owed / o.Theirs);
+            payment.Add((o.Node, o.Good, units));
+            owed -= units * o.Theirs;
+        }
+
+        return payment;
+    }
+
+    /// <summary>
+    /// Ships one part of a payment to the seller.
+    /// </summary>
+    void Pay(int day, string from, string seller, string good, double units, int relation, Dictionary<string, Dictionary<string, double>> surplus)
+    {
+        if (_network.Economy.TakeGoods(from, good, units) != EconomyResult.Done) return;
+
+        surplus[from][good] -= units;
+        _transit.Add((day + TravelDays(from, seller, relation), seller, good, units * Arriving(relation), ++_lastTrip));
+    }
+
+    #endregion
+
+    #region Shipping on the road
+
+    /// <summary>
+    /// Towns one caravan stops at, at most.
+    /// </summary>
+    public const int MaxStops = 4;
+
+    /// <summary>
+    /// Road days a town may lie from a caravan's other stops to be added to its round.
+    /// </summary>
+    public const int StopRange = 2;
+
+    /// <summary>
+    /// Units a node can still load today for <paramref name="to"/>: the room on the caravan that stops there or can add it to its round, else a
+    /// full load when the node has a caravan left.
+    /// </summary>
+    double Room(string from, string to, int relation)
+    {
+        var trips = _trips.GetValueOrDefault(from) ?? [];
+        if (TripFor(trips, to, relation) is { } trip) return CaravanLoad - trip.Load;
+        return trips.Count < CaravansPerDay ? CaravanLoad : 0;
+    }
+
+    /// <summary>
+    /// Today's caravan that stops at <paramref name="to"/>, else one with room, the same kind of buyer, a free stop and a stop within
+    /// <see cref="StopRange"/> road days of <paramref name="to"/>.
+    /// </summary>
+    Trip? TripFor(List<Trip> trips, string to, int relation) =>
+        trips.FirstOrDefault(t => t.Stops.Contains(to))
+        ?? trips.FirstOrDefault(t => t.Stops.Count is > 0 and < MaxStops && t.Relation == relation && t.Load < CaravanLoad
+            && t.Stops.Any(s => Days(s, to) <= StopRange));
+
+    /// <summary>
+    /// A war band leaving a node takes one of its caravans for the day.
+    /// </summary>
+    internal void TakeCaravan(string node)
+    {
+        if (!_trips.TryGetValue(node, out var trips)) _trips[node] = trips = [];
+        trips.Add(new Trip { Load = CaravanLoad });
+    }
+
+    /// <summary>
+    /// Loads a shipment on today's caravan for <paramref name="to"/> (adding the town to a caravan's round, or sending one out) and counts it for
+    /// the buyer; each stop past the first adds a day, and a caravan the road takes loses all it carries.
     /// </summary>
     void Send(int day, string from, string to, string good, double amount, int relation)
     {
-        double arrives = relation switch
+        double arrives = amount * Arriving(relation);
+        if (!_trips.TryGetValue(from, out var trips)) _trips[from] = trips = [];
+        if (TripFor(trips, to, relation) is not { } trip)
         {
-            2 => amount * (1 - CarrierCut),
-            3 => amount * (1 - SmugglerCut),
-            _ => amount,
-        };
-        int travel = TravelDays(from, to, relation);
-        if (_raids?.Lost(day, from, to, good, travel) == true) return;
+            int days = TravelDays(from, to, relation);
+            trip = new Trip { Relation = relation, Id = ++_lastTrip, Lost = _raids?.Lost(day, from, to, "caravan", days) == true };
+            trips.Add(trip);
+            TallyOf(Owner(from)!).Caravans++;
+        }
 
-        _transit.Add((day + travel, to, good, arrives));
+        if (!trip.Stops.Contains(to)) trip.Stops.Add(to);
+        trip.Load += amount;
+        if (trip.Lost) return;
+
+        int travel = TravelDays(from, to, relation) + trip.Stops.IndexOf(to);
+        _transit.Add((day + travel, to, good, arrives, trip.Id));
         var tally = TallyOf(Owner(to)!);
         if (relation == 0) tally.Own += arrives;
         else if (relation == 1) tally.Friendly += arrives;
@@ -1019,36 +1429,29 @@ public sealed class TradeRun
     }
 
     /// <summary>
-    /// Takes the shipment on the road to <paramref name="faction"/>'s nodes that <paramref name="score"/> rates highest (none when nothing scores
-    /// above 0); returns its good and amount.
+    /// Takes the caravan on the road to <paramref name="faction"/>'s nodes whose goods <paramref name="score"/> rates highest in all (none when
+    /// nothing scores above 0); returns the units it carried.
     /// </summary>
-    internal (string Good, double Amount)? Intercept(string faction, Func<string, double, double> score)
+    internal double? Intercept(string faction, Func<string, double, double> score)
     {
-        int best = -1;
-        double top = 0;
-        for (int i = 0; i < _transit.Count; i++)
-        {
-            var t = _transit[i];
-            if (Owner(t.Node) != faction) continue;
+        var best = _transit
+            .Where(t => Owner(t.Node) == faction)
+            .GroupBy(t => t.Trip)
+            .Select(g => (Trip: g.Key, Score: g.Sum(t => score(t.Good, t.Amount)), Units: g.Sum(t => t.Amount)))
+            .Where(g => g.Score > 0)
+            .OrderByDescending(g => g.Score)
+            .ThenBy(g => g.Trip)
+            .FirstOrDefault();
+        if (best.Score <= 0) return null;
 
-            double s = score(t.Good, t.Amount);
-            if (s <= top) continue;
-
-            best = i;
-            top = s;
-        }
-
-        if (best < 0) return null;
-
-        var taken = _transit[best];
-        _transit.RemoveAt(best);
-        return (taken.Good, taken.Amount);
+        _transit.RemoveAll(t => t.Trip == best.Trip);
+        return best.Units;
     }
 
     /// <summary>
     /// Puts goods on the road to a node.
     /// </summary>
-    internal void Deliver(int day, string node, string good, double amount) => _transit.Add((day, node, good, amount));
+    internal void Deliver(int day, string node, string good, double amount) => _transit.Add((day, node, good, amount, ++_lastTrip));
 
     #endregion
 
@@ -1068,8 +1471,8 @@ public sealed class TradeRun
         text.AppendLine($"## Day {to} (days {from} to {to})").AppendLine();
         text.AppendLine("| Faction | Fed people | Slots | Facilities (working / building / idle) | Built | Made a day | Food eaten "
             + "| Received (own / friendly / carried / smuggled) "
-            + "| Squads raised | Levies (recruit / veteran / elite) | Armed / armoured | Veterans bought | Chain links missing |");
-        text.AppendLine("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
+            + "| Squads raised | Levies (recruit / veteran / elite) | Armed / armoured | Veterans bought | Facilities lacking | Bartered (gave / got, cats) | Caravans a day | Review changes |");
+        text.AppendLine("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
         foreach (string faction in _majors) Row(text, faction, span);
         text.AppendLine();
         _tally.Clear();
@@ -1095,16 +1498,18 @@ public sealed class TradeRun
         string output = string.Join(", ", made.Select(m => $"{m.g} {N(m.Item2)}"));
         text.AppendLine($"| {_name(faction)} | {N(people)} | {slots} | {working} / {building} / {idle} | {t.Built} | {output} "
             + $"| {food} | {N(t.Own)} / {N(t.Friendly)} / {N(t.Carried)} / {N(t.Smuggled)} | {t.Squads} | {Tiers(levies)} | {Share(armed, levies.Count)} / "
-            + $"{Share(armoured, levies.Count)} | {t.Bought} | {MissingText(faction)} |");
+            + $"{Share(armoured, levies.Count)} | {t.Bought} | {MissingText(faction)} | {N(t.Gave)} / {N(t.Got)} | {N((double)t.Caravans / span)} "
+            + $"| {_review.TakeChanges(faction)} |");
     }
 
     /// <summary>
-    /// The chain links a faction still lacks: the one it is gathering for first, then those the world can't feed.
+    /// The facility types a faction lacks: the one it is gathering for first, then the rest by <see cref="Rank"/> (those the world can't feed
+    /// marked).
     /// </summary>
     string MissingText(string faction)
     {
         var have = FactionNodes(faction).SelectMany(n => _network.Economy.Facilities(n)).Select(f => f.Type).ToHashSet(StringComparer.Ordinal);
-        var lacking = Chain.Where(c => !have.Contains(EconomyCatalog.Id(c))).Select(c => Feedable(EconomyCatalog.Id(c), faction) ? c : c + " (no inputs)");
+        var lacking = Rank.Where(c => !have.Contains(EconomyCatalog.Id(c))).Select(c => Feedable(EconomyCatalog.Id(c), faction) ? c : c + " (no inputs)");
         string planned = _planned.TryGetValue(faction, out var p) ? $"gathering for {Short(p.Type)}; " : "";
         return planned + string.Join(", ", lacking);
     }

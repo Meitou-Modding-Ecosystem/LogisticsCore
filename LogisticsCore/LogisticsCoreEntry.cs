@@ -51,10 +51,19 @@ public sealed class LogisticsCoreEntry : IMod, ILogisticsApi, IModDependents
     /// </summary>
     LogisticsSystem? _current;
 
+    /// <summary>
+    /// The player's settings.
+    /// </summary>
+    public LogisticsSettings Settings { get; } = new();
+
+    /// <inheritdoc />
+    public int CaravansPerDay => Settings.CaravansPerDay;
+
     /// <inheritdoc />
     public void Initialize(ModContext context)
     {
         _log = context.Log;
+        context.AddSettings(Settings);
         context.AddSystem("network", Build, SystemAnchor.AfterPart(StandardParts.Population));
     }
 

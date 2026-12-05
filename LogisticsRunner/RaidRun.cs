@@ -379,6 +379,7 @@ public sealed class RaidRun
             .ToList();
         if (band.Count < TradeRun.SquadSize || BandTarget(faction, muster, day) is not { } target) return;
 
+        _run.TakeCaravan(muster);
         double skill = band.Sum(p => (int)p.Tier) / (2.0 * band.Count);
         var hit = Of(_run.Owner(target)!);
         hit.Bands++;
@@ -480,10 +481,10 @@ public sealed class RaidRun
         if (Rng.Float(Roll(faction, day, 16)) >= PersonWin) return;
 
         var taken = _run.Intercept(faction, (good, amount) => amount * (good == EconomyCatalog.Food ? 2 : 1));
-        if (taken is not { } t) return;
+        if (taken is not { } units) return;
 
         hit.Ambushed++;
-        hit.SpoilsLost += t.Amount;
+        hit.SpoilsLost += units;
     }
 
     /// <summary>

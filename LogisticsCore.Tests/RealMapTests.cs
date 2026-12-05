@@ -152,6 +152,54 @@ public class RealMapTests
     }
 
     [Fact]
+    public void A_node_prices_a_good_by_its_need_and_a_signature_good_by_what_it_would_deliver_there()
+    {
+        Assert.Equal(TradeRun.MostNeed, TradeRun.Need(0, 10));
+        Assert.Equal(1, TradeRun.Need(10, 10));
+        Assert.Equal(TradeRun.LeastNeed, TradeRun.Need(100, 10));
+        Assert.Equal(TradeRun.ResaleNeed, TradeRun.Need(5, 0));
+
+        var install = GameInstall.Locate();
+        Assert.SkipWhen(install is null, "No Kenshi install.");
+
+        var map = StockReport.Load(install!, mods: false, _ => { }, TradeRun.Rules());
+        var run = new TradeRun(map, calibrate: false, stores: true);
+        string node = map.Network.Nodes().First(n => map.Network.Economy.Facilities(n.Id).Count > 0).Id;
+        string electronics = EconomyCatalog.Id("electronics");
+        int MissingWorkers(string n) => map.Network.Economy.Facilities(n).Sum(f => f.Workers - f.WorkersReady);
+
+        Assert.Equal(150 * TradeRun.ResaleNeed, run.Price(node, electronics));
+        run.SetWorth(electronics, n => MissingWorkers(n) * 70);
+        Assert.Equal(0, run.Price(node, electronics));
+        long facility = map.Network.Economy.Facilities(node)[0].Id;
+        map.Network.Economy.HitWorkers(facility, knockOut: 2, hours: 72, kill: 0);
+        Assert.Equal(140, run.Price(node, electronics));
+    }
+
+    [Fact]
+    public void Each_node_sends_at_most_its_caravans_a_day_and_one_caravan_serves_several_towns()
+    {
+        var install = GameInstall.Locate();
+        Assert.SkipWhen(install is null, "No Kenshi install.");
+
+        string Run(int caravans) => new TradeRun(StockReport.Load(install!, mods: false, _ => { }, TradeRun.Rules()), calibrate: false, stores: true)
+        {
+            CaravansPerDay = caravans,
+        }.Run(30, [30]);
+        double[] PerDay(string report) => [.. Regex.Matches(report, @"\| ([\d.]+) \| \d+ \|\r?\n").Select(m => double.Parse(m.Groups[1].Value,
+            System.Globalization.CultureInfo.InvariantCulture))];
+
+        var one = PerDay(Run(1));
+        var ten = PerDay(Run(10));
+        var map = StockReport.Load(install!, mods: false, _ => { });
+        int townsWithFacilities = map.Network.Nodes().Count(n => map.Network.Economy.Facilities(n.Id).Count > 0);
+
+        Assert.Equal(8, one.Length);
+        Assert.True(one.Sum() <= townsWithFacilities + 12, string.Join(", ", one));
+        Assert.True(ten.Sum() > one.Sum(), $"{ten.Sum()} vs {one.Sum()}");
+    }
+
+    [Fact]
     public void Every_major_feeds_the_same_number_of_people_whatever_its_towns_hold()
     {
         var install = GameInstall.Locate();
