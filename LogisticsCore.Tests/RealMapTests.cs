@@ -50,4 +50,18 @@ public class RealMapTests
         Assert.DoesNotContain(network.Nodes(), n => Name(n.Owner) == "The Holy Nation"
             && network.Economy.Facilities(n.Id).Any(f => f.Type == "vanilla:dryshed"));
     }
+
+    [Fact]
+    public void The_trade_run_raises_squads_for_the_majors_and_gives_the_same_report_twice()
+    {
+        var install = GameInstall.Locate();
+        Assert.SkipWhen(install is null, "No Kenshi install.");
+
+        string Run() => new TradeRun(StockReport.Load(install!, mods: false, _ => { }, TradeRun.Rules()), calibrate: true, stores: true).Run(9, [9]);
+
+        string first = Run();
+        Assert.Equal(first, Run());
+        Assert.Contains("| The Holy Nation |", first);
+        Assert.DoesNotContain("| 0 / 0 / 0 |", first);
+    }
 }

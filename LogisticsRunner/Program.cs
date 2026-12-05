@@ -3,7 +3,7 @@ using Meitou.Content;
 
 // dotnet run --project LogisticsRunner -- [--days N] [--towns N] [--nests N] [--seed N] [--save-at HOUR]   (docs/balance-runner.md)
 // dotnet run --project LogisticsRunner -- stock [--mods] [--out FILE]   (squad stock on the real map; needs the game install)
-// dotnet run --project LogisticsRunner -- economy [--mods] [--days N] [--out FILE]   (the economy on the real map; needs the game install)
+// dotnet run --project LogisticsRunner -- economy [--mods] [--trade [--calibrate] [--stores]] [--days N] [--out FILE]   (the economy on the real map; needs the game install)
 if (args.Length > 0 && args[0] == "stock") return Stock(args[1..]);
 if (args.Length > 0 && args[0] == "economy") return Economy(args[1..]);
 
@@ -66,8 +66,10 @@ static int Economy(string[] args)
 
     int daysAt = Array.IndexOf(args, "--days");
     int days = daysAt >= 0 && daysAt + 1 < args.Length ? int.Parse(args[daysAt + 1]) : 30;
-    var map = StockReport.Load(install, args.Contains("--mods"), m => Console.Error.WriteLine(m));
-    Emit(args, EconomyReport.Write(map, days));
+    bool trade = args.Contains("--trade");
+    var map = StockReport.Load(install, args.Contains("--mods"), m => Console.Error.WriteLine(m), trade ? TradeRun.Rules() : null);
+    var snapshots = new[] { days / 2, days }.Where(d => d > 0).Distinct().ToArray();
+    Emit(args, trade ? new TradeRun(map, args.Contains("--calibrate"), args.Contains("--stores")).Run(days, snapshots) : EconomyReport.Write(map, days));
     return 0;
 }
 
