@@ -1,0 +1,170 @@
+# Economy
+
+Logistics Core's economy (Meitou-Modding-Ecosystem/LogisticsCore#47, part of #43): goods stocked at nodes, deposits that fill them, and
+facilities whose workers turn goods into other goods. It is the logistics half of the plan's "goods as the bottleneck" proposal (WarOrchestration
+#42): **NPC factions have endless cats**, so what limits them is goods, workers and standing facilities. Raids hit workers and wreck facilities, and
+a wrecked facility is rebuilt in place over days. Logistics Core decides nothing: War Orchestration, Dustlife and other dependents pick raids,
+targets, rebuilds and trade; Logistics Core keeps the stock, runs production, prices goods and saves it. Moving goods over edges (caravans) and
+eating food come with Logistics Core 0.3. All numbers below are drafts for review.
+
+## Goods
+
+Draft 18+: 19 goods (Draft 18 plus drink), ids `vanilla:<name>`, priced per unit in cats (vanilla base values). The price is what the player pays and what
+reports add up, never a limit on an NPC.
+
+| Tier | Goods (cats per unit) |
+| --- | --- |
+| Raw | grain 4, produce 4, meat 6, fibre 5, hemp 6, iron 8, copper 8, stone 3, salvage 20 |
+| Processed | food 10, fabric 20, plating (metal plating: iron plates, steel bars, copper plates and alloys) 30, bmat (building materials) 15, electronics 150 |
+| Finished | weapons 100, armour 100, medicine 50, drink 25, hashish 60 |
+
+## Deposits
+
+A deposit adds its yield to its node's stock once a day: **40** a day for a food good (grain, produce, meat), **6** for fibre or hemp, **4** for
+a mine good (iron, copper, stone, salvage). The food yield is set so the majors' farms feed the people stocked at their nodes (0.1 food a head
+a day, about 4,900 people on the base game) while a kitchen, capped at 15 food a day, leaves a quarter of each grain deposit for breweries
+([vanilla-economy-trade.md](vanilla-economy-trade.md)). Each major's food deposits then yield its factor times 40
+(`VanillaEconomy.FoodFactorByFaction`), so every major has a like food margin whatever its farm count:
+
+| Holy Nation | Western Hive | Cannibals | Swampers | Shek | United Cities | Slave Traders | Tech Hunters |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 0.28 | 0.19 | 0.1 | 0.5 | 1.2 | 1.5 | 1.8 | 1.8 |
+
+Their other deposits (fibre, hemp, ores, stone, salvage) yield their raw factor times the usual (`VanillaEconomy.RawFactorByFaction`, 1 when not
+listed), so each major has one good to spare and buys the rest: the Cannibals 0.3 (fabric from fibre stays their export without paying for all
+their food), the Swampers 0.75. The trade it gives, from the runner's `--balance` ledger ([balance-runner.md](balance-runner.md)):
+
+| Major | Sells most | Buys most |
+| --- | --- | --- |
+| Holy Nation | metal plating | fabric, drink, grain, stone, salvage, copper |
+| Slave Traders | grain and drink | fabric, metal plating, copper |
+| Shek | meat | fabric, building materials, electronics |
+| Tech Hunters | salvage (and lagoon meat) | metal plating, fabric, food |
+| Western Hive | fabric | produce, metal plating |
+| Swampers | fabric | metal plating, grain, building materials |
+| Cannibals | fabric | meat |
+| United Cities | produce, copper, electronics | salvage, stone, fabric |
+
+A node that is cleared, ruined or under the refused-flip penalty digs nothing that day.
+
+The vanilla table (`VanillaEconomy.DepositsByTown`, from the node network page) gives every placed town of a listed name its goods, e.g. Rebirth
+and Admag iron and stone, Holy Farm and Slave Farm grain, Shark hemp and grain, Cannibal Village meat and fibre, Flats Lagoon salvage and meat
+(the Tech Hunters' only food). 35 names, 57 base-game nodes.
+`SetDeposit(nodeId, good, perDay)` adds, changes or (0) removes one; the last mod to set a node's good wins.
+
+## Facilities
+
+| Type | Makes | Cap a day | From (per unit made) | Upkeep |
+| --- | --- | --- | --- | --- |
+| kitchen | food | 15 | 2 grain, or 2.5 produce, or 1 meat (in that order) | none |
+| brewery | drink | 8 | 2 grain or 2 produce | none |
+| loom | fabric | 10 | 1 fibre or 1 hemp | 2 bmat, 1 electronics |
+| refinery | plating | 10 | 1 iron | 2 bmat, 1 electronics |
+| mill | bmat | 10 | 1 stone and 0.5 copper | 2 bmat, 1 electronics |
+| smithy | weapons | 4 | 1 plating and 0.5 fabric | 2 bmat |
+| armoury | armour | 4 | 1 plating and 1 fabric | 2 bmat |
+| clinic | medicine | 4 | 1 fabric and 1 fibre or hemp | 2 bmat |
+| workshop | electronics | 3 | 1 copper and 1 salvage | 2 bmat, 1 electronics |
+| dryshed | hashish | 6 | 2 hemp | 2 bmat |
+
+- **Slots**: a town holds 3, a military base 2 (smithy, armoury, clinic only), a village, outpost, slave camp or prison 1; ruins, nests and points
+  of interest none (`FacilitySlots`), unless the slot table or a dependent sets the node's count (below). A military base holds arms work only
+  whatever its count. A wrecked facility keeps its slot.
+- **Chain rule**: a node never holds a facility beside one that feeds it or eats its output (no refinery with a smithy), so goods have to travel.
+- **Bans**: a faction neither builds nor runs a facility whose output it bans. Vanilla: the Holy Nation, Shek Kingdom, United Cities and Slave
+  Traders ban hashish (their trade cultures). `BanGood(faction, good)` adds one.
+- **Production**, once a day per working facility in id order: up to its cap times the share of its workers ready (half that when neglected), as
+  far as the node's own stock feeds every input. Inputs are taken, the output is stocked, and `FacilityInfo.MadeToday` says how much.
+- **Upkeep**, every 7th day: each facility that pays upkeep and is not wrecked takes 2 bmat from its node, and 1 electronics too when it makes a
+  processed good (loom, refinery, mill, workshop), all or nothing. Unpaid, it is neglected (half output) until the next upkeep is paid
+  (`UpkeepMissed`, one per good short). Kitchens and breweries pay none, so food never waits on stone or electronics.
+
+## Workers
+
+Each facility has 2 workers: the town's own people looping a work animation (no items or skills), not stocked fighters. Output scales with the
+share ready.
+
+- `HitWorkers(facility, knockOut, hours, kill)`: ready workers are knocked out for `hours` or killed (`WorkersHit`).
+- A knocked-out worker is back when the hours pass; a killed one is replaced from the town at the first daily step 48 hours on that the node
+  has 5 food to pay for them (`WorkerBack`, `Replaced` true).
+
+## Building, wrecks and conversions
+
+| Command | Takes from the node | Time | Event |
+| --- | --- | --- | --- |
+| `QueueFacility(node, type)` | 20 bmat, 10 plating (+ 3 electronics) | 7 to 14 days x faction factor | `FacilityStarted` (`From` null), then `FacilityReady` |
+| `RebuildFacility(id)` (a wrecked one, in place) | 30 food, or raw food at a kitchen's rate (2 grain a food) when the food runs out | 3 to 7 days x faction factor | `FacilityStarted` (`From` its type), then `FacilityReady` |
+| `ConvertFacility(id, type)` (a working one) | 10 bmat, 5 plating (+ 3 electronics) | 4 to 7 days x faction factor | `FacilityStarted` (`From` the old type), then `FacilityReady` |
+| `WreckFacility(id)` | | at once; work in progress is lost | `FacilityWrecked` |
+| `RemoveFacility(id)` | | at once; the slot is free | `FacilityRemoved` |
+
+The 3 electronics are taken only when the new type makes a processed good (kitchen, loom, refinery, mill, workshop), so electronics are worth
+trading for. The day count is drawn from the facility id and the hour (the same every run). Queueing and converting check the slot, the military rule, the
+chain rule and bans; a job opens with every worker back. Nothing is paid unless all the goods are there (`NotEnoughGoods`).
+
+## Faction factor
+
+`FactionFactor(faction)` = the ownable, standing nodes it holds now over those it held at the start, kept within **0.5 to 1.5**. Building time is
+multiplied by it: a faction that has grown rebuilds slower and one that has shrunk faster. This is the "arbitrary tilt" of the proposal: it pulls
+the map back toward its start without stopping anyone. 1 for a faction that held nothing at the start.
+
+## Slots by town
+
+The vanilla slot table (`VanillaEconomy.SlotsByTown`, by town name) evens out the eight majors at 20 slots each, for balance over the game's town
+sizes. `SetSlots(nodeId, slots)` replaces a node's count; the last mod to set it wins.
+
+| Faction | Slots | Towns |
+| --- | --- | --- |
+| The Holy Nation | 20 | Stack 3, Rebirth 2, Bad Teeth, Blister Hill, Okran's Shield, Okran's Fist 1, 6 Holy Farms and 5 Holy Mines 1, 2 Holy Military Bases and Narko's Trap 0 |
+| United Cities | 20 | 9 towns 2, Farming Village and Tengu's Vault 1 |
+| Slave Traders | 20 | Eyesocket, Port North, Port South, Slave Markets 3, 2 Slave Farms and 2 Stone Camps 2 |
+| Shek Kingdom | 20 | Admag, Squin, Last Stand 3, The Great Fortress 2; restored Shek Ruins, Old Frontlines, Empty Ruins 3 |
+| Tech Hunters | 20 | Mourn, Black Scratch, World's End, Flats Lagoon 3, 4 Waystations 2 |
+| Western Hive | 20 | Western Hive and the 2 Distant Hive Villages 4, 8 Hive Villages 1 |
+| Swampers | 20 | Shark, Mud Town 4, 2 Swamp Villages and Grayflayer Village 3; restored Swamped Lab 3 |
+| Cannibals | 20 | Cannibal Capital 3, 5 Cannibal Villages 3, First Village 2 |
+
+Restored nodes (`VanillaEconomy.Restored`) are ruins the node network page lists as new-node candidates, held by their faction from the start
+(of several towns with the name, the one nearest the faction's towns): Shek Ruins (grain, fibre), Old Frontlines (iron, and meat from its hunters) and Empty Ruins (none)
+for the Shek, Swamped Lab (stone) for the Swampers.
+
+## Seeding
+
+What a new world starts with (`EconomySetup.Build`): the deposit table, then the dependents' deposits; the vanilla bans, then theirs; the slot
+table, then the dependents' counts; facilities
+from the default policy, then each node a dependent lists (`SetFacilities`, the last mod wins; a type past the slots, against the chain rule or
+unknown is logged and left out). Stocks start empty.
+
+The default policy stands in for the town buildings placed by hand later: each held node with slots, in id order, takes the facilities its own
+deposits call for (refinery for iron, mill for stone, kitchen for grain, produce or meat, brewery for grain or produce, loom for fibre or hemp,
+workshop for copper or salvage, dryshed for hemp unless banned) as slots and the chain rule allow. Then each faction holding a deposit gets one
+smithy, armoury and clinic it lacks, at its first node with room (military bases first, then towns). Factions without deposits (bandits, minor
+towns) start with no facilities. On the base game that is the 8 majors ([vanilla-economy.md](vanilla-economy.md)).
+
+## Reads, commands and registration
+
+| Read (`ILogisticsApi`) | Answer |
+| --- | --- |
+| `GoodTypes()`, `FacilityTypes()` | the catalog, sorted by id |
+| `Goods(node)`, `Deposits(node)`, `Facilities(node)`, `Facility(id)`, `FacilitySlots(node)` | one node's economy |
+| `FactionFactor(faction)` | the faction factor now |
+| `CaravansPerDay` | caravans a node sends a day at most (Settings) |
+
+`SetDeposit`, `SetFacilities`, `SetSlots` and `BanGood` are for `Initialize` only. `AddGoods`, `TakeGoods` and `MoveGoods` (all or nothing; moves are
+instant until caravans exist) and the facility commands are for serial phases. They answer an `EconomyResult`.
+
+## Settings
+
+Logistics Core's row on the Settings screen's Mods page (`LogisticsSettings`):
+
+| Setting | Range | Default | Meaning |
+| --- | --- | --- | --- |
+| Caravans per node a day | 1 to 10 | 2 | caravans each town sends a day; each carries up to 100 units of mixed goods to up to 4 towns within 2 road days of each other, and a war band leaving a town takes one. Dependents that move goods read it as `CaravansPerDay`. |
+
+## Clock, hash and save
+
+Each clock move opens jobs that are done and brings knocked-out workers back; each new day (game hour / 24) runs deposits, worker replacements,
+production and, every 7th day, upkeep. A jump of more than 7 days (a new world's first step, a game saved without this mod) runs no days.
+Stocks, facilities, workers and the last day enter the state hash and the save (schema 3, [logistics-core.md](logistics-core.md#save)).
+
+`runner economy` seeds the real map and runs it ([balance-runner.md](balance-runner.md)); the base game's: [vanilla-economy.md](vanilla-economy.md).

@@ -30,6 +30,19 @@ public class EntryTests
     }
 
     [Fact]
+    public void Caravans_per_node_a_day_is_a_slider_from_one_to_ten_starting_at_two_and_dependents_read_it()
+    {
+        var core = new LogisticsCoreEntry();
+        var setting = typeof(LogisticsSettings).GetProperty(nameof(LogisticsSettings.CaravansPerDay))!
+            .GetCustomAttributes(typeof(SettingAttribute), false).Cast<SettingAttribute>().Single();
+
+        Assert.Equal(2, ((ILogisticsApi)core).CaravansPerDay);
+        Assert.Equal((1, 10, 1), (setting.Min, setting.Max, setting.Step));
+        core.Settings.CaravansPerDay = 5;
+        Assert.Equal(5, ((ILogisticsApi)core).CaravansPerDay);
+    }
+
+    [Fact]
     public void Handlers_run_in_order_then_id_and_one_that_throws_is_dropped_for_that_world()
     {
         var core = new LogisticsCoreEntry();
