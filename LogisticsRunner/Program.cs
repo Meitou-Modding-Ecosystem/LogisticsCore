@@ -82,7 +82,7 @@ static int Economy(string[] args)
     {
         CaravansPerDay = Option(args, "--caravans") is { } c ? int.Parse(c) : LogisticsSettings.DefaultCaravansPerDay,
         Balance = args.Contains("--balance"),
-        MarketAware = args.Contains("--prices"),
+        MarketAware = !args.Contains("--no-prices"),
     };
     Emit(args, run.Run(days, snapshots));
     return 0;

@@ -577,9 +577,9 @@ public sealed class TradeRun
 
     /// <summary>
     /// Whether factions look at market prices before building: a facility whose output trade partners sell cheap (<see cref="Cheap"/>) is not
-    /// built; the faction buys that good and builds its next choice.
+    /// built; the faction buys that good and builds its next choice. On by default.
     /// </summary>
-    public bool MarketAware { get; init; }
+    public bool MarketAware { get; init; } = true;
 
     /// <summary>
     /// One day of the policy.
