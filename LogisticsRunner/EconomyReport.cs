@@ -32,16 +32,16 @@ public static class EconomyReport
     }
 
     /// <summary>
-    /// Which names of the deposit table matched towns, and which matched none.
+    /// Which TOWN records of the deposit table matched placed towns, and which matched none.
     /// </summary>
     static void Table(StringBuilder text, LogisticsNetwork network)
     {
-        var names = network.Nodes().Select(n => n.Name).ToHashSet(StringComparer.Ordinal);
-        var missing = VanillaEconomy.DepositsByTown.Keys.Where(k => !names.Contains(k)).OrderBy(k => k, StringComparer.Ordinal).ToList();
+        var records = network.Seeds.Select(n => n.Record).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        var missing = VanillaEconomy.DepositsByTown.Keys.Where(k => !records.Contains(k)).OrderBy(k => k, StringComparer.Ordinal).ToList();
         int nodes = network.Nodes().Count(n => network.Economy.Deposits(n.Id).Count > 0);
         text.AppendLine("## Deposit table").AppendLine();
-        text.AppendLine($"{VanillaEconomy.DepositsByTown.Count} town names, {nodes} nodes with deposits. "
-            + (missing.Count == 0 ? "Every name matched a town." : $"No town is named {string.Join(", ", missing)}.")).AppendLine();
+        text.AppendLine($"{VanillaEconomy.DepositsByTown.Count} town records, {nodes} nodes with deposits. "
+            + (missing.Count == 0 ? "Every record matched a placed town." : $"No town is placed from {string.Join(", ", missing)}.")).AppendLine();
     }
 
     /// <summary>

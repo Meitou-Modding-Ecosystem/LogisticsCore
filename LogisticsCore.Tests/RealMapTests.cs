@@ -37,10 +37,21 @@ public class RealMapTests
 
         var map = StockReport.Load(install!, mods: false, _ => { });
         var network = map.Network;
-        var names = network.Nodes().Select(n => n.Name).ToHashSet(StringComparer.Ordinal);
+        var records = network.Seeds.Select(n => n.Record).OfType<string>().ToHashSet(StringComparer.Ordinal);
         string Name(string? id) => id is null ? "" : map.Db.Find(id)?.Name ?? id;
 
-        Assert.All(VanillaEconomy.DepositsByTown.Keys, town => Assert.Contains(town, names));
+        Assert.All(VanillaEconomy.DepositsByTown.Keys, town => Assert.Contains(town, records));
+        Assert.All(VanillaEconomy.SlotsByTown.Keys, town => Assert.Contains(town, records));
+        Assert.All(VanillaEconomy.Restored, r => Assert.Contains(r.Town, records));
+        Assert.Equal("Holy Farm", Name("18024-Newwworld.mod"));
+        Assert.Equal("The Holy Nation", Name(VanillaEconomy.HolyNation));
+        Assert.Equal("Shek Kingdom", Name(VanillaEconomy.ShekKingdom));
+        Assert.Equal("United Cities", Name(VanillaEconomy.UnitedCities));
+        Assert.Equal("Slave Traders", Name(VanillaEconomy.SlaveTraders));
+        Assert.Equal("Western Hive", Name(VanillaEconomy.WesternHive));
+        Assert.Equal("Tech Hunters", Name(VanillaEconomy.TechHunters));
+        Assert.Equal("Swampers", Name(VanillaEconomy.Swampers));
+        Assert.Equal("Cannibals", Name(VanillaEconomy.Cannibals));
         var producers = network.Nodes()
             .Where(n => network.Economy.Facilities(n.Id).Count > 0)
             .Select(n => Name(n.Owner))
@@ -143,8 +154,8 @@ public class RealMapTests
         var map = StockReport.Load(install!, mods: false, _ => { }, TradeRun.Rules());
         double Yield(string town, string good) => map.Network.Economy.Deposits(map.Network.Nodes().First(n => n.Name == town).Id)
             .Single(d => d.Good == EconomyCatalog.Id(good)).PerDay;
-        Assert.Equal(EconomyCatalog.FoodYield * VanillaEconomy.FoodFactorByFaction["The Holy Nation"], Yield("Holy Farm", "grain"), 6);
-        Assert.Equal(EconomyCatalog.FoodYield * VanillaEconomy.FoodFactorByFaction["Tech Hunters"], Yield("Flats Lagoon", "meat"), 6);
+        Assert.Equal(EconomyCatalog.FoodYield * VanillaEconomy.FoodFactors[VanillaEconomy.HolyNation], Yield("Holy Farm", "grain"), 6);
+        Assert.Equal(EconomyCatalog.FoodYield * VanillaEconomy.FoodFactors[VanillaEconomy.TechHunters], Yield("Flats Lagoon", "meat"), 6);
 
         string report = new TradeRun(map, calibrate: false, stores: true).Run(60, [20, 60]);
         var made = Regex.Matches(report, @"\| Tech Hunters \|(?:[^|\n]*\|){4} food (\d+)").Last();
@@ -161,8 +172,8 @@ public class RealMapTests
         IEnumerable<Deposit> At(string town) => map.Network.Economy.Deposits(map.Network.Nodes().First(n => n.Name == town).Id);
         string fibre = EconomyCatalog.Id("fibre");
 
-        Assert.Equal(EconomyCatalog.FarmYield * VanillaEconomy.RawFactorByFaction["Cannibals"], At("Cannibal Village").Single(d => d.Good == fibre).PerDay, 6);
-        Assert.Equal(EconomyCatalog.FarmYield * VanillaEconomy.RawFactorByFaction["Swampers"],
+        Assert.Equal(EconomyCatalog.FarmYield * VanillaEconomy.RawFactors[VanillaEconomy.Cannibals], At("Cannibal Village").Single(d => d.Good == fibre).PerDay, 6);
+        Assert.Equal(EconomyCatalog.FarmYield * VanillaEconomy.RawFactors[VanillaEconomy.Swampers],
             At("Grayflayer Village").Single(d => d.Good == EconomyCatalog.Id("hemp")).PerDay, 6);
         Assert.Equal(EconomyCatalog.MineYield, At("Holy Mines").Single(d => d.Good == EconomyCatalog.Id("iron")).PerDay, 6);
         Assert.DoesNotContain(At("Holy Farm"), d => d.Good == fibre);
@@ -273,5 +284,24 @@ public class RealMapTests
 
         string[] majors = ["The Holy Nation", "United Cities", "Slave Traders", "Shek Kingdom", "Tech Hunters", "Western Hive", "Swampers", "Cannibals"];
         Assert.All(majors, m => Assert.Contains($"| {m} | {TradeRun.PeoplePerMajor} |", report));
+    }
+
+    [Fact]
+    public void Every_trade_item_in_the_table_is_a_base_game_record_and_weapons_armour_limbs_and_food_count_by_kind()
+    {
+        var install = GameInstall.Locate();
+        Assert.SkipWhen(install is null, "No Kenshi install.");
+
+        var map = StockReport.Load(install!, mods: false, _ => { });
+        var setup = map.Network.Economy.Setup;
+        string Name(string id) => map.Db.Find(id)?.Name ?? "";
+
+        Assert.All(VanillaEconomy.ItemsByRecord.Keys, id => Assert.NotNull(map.Db.Find(id)));
+        Assert.Equal("Armour Plating", Name("2288-gamedata.base"));
+        Assert.Equal(new ItemGood(EconomyCatalog.Plating, 1), setup.ItemGoodOf("2288-gamedata.base"));
+        Assert.Equal(new ItemGood(EconomyCatalog.Food, 60 / VanillaEconomy.NutritionPerFood), setup.ItemGoodOf("1946-gamedata.base")); // Bread
+        Assert.Equal(EconomyCatalog.Id("weapons"), setup.ItemGoodOf(map.Db.OfType(Meitou.Data.Fcs.FcsRecordType.Weapon).First().StringId)!.Good);
+        Assert.Equal(EconomyCatalog.Id("armour"), setup.ItemGoodOf(map.Db.OfType(Meitou.Data.Fcs.FcsRecordType.Armour).First().StringId)!.Good);
+        Assert.Null(setup.ItemGoodOf("581-gamedata.base")); // Hacksaw
     }
 }

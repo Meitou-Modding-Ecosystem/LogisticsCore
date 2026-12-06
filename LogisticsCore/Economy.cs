@@ -425,14 +425,14 @@ public sealed class Economy
     /// </summary>
     bool Pay(string nodeId, BuildCost cost)
     {
-        if (Amount(nodeId, EconomyCatalog.Bmat) + Epsilon < cost.Bmat) return false;
-        if (Amount(nodeId, EconomyCatalog.Plating) + Epsilon < cost.Plating) return false;
-        if (Amount(nodeId, EconomyCatalog.Electronics) + Epsilon < cost.Electronics) return false;
+        var goods = cost.Goods()
+            .GroupBy(g => g.Good, StringComparer.Ordinal)
+            .Select(g => new GoodAmount(g.Key, g.Sum(a => a.Amount)))
+            .ToList();
+        if (goods.Any(g => Amount(nodeId, g.Good) + Epsilon < g.Amount)) return false;
         if (FoodValue(nodeId) + Epsilon < cost.Food) return false;
 
-        if (cost.Bmat > 0) Draw(nodeId, EconomyCatalog.Bmat, cost.Bmat);
-        if (cost.Plating > 0) Draw(nodeId, EconomyCatalog.Plating, cost.Plating);
-        if (cost.Electronics > 0) Draw(nodeId, EconomyCatalog.Electronics, cost.Electronics);
+        foreach (var g in goods) Draw(nodeId, g.Good, g.Amount);
         if (cost.Food > 0) DrawFood(nodeId, cost.Food);
         return true;
     }
@@ -468,7 +468,7 @@ public sealed class Economy
     /// <summary>
     /// The raw goods a kitchen makes food from, with the units per food.
     /// </summary>
-    IReadOnlyList<RecipeOption> RawFoods() => Catalog.Facility(EconomyCatalog.Id("kitchen"))?.Inputs[0].Options ?? [];
+    IReadOnlyList<RecipeOption> RawFoods() => Catalog.Facility(EconomyCatalog.Id("kitchen")) is { Inputs.Count: > 0 } k ? k.Inputs[0].Options : [];
 
     /// <summary>
     /// Puts a facility to building for <see cref="BuildHours"/>; its workers are all back when it opens.

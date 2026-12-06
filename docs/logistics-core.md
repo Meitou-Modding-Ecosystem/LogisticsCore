@@ -27,12 +27,15 @@ public void Initialize(ModContext c)
     logistics.SetSquadValue("vanilla:1406-gamedata.base", 650);           // Holy Army Patrol, per head
     logistics.DefineSquadType($"{c.Id}:levy", "Levy", null, "my-faction-id", heads: 6, pointsPerHead: 200, Tier.Recruit);
     logistics.SetDeposit("town:9-rebirth-INGAME", "vanilla:copper", 4);
+    logistics.ChangeGood("vanilla:iron", new GoodChange(Cats: 12, DepositYield: 6));   // docs/economy.md "Changing the catalog"
+    logistics.SetTownDeposit("18921-Newwworld.mod", "vanilla:copper");               // every Rebirth placed from that TOWN record
 }
 ```
 
 - `For(modId)` gives the dependent's handle. Ids it registers are `<modId>:<name>`; a wrong prefix or a duplicate throws.
-- `AllowOwner`, `DisallowOwner`, `Subscribe`, `DefineSquadType`, `SetSquadValue`, `SetGarrison`, `SetDeposit`, `SetFacilities`, `SetSlots`
-  and `BanGood` are for `Initialize` only: the first world built closes registration and they throw after. A dependent whose `Initialize` fails loses them all (`IModDependents.DependentFailed`).
+- `AllowOwner`, `DisallowOwner`, `Subscribe`, `DefineSquadType`, `SetSquadValue`, `SetGarrison` and the economy registrations (`SetDeposit`,
+  `SetTownDeposit`, `SetFacilities`, `SetSlots`, `SetTownSlots`, `BanGood`, `MapItem`, `DefineGood`, `ChangeGood`, `DefineFacilityType`,
+  `ChangeFacilityType`, `AddRecipeInput`, `AddRecipeOption`, `RemoveRecipeOption`, `RemoveFacilityType`) are for `Initialize` only: the first world built closes registration and they throw after. A dependent whose `Initialize` fails loses them all (`IModDependents.DependentFailed`).
 - `RequestCapture`, the squad commands (`AddPeople`, `KnockOut`, `Kill`, `Move`, `SetTier`) and the economy commands (`AddGoods`, `TakeGoods`,
   `MoveGoods`, `QueueFacility`, `RebuildFacility`, `ConvertFacility`, `WreckFacility`, `RemoveFacility`, `HitWorkers`) are for a serial phase of
   a running world; they throw when no world runs. `Nodes()`, `Node(id)`, `IsPenalized(id)`, the squad reads and the economy reads read the

@@ -22,10 +22,23 @@ public enum GoodTier
 }
 
 /// <summary>
-/// A good of the economy: <see cref="Id"/> (<c>vanilla:&lt;name&gt;</c>), its tier and its price per unit in cats. NPC factions have endless
-/// cats: the price is what the player pays and what reports add up, never a limit on an NPC.
+/// A good of the economy: <see cref="Id"/> (<c>vanilla:&lt;name&gt;</c>, or <c>&lt;modId&gt;:&lt;name&gt;</c> for a dependent's), its tier and its
+/// price per unit in cats. NPC factions have endless cats: the price is what the player pays and what reports add up, never a limit on an NPC.
+/// <see cref="DepositYield"/> is what one deposit of a raw good yields a day before the owner's factor (0 for a good no deposit yields);
+/// <see cref="FoodDeposit"/> marks a raw good whose deposits take the owner's food factor (grain, produce, meat), the rest take its raw factor.
 /// </summary>
-public sealed record GoodType(string Id, string Name, GoodTier Tier, double Cats);
+public sealed record GoodType(string Id, string Name, GoodTier Tier, double Cats, double DepositYield = 0, bool FoodDeposit = false);
+
+/// <summary>
+/// A change to a good, vanilla or a dependent's (<see cref="ILogisticsMod.ChangeGood"/>): each field that is set replaces the good's.
+/// </summary>
+public sealed record GoodChange(string? Name = null, GoodTier? Tier = null, double? Cats = null, double? DepositYield = null,
+    bool? FoodDeposit = null);
+
+/// <summary>
+/// An amount of one good.
+/// </summary>
+public sealed record GoodAmount(string Good, double Amount);
 
 /// <summary>
 /// One way to feed a recipe input: <see cref="PerOutput"/> units of <see cref="Good"/> for each unit the facility makes.
@@ -39,11 +52,50 @@ public sealed record RecipeInput(IReadOnlyList<RecipeOption> Options);
 
 /// <summary>
 /// A kind of production facility (docs/economy.md "Facilities"): what it makes, how much a day with every worker ready, and from what.
-/// <see cref="ArmsWork"/> marks the kinds a military node may hold. <see cref="PaysUpkeep"/> is false for the kinds that feed people (kitchen,
-/// brewery), so food never waits on stone.
+/// <see cref="ArmsWork"/> marks the kinds a military node may hold, and the default seeding gives every producing faction one of each.
+/// <see cref="PaysUpkeep"/> is false for the kinds that feed people (kitchen, brewery), so food never waits on stone.
+/// <see cref="SeedOn"/> lists the raw goods whose deposit makes the default seeding put one at a node (null: the options of its first input).
+/// <see cref="Upkeep"/>, <see cref="Build"/> and <see cref="Convert"/> replace the shared rules for this kind when set (null: 2 building
+/// materials a week, plus 1 electronics for a processed-good maker; the shared build and conversion costs, plus 3 electronics for one).
 /// </summary>
 public sealed record FacilityType(string Id, string Name, string Output, double CapPerDay, IReadOnlyList<RecipeInput> Inputs, bool ArmsWork,
-    bool PaysUpkeep);
+    bool PaysUpkeep, IReadOnlyList<string>? SeedOn = null, IReadOnlyList<GoodAmount>? Upkeep = null, BuildCost? Build = null,
+    BuildCost? Convert = null);
+
+/// <summary>
+/// A change to a facility type, vanilla or a dependent's (<see cref="ILogisticsMod.ChangeFacilityType"/>): each field that is set replaces the
+/// type's (<see cref="Inputs"/> replaces the whole recipe; <see cref="ILogisticsMod.AddRecipeInput"/> and <see cref="ILogisticsMod.AddRecipeOption"/>
+/// add to it).
+/// </summary>
+public sealed record FacilityChange(string? Name = null, string? Output = null, double? CapPerDay = null, IReadOnlyList<RecipeInput>? Inputs = null,
+    bool? ArmsWork = null, bool? PaysUpkeep = null, IReadOnlyList<string>? SeedOn = null, IReadOnlyList<GoodAmount>? Upkeep = null,
+    BuildCost? Build = null, BuildCost? Convert = null);
+
+/// <summary>
+/// What building takes: <see cref="Bmat"/> building materials, <see cref="Plating"/> metal plating, <see cref="Food"/> food (raw food at a
+/// kitchen's rate makes up a shortfall), <see cref="Electronics"/> electronics and any <see cref="Others"/> from the node's stock, and between
+/// <see cref="MinDays"/> and <see cref="MaxDays"/> days before the faction factor.
+/// </summary>
+public sealed record BuildCost(double Bmat, double Plating, int MinDays, int MaxDays, double Food = 0, double Electronics = 0,
+    IReadOnlyList<GoodAmount>? Others = null)
+{
+    /// <summary>
+    /// Every good the cost takes but food, with its amount, leaving out amounts of 0.
+    /// </summary>
+    public IEnumerable<GoodAmount> Goods()
+    {
+        if (Bmat > 0) yield return new GoodAmount("vanilla:bmat", Bmat);
+        if (Plating > 0) yield return new GoodAmount("vanilla:plating", Plating);
+        if (Electronics > 0) yield return new GoodAmount("vanilla:electronics", Electronics);
+        foreach (var other in Others ?? []) if (other.Amount > 0) yield return other;
+    }
+}
+
+/// <summary>
+/// The good an item sold to a town's shopkeeper turns into (docs/economy.md "Items"): <see cref="PerItem"/> units of <see cref="Good"/> for each
+/// one sold. A food item's is its nutrition over 40; the day's food is rounded up.
+/// </summary>
+public sealed record ItemGood(string Good, double PerItem);
 
 /// <summary>
 /// What a facility is doing.

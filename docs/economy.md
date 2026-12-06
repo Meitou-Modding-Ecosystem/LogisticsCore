@@ -24,13 +24,13 @@ A deposit adds its yield to its node's stock once a day: **40** a day for a food
 a mine good (iron, copper, stone, salvage). The food yield is set so the majors' farms feed the people stocked at their nodes (0.1 food a head
 a day, about 4,900 people on the base game) while a kitchen, capped at 15 food a day, leaves a quarter of each grain deposit for breweries
 ([vanilla-economy-trade.md](vanilla-economy-trade.md)). Each major's food deposits then yield its factor times 40
-(`VanillaEconomy.FoodFactorByFaction`), so every major has a like food margin whatever its farm count:
+(`VanillaEconomy.FoodFactors`, by FACTION record id), so every major has a like food margin whatever its farm count:
 
 | Holy Nation | Western Hive | Cannibals | Swampers | Shek | United Cities | Slave Traders | Tech Hunters |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 0.28 | 0.19 | 0.1 | 0.5 | 1.2 | 1.5 | 1.8 | 1.8 |
 
-Their other deposits (fibre, hemp, ores, stone, salvage) yield their raw factor times the usual (`VanillaEconomy.RawFactorByFaction`, 1 when not
+Their other deposits (fibre, hemp, ores, stone, salvage) yield their raw factor times the usual (`VanillaEconomy.RawFactors`, 1 when not
 listed), so each major has one good to spare and buys the rest: the Cannibals 0.3 (fabric from fibre stays their export without paying for all
 their food), the Swampers 0.75. The trade it gives, from the runner's `--balance` ledger ([balance-runner.md](balance-runner.md)):
 
@@ -47,10 +47,13 @@ their food), the Swampers 0.75. The trade it gives, from the runner's `--balance
 
 A node that is cleared, ruined or under the refused-flip penalty digs nothing that day.
 
-The vanilla table (`VanillaEconomy.DepositsByTown`, from the node network page) gives every placed town of a listed name its goods, e.g. Rebirth
-and Admag iron and stone, Holy Farm and Slave Farm grain, Shark hemp and grain, Cannibal Village meat and fibre, Flats Lagoon salvage and meat
-(the Tech Hunters' only food). 35 names, 57 base-game nodes.
-`SetDeposit(nodeId, good, perDay)` adds, changes or (0) removes one; the last mod to set a node's good wins.
+The vanilla table (`VanillaEconomy.DepositsByTown`, from the node network page) gives every placed town of a listed TOWN record its goods, e.g.
+Rebirth and Admag iron and stone, Holy Farm and Slave Farm grain, Shark hemp and grain, Cannibal Village meat and fibre, Flats Lagoon salvage and
+meat (the Tech Hunters' only food). 35 records, 57 base-game nodes. Every record, and every faction id of the bans and factors, is from the base
+game's own files: a town a mod adds under a vanilla name gets nothing, a mod that edits a vanilla town's record keeps its deposits. Each yield is
+the good's `DepositYield` times the holder's factor.
+`SetTownDeposit(townRecord, good, perDay?)` sets one at every placed town of a record (no amount: the good's yield times the factor), then
+`SetDeposit(nodeId, good, perDay)` at one node; 0 removes it, and the last mod to set a node's good wins.
 
 ## Facilities
 
@@ -110,8 +113,9 @@ the map back toward its start without stopping anyone. 1 for a faction that held
 
 ## Slots by town
 
-The vanilla slot table (`VanillaEconomy.SlotsByTown`, by town name) evens out the eight majors at 20 slots each, for balance over the game's town
-sizes. `SetSlots(nodeId, slots)` replaces a node's count; the last mod to set it wins.
+The vanilla slot table (`VanillaEconomy.SlotsByTown`, by TOWN record id) evens out the eight majors at 20 slots each, for balance over the game's
+town sizes. `SetTownSlots(townRecord, slots)` replaces the count of every placed town of a record, then `SetSlots(nodeId, slots)` one node's; the
+last mod to set it wins.
 
 | Faction | Slots | Towns |
 | --- | --- | --- |
@@ -125,21 +129,64 @@ sizes. `SetSlots(nodeId, slots)` replaces a node's count; the last mod to set it
 | Cannibals | 20 | Cannibal Capital 3, 5 Cannibal Villages 3, First Village 2 |
 
 Restored nodes (`VanillaEconomy.Restored`) are ruins the node network page lists as new-node candidates, held by their faction from the start
-(of several towns with the name, the one nearest the faction's towns): Shek Ruins (grain, fibre), Old Frontlines (iron, and meat from its hunters) and Empty Ruins (none)
+(of several towns placed from the record, the one nearest the faction's towns): Shek Ruins (grain, fibre), Old Frontlines (iron, and meat from its hunters) and Empty Ruins (none)
 for the Shek, Swamped Lab (stone) for the Swampers.
 
 ## Seeding
 
-What a new world starts with (`EconomySetup.Build`): the deposit table, then the dependents' deposits; the vanilla bans, then theirs; the slot
-table, then the dependents' counts; facilities
+What a new world starts with (`EconomySetup.Build`): the catalog with the dependents' changes (below); the deposit table, then the dependents'
+deposits by town record, then by node; the vanilla bans, then theirs; the slot table, then the dependents' counts by town record, then by node;
+facilities
 from the default policy, then each node a dependent lists (`SetFacilities`, the last mod wins; a type past the slots, against the chain rule or
 unknown is logged and left out). Stocks start empty.
 
 The default policy stands in for the town buildings placed by hand later: each held node with slots, in id order, takes the facilities its own
-deposits call for (refinery for iron, mill for stone, kitchen for grain, produce or meat, brewery for grain or produce, loom for fibre or hemp,
-workshop for copper or salvage, dryshed for hemp unless banned) as slots and the chain rule allow. Then each faction holding a deposit gets one
-smithy, armoury and clinic it lacks, at its first node with room (military bases first, then towns). Factions without deposits (bandits, minor
+deposits call for as slots and the chain rule allow: in catalog order, each type that is not arms work whose seeding goods (`SeedOn`, else its
+first input's options) include one of the node's deposits, unless the holder bans its output. For Draft 18: refinery for iron, mill for stone,
+kitchen for grain, produce or meat, brewery for grain or produce, loom for fibre or hemp, workshop for copper or salvage (its `SeedOn`), dryshed
+for hemp. Then each faction holding a deposit gets one of each arms work type it lacks (smithy, armoury, clinic), at its first node with room
+(military bases first, then towns). Factions without deposits (bandits, minor
 towns) start with no facilities. On the base game that is the 8 majors ([vanilla-economy.md](vanilla-economy.md)).
+
+## Changing the catalog
+
+Dependents add goods and facility types and change vanilla ones in `Initialize`, through their handle. A mod such as UWE can retune the base
+resources this way without replacing Logistics Core's tables.
+
+| Call | Does |
+| --- | --- |
+| `DefineGood(GoodType)` | a new good `<modId>:<name>`: tier, cats, `DepositYield` (raw goods), `FoodDeposit` (takes the food factor) |
+| `ChangeGood(goodId, GoodChange)` | any good: each field set replaces the good's (a new yield changes every deposit that takes the default) |
+| `DefineFacilityType(FacilityType)` | a new type `<modId>:<name>`: output, cap, recipe, arms work, upkeep flag, and optionally `SeedOn`, `Upkeep`, `Build`, `Convert` |
+| `ChangeFacilityType(typeId, FacilityChange)` | any type: each field set replaces the type's (`Inputs` replaces the whole recipe) |
+| `AddRecipeInput(typeId, RecipeInput)` | one more input the type needs per unit made |
+| `AddRecipeOption(typeId, input, RecipeOption)` | one more way to feed an input, tried after the others (e.g. fish for the kitchen) |
+| `RemoveRecipeOption(typeId, good)` | the good feeds no input of the type; an input left empty goes |
+| `RemoveFacilityType(typeId)` | no node starts with, builds or converts to it |
+| `SetTownDeposit`, `SetTownSlots`, `SetDeposit`, `SetSlots`, `SetFacilities`, `BanGood` | where goods come from and what stands where (above) |
+| `MapItem(itemId, good, perItem)` | what an item sold to a shopkeeper counts as (below) |
+
+- New goods and types apply first, then every change in registration order, so a mod can change what a mod loaded after it defines; the last mod
+  to set a field wins. A change to a good or type the world lacks is logged and skipped, and so is a type left naming a good no mod defines.
+- A type's own `Upkeep`, `Build` and `Convert` replace the shared rules (2 bmat a week, plus 1 electronics for a processed-good maker; 20 bmat and
+  10 plating to build, 10 and 5 to convert, plus 3 electronics for one). `BuildCost.Others` takes any goods, a dependent's own included.
+- The default seeding places a new type after the vanilla ones, on its `SeedOn` deposits (else its first input's); an arms work type instead goes
+  to every producing faction, like the smithy.
+- A wrong id prefix, a duplicate id, an empty name, a negative price or yield, or a cap or recipe amount of 0 or less throws.
+
+## Items
+
+What a shopkeeper's purchase from the player adds to the town's stock (LogisticsCore #60; `GoodForItem(itemId)`, built from the loaded game):
+
+| Item | Counts as |
+| --- | --- |
+| every WEAPON, every ARMOUR | 1 weapons, 1 armour |
+| every LIMB_REPLACEMENT | 1 electronics |
+| every food or raw food ITEM (`item function` 3 or 15) | its nutrition (`charges`) over 40 in food; a day's food is rounded up |
+| the trade goods of `VanillaEconomy.ItemsByRecord`, by ITEM record id | 1 of their good, e.g. Iron Plates, Steel bars, Copper Alloy Plates and Armour Plating 1 plating |
+| anything else | nothing |
+
+Items from mods count by the same kinds. `MapItem(itemId, good, perItem)` maps any item (0 makes it count as nothing); the last mod wins.
 
 ## Reads, commands and registration
 
@@ -148,9 +195,11 @@ towns) start with no facilities. On the base game that is the 8 majors ([vanilla
 | `GoodTypes()`, `FacilityTypes()` | the catalog, sorted by id |
 | `Goods(node)`, `Deposits(node)`, `Facilities(node)`, `Facility(id)`, `FacilitySlots(node)` | one node's economy |
 | `FactionFactor(faction)` | the faction factor now |
+| `GoodForItem(itemId)` | what an item sold to a shopkeeper counts as (Items) |
 | `CaravansPerDay` | caravans a node sends a day at most (Settings) |
 
-`SetDeposit`, `SetFacilities`, `SetSlots` and `BanGood` are for `Initialize` only. `AddGoods`, `TakeGoods` and `MoveGoods` (all or nothing; moves are
+The registrations (`SetDeposit`, `SetTownDeposit`, `SetFacilities`, `SetSlots`, `SetTownSlots`, `BanGood`, `MapItem` and the catalog calls
+above) are for `Initialize` only. `AddGoods`, `TakeGoods` and `MoveGoods` (all or nothing; moves are
 instant until caravans exist) and the facility commands are for serial phases. They answer an `EconomyResult`.
 
 ## Settings

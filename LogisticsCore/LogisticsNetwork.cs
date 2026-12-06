@@ -6,9 +6,11 @@ namespace Logistics.Core;
 
 /// <summary>
 /// A node as the network is seeded with it: its id, name, kind, holder and the owners its own data allows (before the dependents' changes), and
-/// what kind of town it is (<see cref="Site"/>, which sets its facility slots; null holds none).
+/// what kind of town it is (<see cref="Site"/>, which sets its facility slots; null holds none), and the TOWN record it was placed from
+/// (<see cref="Record"/>; the economy's town tables match it, so a mod's own town of the same name is not taken for a vanilla one).
 /// </summary>
-public sealed record NodeSeed(string Id, string Name, NodeKind Kind, string? Owner, IReadOnlyList<string> AllowedOwners, TownType? Site = null);
+public sealed record NodeSeed(string Id, string Name, NodeKind Kind, string? Owner, IReadOnlyList<string> AllowedOwners, TownType? Site = null,
+    string? Record = null);
 
 /// <summary>
 /// One world's node network (docs/logistics-core.md): nodes, their owners and states, captures, the refused-flip penalty and the event queue.
@@ -75,6 +77,11 @@ public sealed class LogisticsNetwork
     public IReadOnlySet<string> NodeIds => new SortedSet<string>(_nodes.Keys, StringComparer.Ordinal);
 
     /// <summary>
+    /// Every node's seed, sorted by id.
+    /// </summary>
+    internal IEnumerable<NodeSeed> Seeds => _nodes.Values.Select(n => n.Seed);
+
+    /// <summary>
     /// The seeds of the vanilla towns (<see cref="VanillaNodes"/>): ownable towns, and nests, markers and points of interest as destroyable.
     /// </summary>
     public static IEnumerable<NodeSeed> Vanilla(IEnumerable<VanillaNode> nodes) => Vanilla(nodes, new Dictionary<string, string>());
@@ -91,10 +98,10 @@ public sealed class LogisticsNetwork
     static NodeSeed Seed(VanillaNode n, string? restoredTo)
     {
         var kind = n.Ownable ? NodeKind.Ownable : NodeKind.Destroyable;
-        if (restoredTo is null) return new NodeSeed(n.Id, n.Name, kind, n.Owner, n.AllowedOwners, n.Kind);
+        if (restoredTo is null) return new NodeSeed(n.Id, n.Name, kind, n.Owner, n.AllowedOwners, n.Kind, n.BaseRecord);
 
         var allowed = n.AllowedOwners.Append(restoredTo).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
-        return new NodeSeed(n.Id, n.Name, kind, restoredTo, allowed, n.Kind);
+        return new NodeSeed(n.Id, n.Name, kind, restoredTo, allowed, n.Kind, n.BaseRecord);
     }
 
     /// <summary>

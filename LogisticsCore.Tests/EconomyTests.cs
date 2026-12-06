@@ -18,24 +18,24 @@ public class EconomyTests
 
     static readonly NodeSeed[] Seeds =
     [
-        new(Rebirth, "Rebirth", NodeKind.Ownable, Slavers, [Slavers, Holy], TownType.Town),
-        new(Farm, "Holy Farm", NodeKind.Ownable, Holy, [Holy, Slavers], TownType.Village),
-        new(Fort, "Holy Fort", NodeKind.Ownable, Holy, [Holy, Slavers], TownType.Military),
-        new(Shark, "Shark", NodeKind.Ownable, Swamp, [Swamp, Holy], TownType.Town),
-        new(Grayflayer, "Grayflayer Village", NodeKind.Ownable, Holy, [Holy, Swamp], TownType.Village),
-        new(Den, "Beak Den", NodeKind.Destroyable, null, [], TownType.Nest),
-        new(Camp, "Bandit Camp", NodeKind.Ownable, "bandit-f", ["bandit-f"], TownType.Outpost),
+        new(Rebirth, "Rebirth", NodeKind.Ownable, Slavers, [Slavers, Holy], TownType.Town, "rebirth.rec"),
+        new(Farm, "Holy Farm", NodeKind.Ownable, Holy, [Holy, Slavers], TownType.Village, "farm.rec"),
+        new(Fort, "Holy Fort", NodeKind.Ownable, Holy, [Holy, Slavers], TownType.Military, "fort.rec"),
+        new(Shark, "Shark", NodeKind.Ownable, Swamp, [Swamp, Holy], TownType.Town, "shark.rec"),
+        new(Grayflayer, "Grayflayer Village", NodeKind.Ownable, Holy, [Holy, Swamp], TownType.Village, "grayflayer.rec"),
+        new(Den, "Beak Den", NodeKind.Destroyable, null, [], TownType.Nest, "den.rec"),
+        new(Camp, "Bandit Camp", NodeKind.Ownable, "bandit-f", ["bandit-f"], TownType.Outpost, "camp.rec"),
     ];
 
     /// <summary>
-    /// The towns' deposits, by town name.
+    /// The towns' deposits, by TOWN record.
     /// </summary>
     static readonly Dictionary<string, IReadOnlyList<string>> Deposits = new()
     {
-        ["Rebirth"] = [G("iron"), G("stone")],
-        ["Holy Farm"] = [G("grain"), G("fibre")],
-        ["Shark"] = [G("hemp"), G("grain")],
-        ["Grayflayer Village"] = [G("hemp")],
+        ["rebirth.rec"] = [G("iron"), G("stone")],
+        ["farm.rec"] = [G("grain"), G("fibre")],
+        ["shark.rec"] = [G("hemp"), G("grain")],
+        ["grayflayer.rec"] = [G("hemp")],
     };
 
     static readonly Dictionary<string, IReadOnlySet<string>> Bans = new() { [Holy] = new HashSet<string> { G("hashish") } };
@@ -147,16 +147,16 @@ public class EconomyTests
     }
 
     [Fact]
-    public void A_slot_table_by_town_name_and_a_dependents_slot_counts_replace_the_kind_of_towns_and_seeding_fills_them()
+    public void A_slot_table_by_town_record_and_a_dependents_slot_counts_replace_the_kind_of_towns_and_seeding_fills_them()
     {
         var rules = new EconomyRules();
         rules.SetSlots("a.mod", Camp, 0);
         rules.SetSlots("a.mod", Fort, 3);
         rules.SetSlots("a.mod", "town:missing", 2);
         var log = new List<string>();
-        var byName = new Dictionary<string, int> { ["Holy Farm"] = 2, ["Bandit Camp"] = 4 };
+        var byTown = new Dictionary<string, int> { ["farm.rec"] = 2, ["camp.rec"] = 4 };
 
-        var setup = EconomySetup.Build(Seeds, EconomyCatalog.Draft18, Deposits, Bans, rules, log.Add, byName);
+        var setup = EconomySetup.Build(Seeds, EconomyCatalog.Draft18, Deposits, Bans, rules, log.Add, byTown);
         var network = Network(setup);
 
         Assert.Equal(2, network.Economy.Slots(Farm));
@@ -172,10 +172,10 @@ public class EconomyTests
     [Fact]
     public void The_vanilla_slot_table_gives_each_listed_town_a_count()
     {
-        Assert.Equal(4, VanillaEconomy.SlotsByTown["Western Hive"]);
-        Assert.Equal(4, VanillaEconomy.SlotsByTown["Distant Hive Village"]);
-        Assert.Equal(3, VanillaEconomy.SlotsByTown["Shek Ruins"]);
-        Assert.Equal(3, VanillaEconomy.SlotsByTown["Swamped Lab"]);
+        Assert.Equal(4, VanillaEconomy.SlotsByTown["96293-Dialogue.mod"]); // Western Hive
+        Assert.Equal(4, VanillaEconomy.SlotsByTown["1533962-__SE world states.mod"]); // Distant Hive Village
+        Assert.Equal(3, VanillaEconomy.SlotsByTown["50992-rebirth.mod"]); // Shek Ruins
+        Assert.Equal(3, VanillaEconomy.SlotsByTown["51383-rebirth.mod"]); // Swamped Lab
         Assert.All(VanillaEconomy.SlotsByTown.Values, v => Assert.InRange(v, 0, 4));
     }
 

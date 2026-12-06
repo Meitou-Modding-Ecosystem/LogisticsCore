@@ -133,17 +133,24 @@ public sealed class EconomyCatalog
     readonly Dictionary<string, HashSet<string>> _feeds = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// A catalog of <paramref name="goods"/> and <paramref name="facilities"/>. A recipe naming a good the catalog lacks is refused.
+    /// The facility types in the order given, which the default seeding follows.
+    /// </summary>
+    readonly List<FacilityType> _order = [];
+
+    /// <summary>
+    /// A catalog of <paramref name="goods"/> and <paramref name="facilities"/>. A facility type naming a good the catalog lacks (in its output,
+    /// recipe, seeding goods, upkeep or costs) is refused.
     /// </summary>
     public EconomyCatalog(IEnumerable<GoodType> goods, IEnumerable<FacilityType> facilities)
     {
         foreach (var g in goods) _goods.Add(g.Id, g);
         foreach (var f in facilities)
         {
-            if (!_goods.ContainsKey(f.Output) || f.Inputs.SelectMany(i => i.Options).Any(o => !_goods.ContainsKey(o.Good)))
-                throw new ArgumentException($"Facility type {f.Id} names a good the catalog lacks.", nameof(facilities));
+            if (MissingGood(f) is { } missing)
+                throw new ArgumentException($"Facility type {f.Id} names {missing}, which the catalog lacks.", nameof(facilities));
 
             _facilities.Add(f.Id, f);
+            _order.Add(f);
         }
 
         foreach (var f in _facilities.Values)
@@ -166,6 +173,32 @@ public sealed class EconomyCatalog
     public IReadOnlyList<FacilityType> Facilities => [.. _facilities.Values];
 
     /// <summary>
+    /// Every facility type in the order the catalog was given them (Draft 18's, then the dependents' in registration order): the order the
+    /// default seeding places them in.
+    /// </summary>
+    public IReadOnlyList<FacilityType> FacilitiesInOrder => _order;
+
+    /// <summary>
+    /// The first good <paramref name="type"/> names that the catalog lacks; null when it has them all.
+    /// </summary>
+    public string? MissingGood(FacilityType type)
+    {
+        var named = new List<string> { type.Output };
+        named.AddRange(type.Inputs.SelectMany(i => i.Options).Select(o => o.Good));
+        named.AddRange(type.SeedOn ?? []);
+        named.AddRange((type.Upkeep ?? []).Select(u => u.Good));
+        named.AddRange((type.Build?.Others ?? []).Concat(type.Convert?.Others ?? []).Select(o => o.Good));
+        return named.FirstOrDefault(g => !_goods.ContainsKey(g));
+    }
+
+    /// <summary>
+    /// The raw goods whose deposit calls for a facility of <paramref name="type"/> in the default seeding: its <see cref="FacilityType.SeedOn"/>,
+    /// else the options of its first input.
+    /// </summary>
+    public static IReadOnlyList<string> SeedGoods(FacilityType type) =>
+        type.SeedOn ?? (type.Inputs.Count > 0 ? [.. type.Inputs[0].Options.Select(o => o.Good)] : []);
+
+    /// <summary>
     /// The good with <paramref name="id"/>; null when there is none.
     /// </summary>
     public GoodType? Good(string id) => _goods.GetValueOrDefault(id);
@@ -176,23 +209,25 @@ public sealed class EconomyCatalog
     public FacilityType? Facility(string id) => _facilities.GetValueOrDefault(id);
 
     /// <summary>
-    /// What a new facility of <paramref name="type"/> takes: <see cref="Build"/>, plus <see cref="ProcessedElectronics"/> electronics when it
-    /// makes a processed good.
+    /// What a new facility of <paramref name="type"/> takes: its own <see cref="FacilityType.Build"/> when set, else <see cref="Build"/>, plus
+    /// <see cref="ProcessedElectronics"/> electronics when it makes a processed good.
     /// </summary>
-    public BuildCost BuildFor(string type) => WithElectronics(Build, type);
+    public BuildCost BuildFor(string type) => Facility(type)?.Build ?? WithElectronics(Build, type);
 
     /// <summary>
-    /// What converting a facility to <paramref name="type"/> takes: <see cref="Convert"/>, plus <see cref="ProcessedElectronics"/> electronics
-    /// when it makes a processed good.
+    /// What converting a facility to <paramref name="type"/> takes: its own <see cref="FacilityType.Convert"/> when set, else
+    /// <see cref="Convert"/>, plus <see cref="ProcessedElectronics"/> electronics when it makes a processed good.
     /// </summary>
-    public BuildCost ConvertFor(string type) => WithElectronics(Convert, type);
+    public BuildCost ConvertFor(string type) => Facility(type)?.Convert ?? WithElectronics(Convert, type);
 
     /// <summary>
-    /// What a facility of <paramref name="type"/> takes every 7 days: <see cref="UpkeepBmat"/> building materials when it pays upkeep, and
-    /// <see cref="UpkeepElectronics"/> electronics too when it makes a processed good. Empty for one that pays none.
+    /// What a facility of <paramref name="type"/> takes every 7 days: its own <see cref="FacilityType.Upkeep"/> when set; else
+    /// <see cref="UpkeepBmat"/> building materials when it pays upkeep, and <see cref="UpkeepElectronics"/> electronics too when it makes a
+    /// processed good. Empty for one that pays none.
     /// </summary>
     public IReadOnlyList<(string Good, double Amount)> UpkeepFor(string type)
     {
+        if (Facility(type) is { Upkeep: { } own }) return [.. own.Where(u => u.Amount > 0).Select(u => (u.Good, u.Amount))];
         if (Facility(type) is not { PaysUpkeep: true }) return [];
         return MakesProcessed(type) ? [(Bmat, UpkeepBmat), (Electronics, UpkeepElectronics)] : [(Bmat, UpkeepBmat)];
     }
@@ -234,34 +269,50 @@ public sealed class EconomyCatalog
     /// </summary>
     static IEnumerable<GoodType> Draft18Goods()
     {
+        GoodType[] raw =
+        [
+            FoodGood("grain", 4), FoodGood("produce", 4), FoodGood("meat", 6), Raw("fibre", 5, FarmYield), Raw("hemp", 6, FarmYield),
+            Raw("iron", 8, MineYield), Raw("copper", 8, MineYield), Raw("stone", 3, MineYield), Raw("salvage", 20, MineYield),
+        ];
         (string Name, GoodTier Tier, double Cats)[] goods =
         [
-            ("grain", GoodTier.Raw, 4), ("produce", GoodTier.Raw, 4), ("meat", GoodTier.Raw, 6), ("fibre", GoodTier.Raw, 5),
-            ("hemp", GoodTier.Raw, 6), ("iron", GoodTier.Raw, 8), ("copper", GoodTier.Raw, 8), ("stone", GoodTier.Raw, 3),
-            ("salvage", GoodTier.Raw, 20),
             ("food", GoodTier.Processed, 10), ("fabric", GoodTier.Processed, 20), ("plating", GoodTier.Processed, 30),
             ("bmat", GoodTier.Processed, 15), ("electronics", GoodTier.Processed, 150),
             ("weapons", GoodTier.Finished, 100), ("armour", GoodTier.Finished, 100), ("medicine", GoodTier.Finished, 50),
             ("drink", GoodTier.Finished, 25), ("hashish", GoodTier.Finished, 60),
         ];
-        return goods.Select(g => new GoodType(Id(g.Name), g.Name, g.Tier, g.Cats));
+        return raw.Concat(goods.Select(g => new GoodType(Id(g.Name), g.Name, g.Tier, g.Cats)));
     }
 
     /// <summary>
-    /// The facility types: output, cap a day with both workers, inputs (units per unit made).
+    /// A raw good whose deposits yield <see cref="FoodYield"/> a day times the owner's food factor.
+    /// </summary>
+    static GoodType FoodGood(string name, double cats) => new(Id(name), name, GoodTier.Raw, cats, FoodYield, FoodDeposit: true);
+
+    /// <summary>
+    /// A raw good whose deposits yield <paramref name="perDay"/> a day times the owner's raw factor.
+    /// </summary>
+    static GoodType Raw(string name, double cats, double perDay) => new(Id(name), name, GoodTier.Raw, cats, perDay);
+
+    /// <summary>
+    /// The facility types, in the default seeding's order: output, cap a day with both workers, inputs (units per unit made). A workshop is
+    /// placed on copper or salvage; the rest on their first input.
     /// </summary>
     static IEnumerable<FacilityType> Draft18Facilities()
     {
+        yield return Type("refinery", "plating", 10, arms: false, upkeep: true, In(("iron", 1)));
+        yield return Type("mill", "bmat", 10, arms: false, upkeep: true, In(("stone", 1)), In(("copper", 0.5)));
         yield return Type("kitchen", "food", KitchenCap, arms: false, upkeep: false, In(("grain", 2), ("produce", 2.5), ("meat", 1)));
         yield return Type("brewery", "drink", 8, arms: false, upkeep: false, In(("grain", 2), ("produce", 2)));
         yield return Type("loom", "fabric", 10, arms: false, upkeep: true, In(("fibre", 1), ("hemp", 1)));
-        yield return Type("refinery", "plating", 10, arms: false, upkeep: true, In(("iron", 1)));
-        yield return Type("mill", "bmat", 10, arms: false, upkeep: true, In(("stone", 1)), In(("copper", 0.5)));
+        yield return Type("workshop", "electronics", 3, arms: false, upkeep: true, In(("copper", 1)), In(("salvage", 1))) with
+        {
+            SeedOn = [Id("copper"), Id("salvage")],
+        };
+        yield return Type("dryshed", "hashish", 6, arms: false, upkeep: true, In(("hemp", 2)));
         yield return Type("smithy", "weapons", 4, arms: true, upkeep: true, In(("plating", 1)), In(("fabric", 0.5)));
         yield return Type("armoury", "armour", 4, arms: true, upkeep: true, In(("plating", 1)), In(("fabric", 1)));
         yield return Type("clinic", "medicine", 4, arms: true, upkeep: true, In(("fabric", 1)), In(("fibre", 1), ("hemp", 1)));
-        yield return Type("workshop", "electronics", 3, arms: false, upkeep: true, In(("copper", 1)), In(("salvage", 1)));
-        yield return Type("dryshed", "hashish", 6, arms: false, upkeep: true, In(("hemp", 2)));
     }
 
     /// <summary>
@@ -283,9 +334,3 @@ public sealed class EconomyCatalog
     #endregion
 }
 
-/// <summary>
-/// What building takes: <see cref="Bmat"/> building materials, <see cref="Plating"/> metal plating, <see cref="Food"/> food and
-/// <see cref="Electronics"/> electronics from the node's stock, and between <see cref="MinDays"/> and <see cref="MaxDays"/> days before the
-/// faction factor.
-/// </summary>
-public sealed record BuildCost(double Bmat, double Plating, int MinDays, int MaxDays, double Food = 0, double Electronics = 0);

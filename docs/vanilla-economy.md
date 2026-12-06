@@ -4,7 +4,7 @@ The base game's economy as Logistics Core seeds it ([economy.md](economy.md)), t
 
 ## Deposit table
 
-35 town names, 57 nodes with deposits. Every name matched a town.
+35 town records, 57 nodes with deposits. Every record matched a placed town.
 
 ## Seeded by faction
 

@@ -14,10 +14,12 @@ public sealed record FacilitySeed(string NodeId, string Type);
 
 /// <summary>
 /// What a world's economy starts with (docs/economy.md "Seeding"): the catalog, each node's deposits and working facilities, the goods each
-/// faction bans (FACTION id to good ids), and the nodes whose slot count replaces their kind of town's (node id to slots).
+/// faction bans (FACTION id to good ids), the nodes whose slot count replaces their kind of town's (node id to slots), and the good each item
+/// sold to a shopkeeper counts as (item record id to good, docs/economy.md "Items").
 /// </summary>
 public sealed record EconomySetup(EconomyCatalog Catalog, IReadOnlyList<DepositSeed> Deposits, IReadOnlyList<FacilitySeed> Facilities,
-    IReadOnlyDictionary<string, IReadOnlySet<string>> Bans, IReadOnlyDictionary<string, int>? Slots = null)
+    IReadOnlyDictionary<string, IReadOnlySet<string>> Bans, IReadOnlyDictionary<string, int>? Slots = null,
+    IReadOnlyDictionary<string, ItemGood>? Items = null)
 {
     /// <summary>
     /// No goods, deposits or facilities.
@@ -35,64 +37,122 @@ public sealed record EconomySetup(EconomyCatalog Catalog, IReadOnlyList<DepositS
     /// </summary>
     public int SlotsOf(NodeSeed node) => Slots is not null && Slots.TryGetValue(node.Id, out int slots) ? slots : EconomyCatalog.SlotsOf(node.Site);
 
+    /// <summary>
+    /// The good <paramref name="itemId"/> sold to a shopkeeper counts as; null for an item that counts as none.
+    /// </summary>
+    public ItemGood? ItemGoodOf(string itemId) => Items?.GetValueOrDefault(itemId);
+
+    /// <summary>
+    /// This setup with <paramref name="items"/> (item record id to good) and the dependents' item mappings over them (the last for an item wins;
+    /// 0 a piece ignores the item). A mapping to a good the catalog lacks is logged and ignored.
+    /// </summary>
+    public EconomySetup WithItems(IReadOnlyDictionary<string, ItemGood> items, EconomyRules rules, Action<string> log)
+    {
+        var all = items
+            .Where(e => Catalog.Good(e.Value.Good) is not null)
+            .ToDictionary(e => e.Key, e => e.Value, StringComparer.Ordinal);
+        foreach (var rule in rules.Items)
+        {
+            if (Catalog.Good(rule.Good) is null)
+            {
+                log($"{rule.Mod}: item {rule.Item} as {rule.Good} ignored: no such good");
+                continue;
+            }
+
+            if (rule.PerItem == 0) all.Remove(rule.Item);
+            else all[rule.Item] = new ItemGood(rule.Good, rule.PerItem);
+        }
+
+        return this with { Items = all };
+    }
+
     #region Building
 
     /// <summary>
-    /// The setup of <paramref name="nodes"/>: deposits from <paramref name="depositsByName"/> (town name to good ids, the farm or mine yield each),
-    /// then the dependents' deposits; bans from <paramref name="bans"/> and the dependents'; slot counts from <paramref name="slotsByName"/> (town
-    /// name to slots), then the dependents'; facilities from the default policy (<see cref="DefaultFacilities"/>), then the dependents' lists. A rule
-    /// for a node, good or type the world lacks is logged and ignored.
+    /// The setup of <paramref name="nodes"/>: the catalog with the dependents' goods and facility types (<see cref="EconomyRules.Apply"/>);
+    /// deposits from <paramref name="depositsByTown"/> (TOWN record id to good ids, each the good's <see cref="GoodType.DepositYield"/>), then the
+    /// dependents' by town record, then by node; bans from <paramref name="bans"/> and the dependents'; slot counts from
+    /// <paramref name="slotsByTown"/> (TOWN record id to slots), then the dependents' by town record, then by node; facilities from the default
+    /// policy (<see cref="DefaultFacilities"/>), then the dependents' lists. A rule for a node, good or type the world lacks is logged and ignored.
     /// </summary>
     public static EconomySetup Build(IReadOnlyList<NodeSeed> nodes, EconomyCatalog catalog,
-        IReadOnlyDictionary<string, IReadOnlyList<string>> depositsByName, IReadOnlyDictionary<string, IReadOnlySet<string>> bans, EconomyRules rules,
-        Action<string> log, IReadOnlyDictionary<string, int>? slotsByName = null)
-        => Build(nodes, catalog, depositsByName, bans, rules, log, slotsByName, null);
+        IReadOnlyDictionary<string, IReadOnlyList<string>> depositsByTown, IReadOnlyDictionary<string, IReadOnlySet<string>> bans, EconomyRules rules,
+        Action<string> log, IReadOnlyDictionary<string, int>? slotsByTown = null)
+        => Build(nodes, catalog, depositsByTown, bans, rules, log, slotsByTown, null);
 
     /// <summary>
-    /// As above, with each owner's food deposits yielding <paramref name="foodFactorByOwner"/> times <see cref="EconomyCatalog.FoodYield"/> (1 for
-    /// an owner not listed), so every major can be given the same food margin.
+    /// As above, with each owner's food deposits (<see cref="GoodType.FoodDeposit"/>) yielding <paramref name="foodFactorByOwner"/> times their
+    /// yield (1 for an owner not listed), so every major can be given the same food margin.
     /// </summary>
     public static EconomySetup Build(IReadOnlyList<NodeSeed> nodes, EconomyCatalog catalog,
-        IReadOnlyDictionary<string, IReadOnlyList<string>> depositsByName, IReadOnlyDictionary<string, IReadOnlySet<string>> bans, EconomyRules rules,
-        Action<string> log, IReadOnlyDictionary<string, int>? slotsByName, IReadOnlyDictionary<string, double>? foodFactorByOwner)
-        => Build(nodes, catalog, depositsByName, bans, rules, log, slotsByName, foodFactorByOwner, null);
+        IReadOnlyDictionary<string, IReadOnlyList<string>> depositsByTown, IReadOnlyDictionary<string, IReadOnlySet<string>> bans, EconomyRules rules,
+        Action<string> log, IReadOnlyDictionary<string, int>? slotsByTown, IReadOnlyDictionary<string, double>? foodFactorByOwner)
+        => Build(nodes, catalog, depositsByTown, bans, rules, log, slotsByTown, foodFactorByOwner, null);
 
     /// <summary>
     /// As above, with each owner's other deposits (fibre, hemp, ores, stone, salvage) yielding <paramref name="rawFactorByOwner"/> times their
     /// usual yield (1 for an owner not listed), so each major's trade surplus can be set.
     /// </summary>
     public static EconomySetup Build(IReadOnlyList<NodeSeed> nodes, EconomyCatalog catalog,
-        IReadOnlyDictionary<string, IReadOnlyList<string>> depositsByName, IReadOnlyDictionary<string, IReadOnlySet<string>> bans, EconomyRules rules,
-        Action<string> log, IReadOnlyDictionary<string, int>? slotsByName, IReadOnlyDictionary<string, double>? foodFactorByOwner,
+        IReadOnlyDictionary<string, IReadOnlyList<string>> depositsByTown, IReadOnlyDictionary<string, IReadOnlySet<string>> bans, EconomyRules rules,
+        Action<string> log, IReadOnlyDictionary<string, int>? slotsByTown, IReadOnlyDictionary<string, double>? foodFactorByOwner,
         IReadOnlyDictionary<string, double>? rawFactorByOwner)
     {
+        catalog = rules.Apply(catalog, log);
         var byId = nodes.ToDictionary(n => n.Id, StringComparer.Ordinal);
-        var deposits = SeedDeposits(nodes, catalog, depositsByName, rules, byId, log, foodFactorByOwner, rawFactorByOwner);
+        var factors = new Factors(foodFactorByOwner, rawFactorByOwner);
+        var deposits = SeedDeposits(nodes, catalog, depositsByTown, rules, byId, log, factors);
         var allBans = SeedBans(catalog, bans, rules, log);
-        var slots = SeedSlots(nodes, slotsByName, rules, byId, log);
+        var slots = SeedSlots(nodes, slotsByTown, rules, byId, log);
         var draft = new EconomySetup(catalog, deposits, [], allBans, slots);
         var facilities = SeedFacilities(draft, nodes, rules, byId, log);
         return draft with { Facilities = facilities };
     }
 
     /// <summary>
-    /// The deposits: the table's by town name (food and other goods scaled by the owner's factors), then the dependents' (the last for a node and
-    /// good wins; 0 removes it).
+    /// The owners' yield factors: food deposits take <see cref="Food"/>, the rest <see cref="Raw"/> (1 for no owner or one not listed).
+    /// </summary>
+    sealed record Factors(IReadOnlyDictionary<string, double>? Food, IReadOnlyDictionary<string, double>? Raw)
+    {
+        /// <summary>
+        /// What one deposit of <paramref name="good"/> yields a day at a node held by <paramref name="owner"/>.
+        /// </summary>
+        public double Yield(GoodType good, string? owner) => good.DepositYield * FactorOf(good.FoodDeposit ? Food : Raw, owner);
+
+        /// <summary>
+        /// An owner's factor in a table, 1 for no owner or one not listed.
+        /// </summary>
+        static double FactorOf(IReadOnlyDictionary<string, double>? factors, string? owner) =>
+            owner is not null && factors?.TryGetValue(owner, out double f) == true ? f : 1;
+    }
+
+    /// <summary>
+    /// The deposits: the table's by TOWN record, then the dependents' by town record, then the dependents' by node (the last for a node and good
+    /// wins; 0 removes it). A deposit by town record without an amount takes the good's yield and the owner's factor.
     /// </summary>
     static List<DepositSeed> SeedDeposits(IReadOnlyList<NodeSeed> nodes, EconomyCatalog catalog,
-        IReadOnlyDictionary<string, IReadOnlyList<string>> byName, EconomyRules rules, Dictionary<string, NodeSeed> byId, Action<string> log,
-        IReadOnlyDictionary<string, double>? foodFactorByOwner, IReadOnlyDictionary<string, double>? rawFactorByOwner)
+        IReadOnlyDictionary<string, IReadOnlyList<string>> byTown, EconomyRules rules, Dictionary<string, NodeSeed> byId, Action<string> log,
+        Factors factors)
     {
         var table = new SortedDictionary<(string Node, string Good), double>();
-        foreach (var node in nodes.Where(n => n.Kind == NodeKind.Ownable))
+        var towns = nodes.Where(n => n.Kind == NodeKind.Ownable && n.Record is not null).ToLookup(n => n.Record!, StringComparer.Ordinal);
+        foreach (var (town, goods) in byTown)
         {
-            if (!byName.TryGetValue(node.Name, out var goods)) continue;
-
-            double food = FactorOf(foodFactorByOwner, node.Owner), raw = FactorOf(rawFactorByOwner, node.Owner);
-            foreach (string good in goods.Where(g => catalog.Good(g) is not null))
+            foreach (var node in towns[town])
             {
-                table[(node.Id, good)] = YieldOf(good) * (YieldOf(good) == EconomyCatalog.FoodYield ? food : raw);
+                foreach (var good in goods.Select(catalog.Good).OfType<GoodType>()) Put(table, node.Id, good.Id, factors.Yield(good, node.Owner));
             }
+        }
+
+        foreach (var rule in rules.TownDeposits)
+        {
+            if (catalog.Good(rule.Good) is not { } good || !towns.Contains(rule.Town))
+            {
+                log($"{rule.Mod}: deposit of {rule.Good} at town {rule.Town} ignored: the world has no such placed town or good");
+                continue;
+            }
+
+            foreach (var node in towns[rule.Town]) Put(table, node.Id, good.Id, rule.PerDay ?? factors.Yield(good, node.Owner));
         }
 
         foreach (var rule in rules.Deposits)
@@ -103,40 +163,38 @@ public sealed record EconomySetup(EconomyCatalog Catalog, IReadOnlyList<DepositS
                 continue;
             }
 
-            if (rule.PerDay == 0) table.Remove((rule.NodeId, rule.Good));
-            else table[(rule.NodeId, rule.Good)] = rule.PerDay;
+            Put(table, rule.NodeId, rule.Good, rule.PerDay);
         }
 
         return [.. table.Select(e => new DepositSeed(e.Key.Node, e.Key.Good, e.Value))];
     }
 
     /// <summary>
-    /// An owner's factor in a table, 1 for no owner or one not listed.
+    /// Sets a node's deposit of a good, or removes it for 0.
     /// </summary>
-    static double FactorOf(IReadOnlyDictionary<string, double>? factors, string? owner) =>
-        owner is not null && factors?.TryGetValue(owner, out double f) == true ? f : 1;
-
-    /// <summary>
-    /// A raw good's daily yield at a deposit: a food deposit's for grain, produce and meat, a mine's for ores, stone and salvage, a farm's for
-    /// fibre and hemp.
-    /// </summary>
-    public static double YieldOf(string good) => good switch
+    static void Put(SortedDictionary<(string Node, string Good), double> table, string node, string good, double perDay)
     {
-        "vanilla:grain" or "vanilla:produce" or "vanilla:meat" => EconomyCatalog.FoodYield,
-        "vanilla:iron" or "vanilla:copper" or "vanilla:stone" or "vanilla:salvage" => EconomyCatalog.MineYield,
-        _ => EconomyCatalog.FarmYield,
-    };
+        if (perDay == 0) table.Remove((node, good));
+        else table[(node, good)] = perDay;
+    }
 
     /// <summary>
-    /// The slot counts: the table's by town name, then the dependents' (the last for a node wins).
+    /// The slot counts: the table's by TOWN record, then the dependents' by town record, then by node (the last for a node wins).
     /// </summary>
-    static Dictionary<string, int> SeedSlots(IReadOnlyList<NodeSeed> nodes, IReadOnlyDictionary<string, int>? byName, EconomyRules rules,
+    static Dictionary<string, int> SeedSlots(IReadOnlyList<NodeSeed> nodes, IReadOnlyDictionary<string, int>? byTown, EconomyRules rules,
         Dictionary<string, NodeSeed> byId, Action<string> log)
     {
         var slots = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (var node in nodes.Where(n => n.Kind == NodeKind.Ownable))
+        var towns = nodes.Where(n => n.Kind == NodeKind.Ownable && n.Record is not null).ToLookup(n => n.Record!, StringComparer.Ordinal);
+        foreach (var (town, count) in byTown ?? new Dictionary<string, int>())
         {
-            if (byName is not null && byName.TryGetValue(node.Name, out int count)) slots[node.Id] = count;
+            foreach (var node in towns[town]) slots[node.Id] = count;
+        }
+
+        foreach (var rule in rules.TownSlots)
+        {
+            if (!towns.Contains(rule.Town)) log($"{rule.Mod}: slots for town {rule.Town} ignored: the world has no such placed town");
+            foreach (var node in towns[rule.Town]) slots[node.Id] = rule.Slots;
         }
 
         foreach (var rule in rules.Slots)
@@ -219,16 +277,13 @@ public sealed record EconomySetup(EconomyCatalog Catalog, IReadOnlyList<DepositS
     #region Default policy
 
     /// <summary>
-    /// The facility kinds that make arms and medicine, which every faction gets one of.
-    /// </summary>
-    static readonly string[] ArmsWork = ["vanilla:smithy", "vanilla:armoury", "vanilla:clinic"];
-
-    /// <summary>
     /// The default seeding, standing in for the town buildings placed by hand later: each held node with slots, in id order, first takes the
-    /// facilities that work its own deposits (refinery for iron, mill for stone, kitchen for grain, produce or meat, brewery for grain or produce,
-    /// loom for fibre or hemp, workshop for copper or salvage, dryshed for hemp unless its holder bans hashish), as slots and the chain rule allow;
-    /// then each faction on the production map (holding a deposit) without a smithy, armoury or clinic gets one at its first node with room
-    /// (military bases first, then towns). Factions with no deposits (bandits, minor towns) start with none, their slots free.
+    /// facilities that work its own deposits, in the catalog's order (<see cref="EconomyCatalog.FacilitiesInOrder"/>; each type that is not arms
+    /// work and whose seeding goods, <see cref="EconomyCatalog.SeedGoods"/>, include one of the node's deposits, unless its holder bans the output;
+    /// for Draft 18: refinery for iron, mill for stone, kitchen for grain, produce or meat, brewery for grain or produce, loom for fibre or hemp,
+    /// workshop for copper or salvage, dryshed for hemp), as slots and the chain rule allow; then each faction on the production map (holding a
+    /// deposit) without one of each arms work type (smithy, armoury, clinic) gets one at its first node with room (military bases first, then
+    /// towns). Factions with no deposits (bandits, minor towns) start with none, their slots free.
     /// </summary>
     public static List<FacilitySeed> DefaultFacilities(EconomySetup setup, IReadOnlyList<NodeSeed> nodes)
     {
@@ -260,7 +315,7 @@ public sealed record EconomySetup(EconomyCatalog Catalog, IReadOnlyList<DepositS
     static void PlaceArmsWork(EconomySetup setup, List<NodeSeed> nodes, Dictionary<string, List<string>> here)
     {
         var order = nodes.OrderBy(ArmsPreference).ThenBy(n => n.Id, StringComparer.Ordinal).ToList();
-        foreach (string type in ArmsWork)
+        foreach (string type in setup.Catalog.FacilitiesInOrder.Where(t => t.ArmsWork).Select(t => t.Id))
         {
             if (nodes.Any(n => here[n.Id].Contains(type))) continue;
 
@@ -274,18 +329,9 @@ public sealed record EconomySetup(EconomyCatalog Catalog, IReadOnlyList<DepositS
     /// <summary>
     /// The facilities a node's own deposits call for, in the order they are placed.
     /// </summary>
-    static IEnumerable<string> Wanted(EconomySetup setup, NodeSeed node, HashSet<string> goods)
-    {
-        bool Has(params string[] names) => names.Any(n => goods.Contains(EconomyCatalog.Id(n)));
-
-        if (Has("iron")) yield return "vanilla:refinery";
-        if (Has("stone")) yield return "vanilla:mill";
-        if (Has("grain", "produce", "meat")) yield return "vanilla:kitchen";
-        if (Has("grain", "produce")) yield return "vanilla:brewery";
-        if (Has("fibre", "hemp")) yield return "vanilla:loom";
-        if (Has("copper", "salvage")) yield return "vanilla:workshop";
-        if (Has("hemp") && !setup.IsBanned(node.Owner, "vanilla:hashish")) yield return "vanilla:dryshed";
-    }
+    static IEnumerable<string> Wanted(EconomySetup setup, NodeSeed node, HashSet<string> goods) => setup.Catalog.FacilitiesInOrder
+        .Where(t => !t.ArmsWork && EconomyCatalog.SeedGoods(t).Any(goods.Contains) && !setup.IsBanned(node.Owner, t.Output))
+        .Select(t => t.Id);
 
     /// <summary>
     /// Where arms work goes first: military bases, then towns, then the rest.

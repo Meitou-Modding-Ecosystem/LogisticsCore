@@ -101,6 +101,12 @@ public interface ILogisticsApi
     /// (docs/economy.md "Faction factor"); 1 before a world exists.
     /// </summary>
     double FactionFactor(string faction);
+
+    /// <summary>
+    /// The good an item (an ITEM, WEAPON, ARMOUR or LIMB_REPLACEMENT record id) counts as when the player sells it to a town's shopkeeper
+    /// (docs/economy.md "Items"); null for one that counts as nothing, or before a world exists.
+    /// </summary>
+    ItemGood? GoodForItem(string itemId);
 }
 
 /// <summary>
@@ -208,6 +214,78 @@ public interface ILogisticsMod
     /// only; the last mod to set a node wins. A military base still holds arms work only.
     /// </summary>
     void SetSlots(string nodeId, int slots);
+
+    /// <summary>
+    /// Sets the deposit of the raw <paramref name="good"/> at every placed town of TOWN record <paramref name="townRecord"/>: the good's
+    /// <see cref="GoodType.DepositYield"/> times the holder's factor when <paramref name="perDay"/> is null, else that many units a day (0 removes
+    /// it). Applied after the vanilla table and before <see cref="SetDeposit"/>. <c>Initialize</c> only; the last mod to set a town's good wins.
+    /// A town record no placed town uses, or a good the world lacks, is logged and ignored.
+    /// </summary>
+    void SetTownDeposit(string townRecord, string good, double? perDay = null);
+
+    /// <summary>
+    /// Sets how many facilities every placed town of TOWN record <paramref name="townRecord"/> holds. Applied after the vanilla table and before
+    /// <see cref="SetSlots"/>. <c>Initialize</c> only; the last mod to set a town wins.
+    /// </summary>
+    void SetTownSlots(string townRecord, int slots);
+
+    /// <summary>
+    /// Adds a good (docs/economy.md "Changing the catalog"): its id is <c>&lt;modId&gt;:&lt;name&gt;</c>. A raw good's
+    /// <see cref="GoodType.DepositYield"/> is what its deposits yield by default. <c>Initialize</c> only; a wrong prefix, a duplicate id, an empty
+    /// name or a negative price or yield throws.
+    /// </summary>
+    void DefineGood(GoodType good);
+
+    /// <summary>
+    /// Changes any good, vanilla or another mod's: each field of <paramref name="change"/> that is set replaces the good's (a new yield changes
+    /// every deposit of the good that takes the default). <c>Initialize</c> only; applied after every mod's new goods and types, in registration
+    /// order, so the last mod to set a field wins. A good the world lacks is logged and ignored.
+    /// </summary>
+    void ChangeGood(string goodId, GoodChange change);
+
+    /// <summary>
+    /// Adds a facility type: its id is <c>&lt;modId&gt;:&lt;name&gt;</c>, its output and recipe name goods of the catalog (a dependent's own
+    /// included). The default seeding places it after the vanilla types, on its <see cref="FacilityType.SeedOn"/> deposits (else its first
+    /// input's), unless it is arms work. <c>Initialize</c> only; a wrong prefix, a duplicate id or a cap of 0 or less throws. A type naming a good
+    /// no mod defines is logged and left out.
+    /// </summary>
+    void DefineFacilityType(FacilityType type);
+
+    /// <summary>
+    /// Changes any facility type: each field of <paramref name="change"/> that is set replaces the type's. <c>Initialize</c> only; applied in
+    /// registration order with the other recipe changes, the last mod wins. A type the world lacks is logged and ignored.
+    /// </summary>
+    void ChangeFacilityType(string facilityType, FacilityChange change);
+
+    /// <summary>
+    /// Adds an input to a facility type's recipe: one more good it needs for every unit made (any of the input's options feeds it).
+    /// <c>Initialize</c> only.
+    /// </summary>
+    void AddRecipeInput(string facilityType, RecipeInput input);
+
+    /// <summary>
+    /// Adds a way to feed input <paramref name="input"/> (counted from 0) of a facility type's recipe, tried after its others; it replaces an
+    /// option for the same good. <c>Initialize</c> only; an input the type lacks is logged and ignored.
+    /// </summary>
+    void AddRecipeOption(string facilityType, int input, RecipeOption option);
+
+    /// <summary>
+    /// Takes <paramref name="good"/> out of every input of a facility type's recipe; an input left with no option is dropped. <c>Initialize</c>
+    /// only.
+    /// </summary>
+    void RemoveRecipeOption(string facilityType, string good);
+
+    /// <summary>
+    /// Takes a facility type out of the catalog: no node starts with, builds or converts to it. <c>Initialize</c> only.
+    /// </summary>
+    void RemoveFacilityType(string facilityType);
+
+    /// <summary>
+    /// Sets what an item (an ITEM, WEAPON, ARMOUR or LIMB_REPLACEMENT record id) counts as when sold to a town's shopkeeper:
+    /// <paramref name="perItem"/> units of <paramref name="good"/> each (0 makes it count as nothing). <c>Initialize</c> only; the last mod to map
+    /// an item wins. A good the world lacks is logged and ignored.
+    /// </summary>
+    void MapItem(string itemId, string good, double perItem = 1);
 
     /// <summary>
     /// Puts goods into the node's stock (a caravan's arrival, loot, a mod's own production). Serial phases only.

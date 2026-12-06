@@ -1122,9 +1122,7 @@ public sealed class TradeRun
         {
             double tier = plan.Type == Kitchen ? 3 : PlanTier;
             var cost = plan.Convert is null ? _network.Economy.Catalog.BuildFor(plan.Type) : _network.Economy.Catalog.ConvertFor(plan.Type);
-            parts.Add((EconomyCatalog.Bmat, cost.Bmat + BuildMargin, tier));
-            parts.Add((EconomyCatalog.Plating, cost.Plating + BuildMargin, tier));
-            if (cost.Electronics > 0) parts.Add((EconomyCatalog.Electronics, cost.Electronics + BuildMargin, tier));
+            foreach (var (good, amount) in cost.Goods()) parts.Add((good, amount + BuildMargin, tier));
         }
 
         if (Owner(node) is { } owner && _muster.GetValueOrDefault(owner) == node)

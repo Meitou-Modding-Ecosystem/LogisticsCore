@@ -87,13 +87,13 @@ public sealed class LogisticsCoreEntry : IMod, ILogisticsApi, IModDependents
         Action<string> log)
     {
         var vanilla = VanillaNodes.Build(data);
-        var seeds = LogisticsNetwork.Vanilla(vanilla, VanillaEconomy.Restore(vanilla, data.Db)).ToList();
+        var seeds = LogisticsNetwork.Vanilla(vanilla, VanillaEconomy.Restore(vanilla)).ToList();
         var catalog = SquadCatalog.Build(VanillaSquads.Types(data.Db), squadRules, log);
         var nodeIds = new HashSet<string>(seeds.Select(s => s.Id), StringComparer.Ordinal);
         var garrisons = catalog.Garrisons(VanillaSquads.Garrisons(data), squadRules, nodeIds, log);
-        var economy = EconomySetup.Build(seeds, EconomyCatalog.Draft18, VanillaEconomy.DepositsByTown, VanillaEconomy.Bans(data.Db), economyRules, log,
-            VanillaEconomy.SlotsByTown, VanillaEconomy.FoodFactors(data.Db),
-            VanillaEconomy.RawFactors(data.Db));
+        var economy = EconomySetup.Build(seeds, EconomyCatalog.Draft18, VanillaEconomy.DepositsByTown, VanillaEconomy.Bans, economyRules, log,
+                VanillaEconomy.SlotsByTown, VanillaEconomy.FoodFactors, VanillaEconomy.RawFactors)
+            .WithItems(VanillaEconomy.Items(data.Db), economyRules, log);
         return new LogisticsNetwork(seeds, rules, hour, log, catalog, garrisons, economy);
     }
 
@@ -182,6 +182,9 @@ public sealed class LogisticsCoreEntry : IMod, ILogisticsApi, IModDependents
     public double FactionFactor(string faction) => _current?.Network.Economy.FactionFactor(faction) ?? 1;
 
     /// <inheritdoc />
+    public ItemGood? GoodForItem(string itemId) => _current?.Network.Economy.Setup.ItemGoodOf(itemId);
+
+    /// <inheritdoc />
     public void DependentFailed(string modId)
     {
         _rules.Remove(modId);
@@ -251,6 +254,42 @@ public sealed class LogisticsCoreEntry : IMod, ILogisticsApi, IModDependents
 
         /// <inheritdoc/>
         public void SetSlots(string nodeId, int slots) => core._economyRules.SetSlots(modId, nodeId, slots);
+
+        /// <inheritdoc />
+        public void SetTownDeposit(string townRecord, string good, double? perDay = null) =>
+            core._economyRules.SetTownDeposit(modId, townRecord, good, perDay);
+
+        /// <inheritdoc />
+        public void SetTownSlots(string townRecord, int slots) => core._economyRules.SetTownSlots(modId, townRecord, slots);
+
+        /// <inheritdoc />
+        public void DefineGood(GoodType good) => core._economyRules.DefineGood(modId, good);
+
+        /// <inheritdoc />
+        public void ChangeGood(string goodId, GoodChange change) => core._economyRules.ChangeGood(modId, goodId, change);
+
+        /// <inheritdoc />
+        public void DefineFacilityType(FacilityType type) => core._economyRules.DefineFacilityType(modId, type);
+
+        /// <inheritdoc />
+        public void ChangeFacilityType(string facilityType, FacilityChange change) =>
+            core._economyRules.ChangeFacilityType(modId, facilityType, change);
+
+        /// <inheritdoc />
+        public void AddRecipeInput(string facilityType, RecipeInput input) => core._economyRules.AddRecipeInput(modId, facilityType, input);
+
+        /// <inheritdoc />
+        public void AddRecipeOption(string facilityType, int input, RecipeOption option) =>
+            core._economyRules.AddRecipeOption(modId, facilityType, input, option);
+
+        /// <inheritdoc />
+        public void RemoveRecipeOption(string facilityType, string good) => core._economyRules.RemoveRecipeOption(modId, facilityType, good);
+
+        /// <inheritdoc />
+        public void RemoveFacilityType(string facilityType) => core._economyRules.RemoveFacilityType(modId, facilityType);
+
+        /// <inheritdoc />
+        public void MapItem(string itemId, string good, double perItem = 1) => core._economyRules.MapItem(modId, itemId, good, perItem);
 
         /// <inheritdoc />
         public EconomyResult AddGoods(string nodeId, string good, double amount) => Running.Economy.AddGoods(nodeId, good, amount);
