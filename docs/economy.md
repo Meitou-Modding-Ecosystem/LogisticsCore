@@ -39,7 +39,7 @@ their food), the Swampers 0.75. The trade it gives, from the runner's `--balance
 | Holy Nation | metal plating | fabric, drink, grain, stone, salvage, copper |
 | Slave Traders | grain and drink | fabric, metal plating, copper |
 | Shek | meat | fabric, building materials, electronics |
-| Tech Hunters | salvage (and lagoon meat) | metal plating, fabric, food |
+| Tech Hunters | lagoon meat and salvage | fabric, building materials, food |
 | Western Hive | fabric | produce, metal plating |
 | Swampers | fabric | metal plating, grain, building materials |
 | Cannibals | fabric | meat |
@@ -48,7 +48,7 @@ their food), the Swampers 0.75. The trade it gives, from the runner's `--balance
 A node that is cleared, ruined or under the refused-flip penalty digs nothing that day.
 
 The vanilla table (`VanillaEconomy.DepositsByTown`, from the node network page) gives every placed town of a listed TOWN record its goods, e.g.
-Rebirth and Admag iron and stone, Holy Farm and Slave Farm grain, Shark hemp and grain, Cannibal Village meat and fibre, Flats Lagoon salvage and
+Rebirth and Admag iron and stone, World's End salvage and iron, Holy Farm and Slave Farm grain, Shark hemp and grain, Cannibal Village meat and fibre, Flats Lagoon salvage and
 meat (the Tech Hunters' only food). 35 records, 57 base-game nodes. Every record, and every faction id of the bans and factors, is from the base
 game's own files: a town a mod adds under a vanilla name gets nothing, a mod that edits a vanilla town's record keeps its deposits. Each yield is
 the good's `DepositYield` times the holder's factor.

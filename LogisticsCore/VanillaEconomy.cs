@@ -98,7 +98,7 @@ public static class VanillaEconomy
         ["42272-Newwworld.mod"] = ["grain", "hemp"], // Swamp Village
         ["51383-rebirth.mod"] = ["stone"], // Swamped Lab
         ["96293-Dialogue.mod"] = ["fibre"], // Western Hive
-        ["49386-rebirth.mod"] = ["salvage"], // World's End
+        ["49386-rebirth.mod"] = ["salvage", "iron"], // World's End: iron for Tech Hunter plating (decided 2026-12-06)
     });
 
     /// <summary>
