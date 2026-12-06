@@ -206,6 +206,21 @@ public class RealMapTests
     }
 
     [Fact]
+    public void Market_aware_factions_buy_the_United_Cities_cheap_electronics_instead_of_building_workshops()
+    {
+        var install = GameInstall.Locate();
+        Assert.SkipWhen(install is null, "No Kenshi install.");
+
+        string Run(bool marketAware) => new TradeRun(StockReport.Load(install!, mods: false, _ => { }, TradeRun.Rules()), calibrate: false, stores: true)
+        {
+            MarketAware = marketAware,
+        }.Run(75, [75]);
+
+        Assert.Contains("gathering for workshop", Run(marketAware: false));
+        Assert.DoesNotContain("gathering for workshop", Run(marketAware: true));
+    }
+
+    [Fact]
     public void Another_seed_rolls_other_raids_and_seed_zero_rolls_the_usual_ones()
     {
         var install = GameInstall.Locate();

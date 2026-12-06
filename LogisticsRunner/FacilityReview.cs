@@ -126,7 +126,7 @@ sealed class FacilityReview(TradeRun run)
     /// </summary>
     IEnumerable<string> Makers(string good, string faction) => TradeRun.Rank
         .Select(EconomyCatalog.Id)
-        .Where(t => run.Network.Economy.Catalog.Facility(t)!.Output == good && run.Feedable(t, faction));
+        .Where(t => run.Network.Economy.Catalog.Facility(t)!.Output == good && run.Feedable(t, faction) && !run.CheapOutput(faction, t));
 
     /// <summary>
     /// Builds or converts to the facility that turns the node's spare stock into the dearest good at the node's prices, to pay with.
@@ -135,7 +135,7 @@ sealed class FacilityReview(TradeRun run)
     {
         string faction = run.Owner(node)!;
         var options = Spare(node)
-            .SelectMany(g => TradeRun.Rank.Select(EconomyCatalog.Id).Where(t => run.Eats(t, g) && run.Feedable(t, faction)))
+            .SelectMany(g => TradeRun.Rank.Select(EconomyCatalog.Id).Where(t => run.Eats(t, g) && run.Feedable(t, faction) && !run.CheapOutput(faction, t)))
             .Distinct()
             .OrderByDescending(t => run.Price(node, run.Network.Economy.Catalog.Facility(t)!.Output));
         return options.Any(t => Place(node, worst, t));
@@ -148,7 +148,7 @@ sealed class FacilityReview(TradeRun run)
     {
         string faction = run.Owner(node)!;
         var options = Spare(node)
-            .SelectMany(g => TradeRun.Rank.Select(EconomyCatalog.Id).Where(t => run.Eats(t, g) && run.Feedable(t, faction)))
+            .SelectMany(g => TradeRun.Rank.Select(EconomyCatalog.Id).Where(t => run.Eats(t, g) && run.Feedable(t, faction) && !run.CheapOutput(faction, t)))
             .Distinct();
         return options.Any(t => t != worst.Type && run.Start(faction, node, t, worst.Id));
     }

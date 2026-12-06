@@ -556,6 +556,12 @@ public sealed class TradeRun
     public bool Balance { get; init; }
 
     /// <summary>
+    /// Whether factions look at market prices before building: a facility whose output trade partners sell cheap (<see cref="Cheap"/>) is not
+    /// built; the faction buys that good and builds its next choice.
+    /// </summary>
+    public bool MarketAware { get; init; }
+
+    /// <summary>
     /// One day of the policy.
     /// </summary>
     void Day(int day)
@@ -650,6 +656,7 @@ public sealed class TradeRun
         {
             Rebuild(faction);
             if (_planned.TryGetValue(faction, out var stalled) && stalled.Type != Kitchen && WantsKitchen(faction)) _planned.Remove(faction);
+            if (_planned.TryGetValue(faction, out var priced) && CheapOutput(faction, priced.Type)) _planned.Remove(faction);
             if (_planned.TryGetValue(faction, out var plan))
             {
                 var result = plan.Convert is { } id
@@ -730,8 +737,40 @@ public sealed class TradeRun
             .FirstOrDefault();
         if (unused.Good is null) return [];
 
-        return Rank.Select(EconomyCatalog.Id).Where(t => Eats(t, unused.Good) && Feedable(t, faction));
+        return Rank.Select(EconomyCatalog.Id).Where(t => Eats(t, unused.Good) && Feedable(t, faction) && !CheapOutput(faction, t));
     }
+
+    /// <summary>
+    /// A good sells cheap when some trade partner with it to spare asks less than this share of its catalogue price, which it does once it
+    /// holds twice what it wants.
+    /// </summary>
+    public const double CheapShare = 0.5;
+
+    /// <summary>
+    /// What <paramref name="faction"/> would pay for a unit of <paramref name="good"/> from another faction: the lowest price asked at a node of a
+    /// faction it trades with that holds more than it wants; four times the catalogue price when none has any to spare.
+    /// </summary>
+    internal double MarketPrice(string faction, string good)
+    {
+        var asks = MajorNodes()
+            .Where(n => Owner(n) != faction && Relation(faction, Owner(n)!) > 0 && _network.Economy.Amount(n, good) - Wanted(n, good) > 1)
+            .Select(n => Price(n, good))
+            .ToList();
+        return asks.Count > 0 ? asks.Min() : (_network.Economy.Catalog.Good(good)?.Cats ?? 0) * MostNeed;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="good"/> sells cheap to <paramref name="faction"/> (<see cref="CheapShare"/>).
+    /// </summary>
+    internal bool Cheap(string faction, string good) =>
+        MarketPrice(faction, good) < CheapShare * (_network.Economy.Catalog.Good(good)?.Cats ?? 0);
+
+    /// <summary>
+    /// Whether a market-aware faction would rather buy what a facility of <paramref name="type"/> makes than build it (never a kitchen: food
+    /// stays home-grown).
+    /// </summary>
+    internal bool CheapOutput(string faction, string type) =>
+        MarketAware && type != Kitchen && Cheap(faction, _network.Economy.Catalog.Facility(type)!.Output);
 
     /// <summary>
     /// Units a day of a raw good a faction digs beyond its facilities' appetite that make it build an eater: a mine's output.
@@ -886,7 +925,7 @@ public sealed class TradeRun
     {
         var have = FactionNodes(faction).SelectMany(n => _network.Economy.Facilities(n)).Select(f => f.ConvertingTo ?? f.Type)
             .ToHashSet(StringComparer.Ordinal);
-        return Ends.Select(EconomyCatalog.Id).Where(t => !have.Contains(t) && Feedable(t, faction));
+        return Ends.Select(EconomyCatalog.Id).Where(t => !have.Contains(t) && Feedable(t, faction) && !CheapOutput(faction, t));
     }
 
     /// <summary>

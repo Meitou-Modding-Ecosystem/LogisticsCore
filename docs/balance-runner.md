@@ -90,6 +90,7 @@ the runner's assumptions, not Logistics Core's rules.
 | `--stores` | starts with two weeks of food at every major's node and the bmat and plating for each faction's missing chain ends and wanted kitchens, and the kitchens' electronics, at its muster |
 | `--caravans N` | caravans each node sends a day (default 2) |
 | `--balance` | ends the report with each major's goods balance: per good made, used or lost, bought, sold and piled up a day, and its exports, imports and piles |
+| `--prices` | factions check market prices before building: they skip a facility (never a kitchen) whose output a trade partner with it to spare sells for under half its catalogue price, and buy that good instead |
 | `--seed N` | rolls the raids' dice from seed N (0, the default, rolls the usual ones), to judge a balance over several runs |
 
 The base game's run: [vanilla-economy-trade.md](vanilla-economy-trade.md).
