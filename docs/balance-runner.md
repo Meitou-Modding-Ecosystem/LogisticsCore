@@ -123,7 +123,6 @@ dotnet run --project LogisticsRunner -- economy --trade --stores --raids --playe
 
 The food and raw factors ([economy.md](economy.md), "Deposits") are tuned on these runs at 2 caravans a day over seeds 0 to 2: with raids and
 stores no major collapses alone in 150 days, and `--pressure person` from day 11 for 30 days collapses 19 of the 24 faction runs (every major in
-at least one seed; the Holy Nation holds in two, Slave Traders, United Cities and the Cannibals in one), and 18 recover to half fed or more by day
-110.
+at least one seed; the Holy Nation and United Cities hold in two, Slave Traders in one), and all 19 recover to half fed or more by day 110.
 
 `LogisticsCore.Tests` (`SaveTests`) checks that a save and load mid-run gives the same hash, and that the same seed gives the same run.

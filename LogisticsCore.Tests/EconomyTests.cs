@@ -236,23 +236,34 @@ public class EconomyTests
     }
 
     [Fact]
-    public void Unpaid_upkeep_halves_output_until_paid_but_kitchens_and_breweries_pay_none()
+    public void Unpaid_upkeep_halves_output_until_paid_a_processed_good_maker_pays_electronics_too_and_kitchens_and_breweries_pay_none()
     {
         var network = Network(Setup(), hour: 7 * 24 - 1);
-        network.Economy.AddGoods(Rebirth, G("iron"), 100);
+        network.Economy.AddGoods(Rebirth, G("iron"), 300);
 
         network.AdvanceTo(7 * 24);
 
         Assert.True(Only(network, Rebirth, "refinery").Neglected);
         Assert.False(Only(network, Farm, "kitchen").Neglected);
-        Assert.Contains(network.Pending, e => e is UpkeepMissed { NodeId: Rebirth, Short: EconomyCatalog.UpkeepBmat });
+        Assert.Contains(network.Pending, e => e is UpkeepMissed { NodeId: Rebirth, Good: "vanilla:bmat", Short: EconomyCatalog.UpkeepBmat });
+        Assert.Contains(network.Pending, e => e is UpkeepMissed
+        {
+            NodeId: Rebirth,
+            Good: "vanilla:electronics",
+            Short: EconomyCatalog.UpkeepElectronics,
+        });
         network.AdvanceTo(8 * 24);
         Assert.Equal(5, Only(network, Rebirth, "refinery").MadeToday);
 
         network.Economy.AddGoods(Rebirth, G("bmat"), 100);
         network.AdvanceTo(14 * 24);
+        Assert.True(Only(network, Rebirth, "refinery").Neglected);
+
+        network.Economy.AddGoods(Rebirth, G("electronics"), 1);
+        network.AdvanceTo(21 * 24);
         Assert.False(Only(network, Rebirth, "refinery").Neglected);
-        network.AdvanceTo(15 * 24);
+        Assert.False(network.Economy.Goods(Rebirth).ContainsKey(G("electronics")));
+        network.AdvanceTo(22 * 24);
         Assert.Equal(10, Only(network, Rebirth, "refinery").MadeToday);
     }
 
@@ -291,7 +302,7 @@ public class EconomyTests
         economy.AddGoods(Grayflayer, G("bmat"), 20);
         economy.AddGoods(Grayflayer, G("plating"), 10);
         Assert.Equal(EconomyResult.NotEnoughGoods, economy.QueueFacility(Grayflayer, G("loom")));
-        economy.AddGoods(Grayflayer, G("electronics"), 2);
+        economy.AddGoods(Grayflayer, G("electronics"), EconomyCatalog.ProcessedElectronics);
         Assert.Equal(EconomyResult.Done, economy.QueueFacility(Grayflayer, G("loom")));
         Assert.Empty(economy.Goods(Grayflayer));
 
@@ -304,7 +315,7 @@ public class EconomyTests
         economy.AddGoods(Farm, G("bmat"), 10);
         economy.AddGoods(Farm, G("plating"), 5);
         Assert.Equal(EconomyResult.NotEnoughGoods, economy.ConvertFacility(kitchen, G("kitchen")));
-        economy.AddGoods(Farm, G("electronics"), 2);
+        economy.AddGoods(Farm, G("electronics"), EconomyCatalog.ProcessedElectronics);
         Assert.Equal(EconomyResult.Done, economy.ConvertFacility(kitchen, G("kitchen")));
         Assert.False(economy.Goods(Farm).ContainsKey(G("electronics")));
         Assert.Equal(new BuildCost(20, 10, 7, 14), EconomyCatalog.Draft18.BuildFor(G("smithy")));

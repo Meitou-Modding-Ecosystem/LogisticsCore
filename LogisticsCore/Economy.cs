@@ -425,7 +425,8 @@ public sealed class Economy
     /// </summary>
     bool Pay(string nodeId, BuildCost cost)
     {
-        if (Amount(nodeId, EconomyCatalog.Bmat) + Epsilon < cost.Bmat || Amount(nodeId, EconomyCatalog.Plating) + Epsilon < cost.Plating) return false;
+        if (Amount(nodeId, EconomyCatalog.Bmat) + Epsilon < cost.Bmat) return false;
+        if (Amount(nodeId, EconomyCatalog.Plating) + Epsilon < cost.Plating) return false;
         if (Amount(nodeId, EconomyCatalog.Electronics) + Epsilon < cost.Electronics) return false;
         if (FoodValue(nodeId) + Epsilon < cost.Food) return false;
 
@@ -640,19 +641,27 @@ public sealed class Economy
     }
 
     /// <summary>
-    /// Every facility that pays upkeep and is not wrecked takes <see cref="EconomyCatalog.UpkeepBmat"/> from its node: paid, it is no longer
-    /// neglected; unpaid (nothing taken), it is neglected until the next upkeep (<see cref="UpkeepMissed"/>).
+    /// Every facility that is not wrecked takes its upkeep (<see cref="EconomyCatalog.UpkeepFor"/>) from its node, all or nothing: paid, it is
+    /// no longer neglected; unpaid (nothing taken), it is neglected until the next upkeep, with an <see cref="UpkeepMissed"/> per good short.
     /// </summary>
     void PayUpkeep()
     {
         foreach (var f in _facilities.Values)
         {
-            if (f.State == FacilityState.Wrecked || Catalog.Facility(f.Type) is not { PaysUpkeep: true }) continue;
+            if (f.State == FacilityState.Wrecked) continue;
 
-            double have = Amount(f.Node, EconomyCatalog.Bmat);
-            f.Neglected = have + Epsilon < EconomyCatalog.UpkeepBmat;
-            if (!f.Neglected) Draw(f.Node, EconomyCatalog.Bmat, EconomyCatalog.UpkeepBmat);
-            else _network.Raise(new UpkeepMissed(_network.Hour, f.Node, f.Id, EconomyCatalog.Bmat, EconomyCatalog.UpkeepBmat - have));
+            var upkeep = Catalog.UpkeepFor(f.Type);
+            if (upkeep.Count == 0) continue;
+
+            var shorts = upkeep.Where(u => Amount(f.Node, u.Good) + Epsilon < u.Amount).ToList();
+            f.Neglected = shorts.Count > 0;
+            if (!f.Neglected)
+            {
+                foreach (var (good, amount) in upkeep) Draw(f.Node, good, amount);
+                continue;
+            }
+
+            foreach (var (good, amount) in shorts) _network.Raise(new UpkeepMissed(_network.Hour, f.Node, f.Id, good, amount - Amount(f.Node, good)));
         }
     }
 

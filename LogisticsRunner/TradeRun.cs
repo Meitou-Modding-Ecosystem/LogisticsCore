@@ -1150,7 +1150,7 @@ public sealed class TradeRun
         foreach (var f in _network.Economy.Facilities(node).Where(f => f.State != FacilityState.Wrecked))
         {
             var type = _network.Economy.Catalog.Facility(f.ConvertingTo ?? f.Type)!;
-            if (type.PaysUpkeep) parts.Add((EconomyCatalog.Bmat, EconomyCatalog.UpkeepBmat, 2));
+            foreach (var (good, amount) in _network.Economy.Catalog.UpkeepFor(type.Id)) parts.Add((good, amount, 2));
 
             var options = type.Inputs.Select(input => input.Options.FirstOrDefault(o => home.Contains(o.Good))
                 ?? input.Options.FirstOrDefault(o => Made(o.Good))

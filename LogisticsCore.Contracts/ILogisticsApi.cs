@@ -226,7 +226,7 @@ public interface ILogisticsMod
     EconomyResult MoveGoods(string fromNodeId, string toNodeId, string good, double amount);
 
     /// <summary>
-    /// Starts a new facility at the node, paying 20 building materials and 10 metal plating from its stock, and 2 electronics for a facility that
+    /// Starts a new facility at the node, paying 20 building materials and 10 metal plating from its stock, and 3 electronics for a facility that
     /// makes a processed good; it works after 7 to 14 days times its holder's faction factor (<see cref="FacilityStarted"/>, then
     /// <see cref="FacilityReady"/>). Refused without a free slot, against the chain rule, for a banned output, or without the goods. Serial phases
     /// only.
@@ -239,7 +239,7 @@ public interface ILogisticsMod
     EconomyResult RebuildFacility(long facilityId);
 
     /// <summary>
-    /// Converts a working facility to another type, paying 10 building materials and 5 metal plating, and 2 electronics when the new type makes a
+    /// Converts a working facility to another type, paying 10 building materials and 5 metal plating, and 3 electronics when the new type makes a
     /// processed good; it makes nothing for 4 to 7 days times the faction factor. Serial phases only.
     /// </summary>
     EconomyResult ConvertFacility(long facilityId, string facilityType);

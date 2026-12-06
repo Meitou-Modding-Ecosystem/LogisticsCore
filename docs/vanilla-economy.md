@@ -25,7 +25,7 @@ The base game's economy as Logistics Core seeds it ([economy.md](economy.md)), t
 | --- | --- | --- | --- |
 | The Holy Nation | food 39.2, plating 24 | 33,720 | armoury 1, clinic 1, mill 1, smithy 1 |
 | Western Hive | fabric 5.2, food 30.4 | 12,360 | armoury 1, brewery 2, clinic 1, smithy 1 |
-| United Cities | bmat 4, drink 16, food 45 | 38,340 | armoury 1, clinic 1, smithy 1, workshop 5 |
+| United Cities | bmat 4, drink 16, food 45 | 38,580 | armoury 1, clinic 1, smithy 1, workshop 5 |
 | Slave Traders | drink 16, food 30 | 27,960 | armoury 1, clinic 1, mill 2, smithy 1 |
 | Tech Hunters | food 15 | 24,360 | armoury 1, clinic 1, smithy 1, workshop 4 |
 | Shek Kingdom | drink 16, fabric 5.2, food 45, plating 8 | 42,720 | armoury 1, clinic 1, mill 1, smithy 1 |

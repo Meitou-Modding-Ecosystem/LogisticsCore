@@ -58,13 +58,13 @@ and Admag iron and stone, Holy Farm and Slave Farm grain, Shark hemp and grain, 
 | --- | --- | --- | --- | --- |
 | kitchen | food | 15 | 2 grain, or 2.5 produce, or 1 meat (in that order) | none |
 | brewery | drink | 8 | 2 grain or 2 produce | none |
-| loom | fabric | 10 | 1 fibre or 1 hemp | 2 bmat |
-| refinery | plating | 10 | 1 iron | 2 bmat |
-| mill | bmat | 10 | 1 stone and 0.5 copper | 2 bmat |
+| loom | fabric | 10 | 1 fibre or 1 hemp | 2 bmat, 1 electronics |
+| refinery | plating | 10 | 1 iron | 2 bmat, 1 electronics |
+| mill | bmat | 10 | 1 stone and 0.5 copper | 2 bmat, 1 electronics |
 | smithy | weapons | 4 | 1 plating and 0.5 fabric | 2 bmat |
 | armoury | armour | 4 | 1 plating and 1 fabric | 2 bmat |
 | clinic | medicine | 4 | 1 fabric and 1 fibre or hemp | 2 bmat |
-| workshop | electronics | 3 | 1 copper and 1 salvage | 2 bmat |
+| workshop | electronics | 3 | 1 copper and 1 salvage | 2 bmat, 1 electronics |
 | dryshed | hashish | 6 | 2 hemp | 2 bmat |
 
 - **Slots**: a town holds 3, a military base 2 (smithy, armoury, clinic only), a village, outpost, slave camp or prison 1; ruins, nests and points
@@ -75,8 +75,9 @@ and Admag iron and stone, Holy Farm and Slave Farm grain, Shark hemp and grain, 
   Traders ban hashish (their trade cultures). `BanGood(faction, good)` adds one.
 - **Production**, once a day per working facility in id order: up to its cap times the share of its workers ready (half that when neglected), as
   far as the node's own stock feeds every input. Inputs are taken, the output is stocked, and `FacilityInfo.MadeToday` says how much.
-- **Upkeep**, every 7th day: each facility that pays upkeep and is not wrecked takes 2 bmat from its node. Unpaid, it is neglected (half output)
-  until the next upkeep is paid (`UpkeepMissed`). Kitchens and breweries pay none, so food never waits on stone.
+- **Upkeep**, every 7th day: each facility that pays upkeep and is not wrecked takes 2 bmat from its node, and 1 electronics too when it makes a
+  processed good (loom, refinery, mill, workshop), all or nothing. Unpaid, it is neglected (half output) until the next upkeep is paid
+  (`UpkeepMissed`, one per good short). Kitchens and breweries pay none, so food never waits on stone or electronics.
 
 ## Workers
 
@@ -91,13 +92,13 @@ share ready.
 
 | Command | Takes from the node | Time | Event |
 | --- | --- | --- | --- |
-| `QueueFacility(node, type)` | 20 bmat, 10 plating (+ 2 electronics) | 7 to 14 days x faction factor | `FacilityStarted` (`From` null), then `FacilityReady` |
+| `QueueFacility(node, type)` | 20 bmat, 10 plating (+ 3 electronics) | 7 to 14 days x faction factor | `FacilityStarted` (`From` null), then `FacilityReady` |
 | `RebuildFacility(id)` (a wrecked one, in place) | 30 food, or raw food at a kitchen's rate (2 grain a food) when the food runs out | 3 to 7 days x faction factor | `FacilityStarted` (`From` its type), then `FacilityReady` |
-| `ConvertFacility(id, type)` (a working one) | 10 bmat, 5 plating (+ 2 electronics) | 4 to 7 days x faction factor | `FacilityStarted` (`From` the old type), then `FacilityReady` |
+| `ConvertFacility(id, type)` (a working one) | 10 bmat, 5 plating (+ 3 electronics) | 4 to 7 days x faction factor | `FacilityStarted` (`From` the old type), then `FacilityReady` |
 | `WreckFacility(id)` | | at once; work in progress is lost | `FacilityWrecked` |
 | `RemoveFacility(id)` | | at once; the slot is free | `FacilityRemoved` |
 
-The 2 electronics are taken only when the new type makes a processed good (kitchen, loom, refinery, mill, workshop), so electronics are worth
+The 3 electronics are taken only when the new type makes a processed good (kitchen, loom, refinery, mill, workshop), so electronics are worth
 trading for. The day count is drawn from the facility id and the hour (the same every run). Queueing and converting check the slot, the military rule, the
 chain rule and bans; a job opens with every worker back. Nothing is paid unless all the goods are there (`NotEnoughGoods`).
 

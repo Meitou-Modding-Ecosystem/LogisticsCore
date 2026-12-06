@@ -62,7 +62,13 @@ public sealed class EconomyCatalog
     /// Electronics building or converting to a facility that makes a processed good takes (Matthew, 2026-12-06: electronics must be worth
     /// having; defensive structures will want them too).
     /// </summary>
-    public const double ProcessedElectronics = 2;
+    public const double ProcessedElectronics = 3;
+
+    /// <summary>
+    /// Electronics each facility that makes a processed good and pays upkeep takes from its node every 7 days, beside its building materials
+    /// (Matthew, 2026-12-06). Kitchens pay no upkeep, so food never waits on electronics.
+    /// </summary>
+    public const double UpkeepElectronics = 1;
 
     /// <summary>
     /// What rebuilding a wrecked facility in place takes: food for the town's labour and 3 to 7 days (Matthew, 2026-12-05: every raid's damage
@@ -182,13 +188,25 @@ public sealed class EconomyCatalog
     public BuildCost ConvertFor(string type) => WithElectronics(Convert, type);
 
     /// <summary>
+    /// What a facility of <paramref name="type"/> takes every 7 days: <see cref="UpkeepBmat"/> building materials when it pays upkeep, and
+    /// <see cref="UpkeepElectronics"/> electronics too when it makes a processed good. Empty for one that pays none.
+    /// </summary>
+    public IReadOnlyList<(string Good, double Amount)> UpkeepFor(string type)
+    {
+        if (Facility(type) is not { PaysUpkeep: true }) return [];
+        return MakesProcessed(type) ? [(Bmat, UpkeepBmat), (Electronics, UpkeepElectronics)] : [(Bmat, UpkeepBmat)];
+    }
+
+    /// <summary>
     /// <paramref name="cost"/> with the electronics a facility of <paramref name="type"/> takes on top.
     /// </summary>
-    BuildCost WithElectronics(BuildCost cost, string type)
-    {
-        var output = Facility(type) is { } t ? Good(t.Output) : null;
-        return output?.Tier == GoodTier.Processed ? cost with { Electronics = cost.Electronics + ProcessedElectronics } : cost;
-    }
+    BuildCost WithElectronics(BuildCost cost, string type) =>
+        MakesProcessed(type) ? cost with { Electronics = cost.Electronics + ProcessedElectronics } : cost;
+
+    /// <summary>
+    /// Whether a facility of <paramref name="type"/> makes a processed good.
+    /// </summary>
+    bool MakesProcessed(string type) => Facility(type) is { } t && Good(t.Output)?.Tier == GoodTier.Processed;
 
     /// <summary>
     /// Whether <paramref name="type"/> may stand beside every one of <paramref name="others"/>: none of them eats its output or makes one of its
@@ -221,8 +239,8 @@ public sealed class EconomyCatalog
             ("grain", GoodTier.Raw, 4), ("produce", GoodTier.Raw, 4), ("meat", GoodTier.Raw, 6), ("fibre", GoodTier.Raw, 5),
             ("hemp", GoodTier.Raw, 6), ("iron", GoodTier.Raw, 8), ("copper", GoodTier.Raw, 8), ("stone", GoodTier.Raw, 3),
             ("salvage", GoodTier.Raw, 20),
-            ("food", GoodTier.Processed, 10), ("fabric", GoodTier.Processed, 20), ("plating", GoodTier.Processed, 30), ("bmat", GoodTier.Processed, 15),
-            ("electronics", GoodTier.Processed, 150),
+            ("food", GoodTier.Processed, 10), ("fabric", GoodTier.Processed, 20), ("plating", GoodTier.Processed, 30),
+            ("bmat", GoodTier.Processed, 15), ("electronics", GoodTier.Processed, 150),
             ("weapons", GoodTier.Finished, 100), ("armour", GoodTier.Finished, 100), ("medicine", GoodTier.Finished, 50),
             ("drink", GoodTier.Finished, 25), ("hashish", GoodTier.Finished, 60),
         ];
