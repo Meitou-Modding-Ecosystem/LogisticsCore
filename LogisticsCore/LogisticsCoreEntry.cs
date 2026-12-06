@@ -87,13 +87,15 @@ public sealed class LogisticsCoreEntry : IMod, ILogisticsApi, IModDependents
         Action<string> log)
     {
         var vanilla = VanillaNodes.Build(data);
-        var seeds = LogisticsNetwork.Vanilla(vanilla, VanillaEconomy.Restore(vanilla)).ToList();
+        var restored = VanillaEconomy.Restore(vanilla);
+        var seeds = LogisticsNetwork.Vanilla(vanilla, restored).ToList();
         var catalog = SquadCatalog.Build(VanillaSquads.Types(data.Db), squadRules, log);
         var nodeIds = new HashSet<string>(seeds.Select(s => s.Id), StringComparer.Ordinal);
         var garrisons = catalog.Garrisons(VanillaSquads.Garrisons(data), squadRules, nodeIds, log);
         var economy = EconomySetup.Build(seeds, EconomyCatalog.Draft18, VanillaEconomy.DepositsByTown, VanillaEconomy.Bans, economyRules, log,
                 VanillaEconomy.SlotsByTown, VanillaEconomy.FoodFactors, VanillaEconomy.RawFactors)
-            .WithItems(VanillaEconomy.Items(data.Db), economyRules, log);
+            .WithItems(VanillaEconomy.Items(data.Db), economyRules, log)
+            .WithEstates(VanillaEconomy.Estates(vanilla, restored), economyRules, seeds, log);
         return new LogisticsNetwork(seeds, rules, hour, log, catalog, garrisons, economy);
     }
 
@@ -185,6 +187,9 @@ public sealed class LogisticsCoreEntry : IMod, ILogisticsApi, IModDependents
     public ItemGood? GoodForItem(string itemId) => _current?.Network.Economy.Setup.ItemGoodOf(itemId);
 
     /// <inheritdoc />
+    public string? EstateParent(string nodeId) => _current?.Network.Economy.Setup.ParentOf(nodeId);
+
+    /// <inheritdoc />
     public void DependentFailed(string modId)
     {
         _rules.Remove(modId);
@@ -261,6 +266,9 @@ public sealed class LogisticsCoreEntry : IMod, ILogisticsApi, IModDependents
 
         /// <inheritdoc />
         public void SetTownSlots(string townRecord, int slots) => core._economyRules.SetTownSlots(modId, townRecord, slots);
+
+        /// <inheritdoc />
+        public void SetEstate(string nodeId, string? parentNodeId) => core._economyRules.SetEstate(modId, nodeId, parentNodeId);
 
         /// <inheritdoc />
         public void DefineGood(GoodType good) => core._economyRules.DefineGood(modId, good);

@@ -102,6 +102,40 @@ public static class VanillaEconomy
     });
 
     /// <summary>
+    /// The estate towns by TOWN record id (docs/economy.md "Estates"): farms and mines that work for the nearest town of their holder. The Slave
+    /// Traders' farms and stone camps are not estates.
+    /// </summary>
+    public static IReadOnlySet<string> EstateTowns { get; } = new SortedSet<string>(StringComparer.Ordinal)
+    {
+        "18024-Newwworld.mod", // Holy Farm
+        "18948-Newwworld.mod", // Holy Mines
+        "961-gamedata.base", // Farming Village
+    };
+
+    /// <summary>
+    /// Each estate's node id and its parent's in <paramref name="nodes"/>: every placed town of an <see cref="EstateTowns"/> record, under the nearest
+    /// ownable node of the same holder that is no estate and no ruin (a restored ruin counts for its faction). A holder with no such node keeps
+    /// its town as a node of its own.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string> Estates(IReadOnlyList<VanillaNode> nodes, IReadOnlyDictionary<string, string> restored)
+    {
+        string? Holder(VanillaNode n) => restored.GetValueOrDefault(n.Id) ?? n.Owner;
+        bool Parent(VanillaNode n) => !EstateTowns.Contains(n.BaseRecord) && (n.Kind != TownType.Ruins || restored.ContainsKey(n.Id));
+
+        var ownable = nodes.Where(n => n.Ownable && Holder(n) is not null).ToList();
+        var found = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var estate in ownable.Where(n => EstateTowns.Contains(n.BaseRecord)))
+        {
+            var parent = ownable
+                .Where(n => Holder(n) == Holder(estate) && Parent(n))
+                .MinBy(n => Vector3.Distance(n.Position, estate.Position));
+            if (parent is not null) found[estate.Id] = parent.Id;
+        }
+
+        return found;
+    }
+
+    /// <summary>
     /// The restored nodes, by FACTION record id and TOWN record id: ruins the node network page lists as new-node candidates, held by that faction
     /// from the start (docs/economy.md "Slots by town").
     /// </summary>

@@ -93,7 +93,7 @@ public static class EconomyReport
             var facilities = nodes.SelectMany(n => network.Economy.All.Where(f => f.Node == n)).ToList();
             var output = facilities.GroupBy(f => catalog.Facility(f.Type)!.Output).Select(g => (Good(g.Key), g.Sum(f => made[f.Id]) / days));
             var idle = facilities.Where(f => made[f.Id] == 0).GroupBy(f => f.Type).Select(g => (Good(g.Key), (double)g.Count()));
-            double worth = nodes.SelectMany(n => network.Economy.Goods(n)).Sum(g => g.Value * catalog.Good(g.Key)!.Cats);
+            double worth = nodes.Where(n => network.Economy.Home(n) == n).SelectMany(n => network.Economy.Goods(n)).Sum(g => g.Value * catalog.Good(g.Key)!.Cats);
             text.AppendLine($"| {factionName(faction)} | {List(output.Where(o => o.Item2 > 0))} | {N(worth)} | {List(idle)} |");
         }
 

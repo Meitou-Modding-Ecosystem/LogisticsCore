@@ -495,4 +495,94 @@ public class EconomyTests
         Assert.Equal(2, core.FacilitySlots(Fort));
         Assert.Throws<InvalidOperationException>(() => core.For("a.mod").SetDeposit(Fort, G("copper"), 1));
     }
+
+    static LogisticsNetwork EstateNetwork(EconomyRules? rules = null, List<string>? log = null) =>
+        Network(Setup().WithEstates(new Dictionary<string, string> { [Farm] = Fort }, rules ?? new EconomyRules(), Seeds, m => log?.Add(m)));
+
+    [Fact]
+    public void An_estate_digs_and_works_on_its_parents_stock_and_changes_hands_with_it()
+    {
+        var network = EstateNetwork();
+
+        network.AdvanceTo(264);
+
+        Assert.Equal(Fort, network.Economy.Home(Farm));
+        Assert.Equal(EconomyCatalog.KitchenCap, Only(network, Farm, "kitchen").MadeToday);
+        Assert.Equal(EconomyCatalog.FarmYield, network.Economy.Amount(Fort, G("fibre")));
+        Assert.Equal(network.Economy.Goods(Fort), network.Economy.Goods(Farm));
+
+        Assert.Equal(CaptureResult.Captured, network.RequestCapture(Fort, Slavers));
+        Assert.Equal(Slavers, network.Node(Farm)!.Owner);
+        Assert.Equal(Fort, network.Economy.Home(Farm));
+    }
+
+    [Fact]
+    public void An_estate_taken_on_its_own_keeps_its_own_stock_until_its_parent_follows()
+    {
+        var network = EstateNetwork();
+        network.AdvanceTo(264);
+        double fibre = network.Economy.Amount(Fort, G("fibre"));
+
+        network.RequestCapture(Farm, Slavers);
+        network.AdvanceTo(288);
+
+        Assert.Equal(Farm, network.Economy.Home(Farm));
+        Assert.Equal(fibre, network.Economy.Amount(Fort, G("fibre")));
+        Assert.Equal(EconomyCatalog.FarmYield, network.Economy.Amount(Farm, G("fibre")));
+
+        network.RequestCapture(Fort, Slavers);
+
+        Assert.Equal(fibre + EconomyCatalog.FarmYield, network.Economy.Amount(Farm, G("fibre")));
+        Assert.Equal(network.Economy.Goods(Fort), network.Economy.Goods(Farm));
+    }
+
+    [Fact]
+    public void An_estates_parent_under_the_refused_flip_penalty_stops_its_deposits()
+    {
+        var network = EstateNetwork();
+        network.AdvanceTo(264);
+        double fibre = network.Economy.Amount(Fort, G("fibre"));
+        network.AdvanceTo(270);
+
+        Assert.Equal(CaptureResult.NotAllowed, network.RequestCapture(Fort, Swamp));
+        network.AdvanceTo(288);
+
+        Assert.Equal(fibre, network.Economy.Amount(Fort, G("fibre")));
+    }
+
+    [Fact]
+    public void An_estate_saves_its_parents_stock_once()
+    {
+        var network = EstateNetwork();
+        network.AdvanceTo(300);
+        var stream = new MemoryStream();
+        NetworkSave.Write(network, [], stream);
+        stream.Position = 0;
+
+        var loaded = EstateNetwork();
+        NetworkSave.Read(loaded, stream, _ => { });
+
+        Assert.Equal(network.Economy.Goods(Fort), loaded.Economy.Goods(Fort));
+        Assert.Equal(Hash(network), Hash(loaded));
+    }
+
+    [Fact]
+    public void Dependents_set_and_clear_estates_and_a_parent_that_is_an_estate_itself_is_ignored()
+    {
+        var rules = new EconomyRules();
+        rules.SetEstate("a.mod", Grayflayer, Fort);
+        rules.SetEstate("a.mod", Farm, null);
+        rules.SetEstate("b.mod", Shark, Grayflayer);
+        rules.SetEstate("b.mod", "town:99-test", Fort);
+        var log = new List<string>();
+
+        var setup = Setup().WithEstates(new Dictionary<string, string> { [Farm] = Fort }, rules, Seeds, log.Add);
+
+        Assert.Equal(Fort, setup.ParentOf(Grayflayer));
+        Assert.Null(setup.ParentOf(Farm));
+        Assert.Null(setup.ParentOf(Shark));
+        Assert.Contains(log, m => m.Contains("town:99-test"));
+        Assert.Contains(log, m => m.Contains(Shark) && m.Contains("estate itself"));
+        Assert.Throws<ArgumentException>(() => rules.SetEstate("a.mod", Fort, Fort));
+    }
 }

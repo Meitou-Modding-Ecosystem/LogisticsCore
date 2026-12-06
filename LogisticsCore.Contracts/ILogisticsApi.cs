@@ -107,6 +107,12 @@ public interface ILogisticsApi
     /// (docs/economy.md "Items"); null for one that counts as nothing, or before a world exists.
     /// </summary>
     ItemGood? GoodForItem(string itemId);
+
+    /// <summary>
+    /// The node <paramref name="nodeId"/> is an estate of (docs/economy.md "Estates"): its deposits and facilities work on that node's stock, and it
+    /// changes hands with it. Null for a node that is no estate, or before a world exists.
+    /// </summary>
+    string? EstateParent(string nodeId);
 }
 
 /// <summary>
@@ -228,6 +234,13 @@ public interface ILogisticsMod
     /// <see cref="SetSlots"/>. <c>Initialize</c> only; the last mod to set a town wins.
     /// </summary>
     void SetTownSlots(string townRecord, int slots);
+
+    /// <summary>
+    /// Makes <paramref name="nodeId"/> an estate of <paramref name="parentNodeId"/> (docs/economy.md "Estates"), or no estate when it is null:
+    /// applied after the vanilla estates. <c>Initialize</c> only; the last mod to set a node wins. A node the world lacks, or a parent that is an
+    /// estate itself, is logged and ignored.
+    /// </summary>
+    void SetEstate(string nodeId, string? parentNodeId);
 
     /// <summary>
     /// Adds a good (docs/economy.md "Changing the catalog"): its id is <c>&lt;modId&gt;:&lt;name&gt;</c>. A raw good's

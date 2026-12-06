@@ -198,7 +198,7 @@ public sealed class LogisticsNetwork
     }
 
     /// <summary>
-    /// Hands <paramref name="node"/> to <paramref name="faction"/>; a cleared node is standing again.
+    /// Hands <paramref name="node"/> to <paramref name="faction"/>, with its estates that shared its holder; a cleared node is standing again.
     /// </summary>
     void Capture(NodeRecord node, string faction)
     {
@@ -206,7 +206,14 @@ public sealed class LogisticsNetwork
         node.Owner = faction;
         node.State = NodeState.Standing;
         _events.Add(new OwnerChanged(Hour, node.Seed.Id, from, faction));
+        foreach (var estate in Estates(node.Seed.Id).Where(e => e.Owner == from && Judge(e, faction) == CaptureResult.Captured)) Capture(estate, faction);
+        Economy.Rehome();
     }
+
+    /// <summary>
+    /// The estates of <paramref name="nodeId"/> (docs/economy.md "Estates"): they change hands with it.
+    /// </summary>
+    IEnumerable<NodeRecord> Estates(string nodeId) => _nodes.Values.Where(n => Economy.Setup.ParentOf(n.Seed.Id) == nodeId).ToList();
 
     #endregion
 

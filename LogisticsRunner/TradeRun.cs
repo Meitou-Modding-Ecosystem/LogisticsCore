@@ -233,9 +233,9 @@ public sealed class TradeRun
     {
         _madeGoods = MadeGoods();
         _homeGoods = _majors.ToDictionary(f => f, f => MadeGoods(FactionNodes(f)), StringComparer.Ordinal);
-        foreach (string n in MajorNodes())
+        foreach (string n in StockNodes())
         {
-            double food = Heads(n) * FoodPerHead * StoreDays;
+            double food = Feeds(n) * FoodPerHead * StoreDays;
             if (food > 0) _network.Economy.AddGoods(n, EconomyCatalog.Food, food);
         }
 
@@ -344,6 +344,26 @@ public sealed class TradeRun
     internal IEnumerable<string> MajorNodes() => _network.Nodes()
         .Where(n => n.Kind == NodeKind.Ownable && n.Owner is { } o && _majors.Contains(o))
         .Select(n => n.Id);
+
+    /// <summary>
+    /// The majors' nodes that keep a stock: all but the estates, whose goods are their parents' (docs/economy.md "Estates").
+    /// </summary>
+    internal IEnumerable<string> StockNodes() => MajorNodes().Where(n => Home(n) == n);
+
+    /// <summary>
+    /// The node whose stock <paramref name="node"/> works on: an estate's parent, else the node.
+    /// </summary>
+    internal string Home(string node) => _network.Economy.Home(node);
+
+    /// <summary>
+    /// A stock node and the estates working on its stock.
+    /// </summary>
+    List<string> Members(string node) => [.. MajorNodes().Where(n => Home(n) == node)];
+
+    /// <summary>
+    /// The people a stock node feeds: its own and its estates'.
+    /// </summary>
+    double Feeds(string node) => Members(node).Sum(Heads);
 
     /// <summary>
     /// The holder of a node.
@@ -601,7 +621,7 @@ public sealed class TradeRun
     /// <summary>
     /// What a faction holds and awaits of a good.
     /// </summary>
-    double Held(string faction, string good) => FactionNodes(faction).Sum(n => _network.Economy.Amount(n, good) + Inbound(n, good));
+    double Held(string faction, string good) => FactionNodes(faction).Where(n => Home(n) == n).Sum(n => _network.Economy.Amount(n, good) + Inbound(n, good));
 
     /// <summary>
     /// Adds the day's deposits to the ledger: what each standing node's deposits dug.
@@ -818,7 +838,7 @@ public sealed class TradeRun
     /// <summary>
     /// Units of a good a node wants to hold in all, as of the last shipping.
     /// </summary>
-    internal double Wanted(string node, string good) => _wanted.GetValueOrDefault((node, good));
+    internal double Wanted(string node, string good) => _wanted.GetValueOrDefault((Home(node), good));
 
     /// <summary>
     /// Whether a facility type takes <paramref name="good"/> as one of its inputs.
@@ -987,9 +1007,9 @@ public sealed class TradeRun
     /// </summary>
     void Eat()
     {
-        foreach (string node in MajorNodes())
+        foreach (string node in StockNodes())
         {
-            double need = Heads(node) * FoodPerHead;
+            double need = Feeds(node) * FoodPerHead;
             if (need <= 0) continue;
 
             double eaten = Math.Min(need, _network.Economy.Amount(node, EconomyCatalog.Food));
@@ -1007,6 +1027,7 @@ public sealed class TradeRun
     string? MusterNode(string faction) => _network.Nodes()
         .Where(n => n.Owner == faction && n.Kind == NodeKind.Ownable)
         .Select(n => n.Id)
+        .Where(n => Home(n) == n)
         .OrderBy(n => Preference(n) <= 1 ? 0 : 1)
         .ThenByDescending(n => _network.Squads.People(n).Count)
         .ThenBy(n => n, StringComparer.Ordinal)
@@ -1116,7 +1137,7 @@ public sealed class TradeRun
     /// </summary>
     void Ship(int day)
     {
-        var nodes = MajorNodes().ToList();
+        var nodes = StockNodes().ToList();
         var wants = nodes.SelectMany(Wants).ToList();
         _wanted = wants.GroupBy(w => (w.Node, w.Good)).ToDictionary(g => g.Key, g => g.Max(w => w.Upto));
         var surplus = nodes.ToDictionary(n => n, n => Surplus(n, wants, forSale: false), StringComparer.Ordinal);
@@ -1152,12 +1173,14 @@ public sealed class TradeRun
     List<Want> Wants(string node)
     {
         var parts = new List<(string Good, double Amount, double Tier)>();
-        double daily = Heads(node) * FoodPerHead;
+        var members = Members(node);
+        double daily = Feeds(node) * FoodPerHead;
         parts.Add((EconomyCatalog.Food, daily * 3, 1));
         parts.Add((EconomyCatalog.Food, daily * (FoodDays - 3), 8));
-        FacilityWants(node, parts);
-        if (_network.Economy.Facilities(node).Any(f => f.State == FacilityState.Wrecked)) parts.Add((EconomyCatalog.Food, EconomyCatalog.Rebuild.Food, 3));
-        foreach (var plan in _planned.Values.Where(p => p.Node == node))
+        foreach (string member in members) FacilityWants(member, parts);
+        foreach (string member in members.Where(m => _network.Economy.Facilities(m).Any(f => f.State == FacilityState.Wrecked)))
+            parts.Add((EconomyCatalog.Food, EconomyCatalog.Rebuild.Food, 3));
+        foreach (var plan in _planned.Values.Where(p => Home(p.Node) == node))
         {
             double tier = plan.Type == Kitchen ? 3 : PlanTier;
             var cost = plan.Convert is null ? _network.Economy.Catalog.BuildFor(plan.Type) : _network.Economy.Catalog.ConvertFor(plan.Type);
@@ -1295,7 +1318,11 @@ public sealed class TradeRun
     /// <summary>
     /// Units of a good on the way to a node.
     /// </summary>
-    double Inbound(string node, string good) => _transit.Where(t => t.Node == node && t.Good == good).Sum(t => t.Amount);
+    double Inbound(string node, string good)
+    {
+        string home = Home(node);
+        return _transit.Where(t => t.Node == home && t.Good == good).Sum(t => t.Amount);
+    }
 
     /// <summary>
     /// Ships up to <paramref name="want"/> of a good to a node from the best sources: its own faction's nearest first; then (unless
@@ -1368,7 +1395,7 @@ public sealed class TradeRun
 
         double cats = _network.Economy.Catalog.Good(good)?.Cats ?? 0;
         double held = _network.Economy.Amount(node, good) + Inbound(node, good);
-        return cats * Need(held, _wanted.GetValueOrDefault((node, good)));
+        return cats * Need(held, Wanted(node, good));
     }
 
     /// <summary>

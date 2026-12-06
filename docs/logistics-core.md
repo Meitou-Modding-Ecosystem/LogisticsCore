@@ -34,7 +34,7 @@ public void Initialize(ModContext c)
 
 - `For(modId)` gives the dependent's handle. Ids it registers are `<modId>:<name>`; a wrong prefix or a duplicate throws.
 - `AllowOwner`, `DisallowOwner`, `Subscribe`, `DefineSquadType`, `SetSquadValue`, `SetGarrison` and the economy registrations (`SetDeposit`,
-  `SetTownDeposit`, `SetFacilities`, `SetSlots`, `SetTownSlots`, `BanGood`, `MapItem`, `DefineGood`, `ChangeGood`, `DefineFacilityType`,
+  `SetTownDeposit`, `SetFacilities`, `SetSlots`, `SetTownSlots`, `SetEstate`, `BanGood`, `MapItem`, `DefineGood`, `ChangeGood`, `DefineFacilityType`,
   `ChangeFacilityType`, `AddRecipeInput`, `AddRecipeOption`, `RemoveRecipeOption`, `RemoveFacilityType`) are for `Initialize` only: the first world built closes registration and they throw after. A dependent whose `Initialize` fails loses them all (`IModDependents.DependentFailed`).
 - `RequestCapture`, the squad commands (`AddPeople`, `KnockOut`, `Kill`, `Move`, `SetTier`) and the economy commands (`AddGoods`, `TakeGoods`,
   `MoveGoods`, `QueueFacility`, `RebuildFacility`, `ConvertFacility`, `WreckFacility`, `RemoveFacility`, `HitWorkers`) are for a serial phase of

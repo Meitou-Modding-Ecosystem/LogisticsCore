@@ -554,6 +554,7 @@ public sealed class RaidRun
     double Spoils(string node, int day, string? home)
     {
         double total = 0;
+        if (_run.Home(node) != node) return 0; // an estate keeps no stores of its own
         foreach (var (good, amount) in _run.Network.Economy.Goods(node).ToList())
         {
             double take = Math.Min(amount * SpoilsShare, SpoilsCap);

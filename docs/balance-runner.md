@@ -56,7 +56,9 @@ Runs the real map's economy under `TradeRun`, a stand-in for War Orchestration a
 the runner's assumptions, not Logistics Core's rules.
 
 - **People:** every major feeds 600 people (0.1 food a head a day), split across its nodes by their resident tables, so mods that change town
-  sizes don't change the balance; levies eat one each, and a resident who dies takes their share.
+  sizes don't change the balance; levies eat one each, and a resident who dies takes their share. An estate's people eat at its parent, and
+  its facilities' wants and planned builds are its parent's: caravans and barter run between the nodes that keep a stock ([economy.md](economy.md),
+  "Estates"), and a won raid on an estate takes no spoils.
 - **Wants, by tier:** 1 food for 3 days; 2 building materials for upkeep; 3 kitchen inputs, rebuild food and a planned kitchen's goods; 4 the
   other facilities' inputs for 3 days, by facility rank (kitchen, mill, refinery, loom, smithy, armoury, brewery, clinic, workshop, dryshed), none
   for a facility whose other input can't be had; 4.9 the muster's reserve of building goods for the faction's next builds (kept from other
@@ -123,7 +125,7 @@ dotnet run --project LogisticsRunner -- economy --trade --stores --raids --playe
   week while trade starts, so judge collapse with stores.
 
 The food and raw factors ([economy.md](economy.md), "Deposits") are tuned on these runs at 2 caravans a day over seeds 0 to 2: with raids and
-stores no major collapses alone in 150 days, and `--pressure person` from day 11 for 30 days collapses 19 of the 24 faction runs (every major in
-at least one seed; the Holy Nation and United Cities hold in two, Slave Traders in one), and all 19 recover to half fed or more by day 110.
+stores no major collapses alone in 150 days, and `--pressure person` from day 11 for 30 days collapses 20 of the 24 faction runs (every major but
+the United Cities in at least one seed; the Holy Nation holds in one), and all 20 recover to half fed or more by day 110.
 
 `LogisticsCore.Tests` (`SaveTests`) checks that a save and load mid-run gives the same hash, and that the same seed gives the same run.

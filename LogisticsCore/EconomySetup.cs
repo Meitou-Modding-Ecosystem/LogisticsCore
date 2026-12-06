@@ -15,11 +15,12 @@ public sealed record FacilitySeed(string NodeId, string Type);
 /// <summary>
 /// What a world's economy starts with (docs/economy.md "Seeding"): the catalog, each node's deposits and working facilities, the goods each
 /// faction bans (FACTION id to good ids), the nodes whose slot count replaces their kind of town's (node id to slots), and the good each item
-/// sold to a shopkeeper counts as (item record id to good, docs/economy.md "Items").
+/// sold to a shopkeeper counts as (item record id to good, docs/economy.md "Items"), and the estates (estate node id to its parent's,
+/// docs/economy.md "Estates").
 /// </summary>
 public sealed record EconomySetup(EconomyCatalog Catalog, IReadOnlyList<DepositSeed> Deposits, IReadOnlyList<FacilitySeed> Facilities,
     IReadOnlyDictionary<string, IReadOnlySet<string>> Bans, IReadOnlyDictionary<string, int>? Slots = null,
-    IReadOnlyDictionary<string, ItemGood>? Items = null)
+    IReadOnlyDictionary<string, ItemGood>? Items = null, IReadOnlyDictionary<string, string>? Estates = null)
 {
     /// <summary>
     /// No goods, deposits or facilities.
@@ -43,6 +44,11 @@ public sealed record EconomySetup(EconomyCatalog Catalog, IReadOnlyList<DepositS
     public ItemGood? ItemGoodOf(string itemId) => Items?.GetValueOrDefault(itemId);
 
     /// <summary>
+    /// The node <paramref name="nodeId"/> is an estate of; null for one that is no estate.
+    /// </summary>
+    public string? ParentOf(string nodeId) => Estates?.GetValueOrDefault(nodeId);
+
+    /// <summary>
     /// This setup with <paramref name="items"/> (item record id to good) and the dependents' item mappings over them (the last for an item wins;
     /// 0 a piece ignores the item). A mapping to a good the catalog lacks is logged and ignored.
     /// </summary>
@@ -64,6 +70,38 @@ public sealed record EconomySetup(EconomyCatalog Catalog, IReadOnlyList<DepositS
         }
 
         return this with { Items = all };
+    }
+
+    /// <summary>
+    /// This setup with <paramref name="estates"/> (estate node id to parent node id) and the dependents' estate links over them (the last for a node
+    /// wins; a null parent makes it no estate). A link naming a node the world lacks, or to a parent that is an estate itself, is logged and
+    /// ignored.
+    /// </summary>
+    public EconomySetup WithEstates(IReadOnlyDictionary<string, string> estates, EconomyRules rules, IReadOnlyList<NodeSeed> nodes, Action<string> log)
+    {
+        var ids = nodes.Select(n => n.Id).ToHashSet(StringComparer.Ordinal);
+        var all = estates
+            .Where(e => ids.Contains(e.Key) && ids.Contains(e.Value))
+            .ToDictionary(e => e.Key, e => e.Value, StringComparer.Ordinal);
+        foreach (var rule in rules.Estates)
+        {
+            if (!ids.Contains(rule.NodeId) || rule.Parent is { } p && !ids.Contains(p))
+            {
+                log($"{rule.Mod}: estate {rule.NodeId} of {rule.Parent} ignored: the world has no such node");
+                continue;
+            }
+
+            if (rule.Parent is null) all.Remove(rule.NodeId);
+            else all[rule.NodeId] = rule.Parent;
+        }
+
+        foreach (string chained in all.Where(e => all.ContainsKey(e.Value)).Select(e => e.Key).ToList())
+        {
+            log($"estate {chained} of {all[chained]} ignored: its parent is an estate itself");
+            all.Remove(chained);
+        }
+
+        return this with { Estates = all };
     }
 
     #region Building

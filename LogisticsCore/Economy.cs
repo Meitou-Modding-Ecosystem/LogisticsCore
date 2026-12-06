@@ -72,14 +72,24 @@ public sealed class Economy
     /// </summary>
     public IReadOnlyDictionary<string, double> Goods(string nodeId)
     {
-        if (!_stock.TryGetValue(nodeId, out var goods)) return new Dictionary<string, double>();
+        if (!_stock.TryGetValue(Home(nodeId), out var goods)) return new Dictionary<string, double>();
         return new SortedDictionary<string, double>(goods, StringComparer.Ordinal);
     }
 
     /// <summary>
     /// How much of <paramref name="good"/> the node holds.
     /// </summary>
-    public double Amount(string nodeId, string good) => _stock.TryGetValue(nodeId, out var goods) ? goods.GetValueOrDefault(good) : 0;
+    public double Amount(string nodeId, string good) => _stock.TryGetValue(Home(nodeId), out var goods) ? goods.GetValueOrDefault(good) : 0;
+
+    /// <summary>
+    /// The node whose stock <paramref name="nodeId"/> works on: an estate's parent while both have the same holder (docs/economy.md "Estates"),
+    /// else the node itself.
+    /// </summary>
+    public string Home(string nodeId)
+    {
+        if (Setup.ParentOf(nodeId) is not { } parent) return nodeId;
+        return _network.Node(parent)?.Owner is { } owner && owner == _network.Node(nodeId)?.Owner ? parent : nodeId;
+    }
 
     /// <summary>
     /// Puts <paramref name="amount"/> of a good into the node's stock (a caravan's arrival, loot, a mod's own production).
@@ -131,17 +141,41 @@ public sealed class Economy
     /// <summary>
     /// Adds to a node's stock.
     /// </summary>
-    void Put(string nodeId, string good, double amount)
+    void Put(string nodeId, string good, double amount) => PutAt(Home(nodeId), good, amount);
+
+    /// <summary>
+    /// Adds to the stock kept under <paramref name="key"/>.
+    /// </summary>
+    void PutAt(string key, string good, double amount)
     {
-        if (!_stock.TryGetValue(nodeId, out var goods)) _stock[nodeId] = goods = new SortedDictionary<string, double>(StringComparer.Ordinal);
+        if (!_stock.TryGetValue(key, out var goods)) _stock[key] = goods = new SortedDictionary<string, double>(StringComparer.Ordinal);
         goods[good] = goods.GetValueOrDefault(good) + amount;
     }
+
+    /// <summary>
+    /// Moves each estate's own stock into its parent's once they share a holder again (after a capture or a load).
+    /// </summary>
+    internal void Rehome()
+    {
+        foreach (string key in _stock.Keys.Where(k => Home(k) != k).ToList())
+        {
+            foreach (var (good, amount) in _stock[key]) PutAt(Home(key), good, amount);
+            _stock.Remove(key);
+        }
+    }
+
+    /// <summary>
+    /// The stock kept under the node's own id (saved per node, so an estate's parent's stock is saved once).
+    /// </summary>
+    internal IReadOnlyDictionary<string, double> OwnGoods(string nodeId) =>
+        _stock.TryGetValue(nodeId, out var goods) ? goods : new Dictionary<string, double>();
 
     /// <summary>
     /// Takes from a node's stock, which has enough; an amount left below <see cref="Epsilon"/> is dropped.
     /// </summary>
     void Draw(string nodeId, string good, double amount)
     {
+        nodeId = Home(nodeId);
         var goods = _stock[nodeId];
         double left = goods[good] - amount;
         if (left < Epsilon) goods.Remove(good);
@@ -174,14 +208,15 @@ public sealed class Economy
     }
 
     /// <summary>
-    /// Each deposit adds its day's yield to its node, unless the node is cleared or ruined, or under the refused-flip penalty (its passive yields
-    /// are off).
+    /// Each deposit adds its day's yield to its node (an estate's to its parent), unless the node is cleared or ruined, or it or its parent is
+    /// under the refused-flip penalty (its passive yields are off).
     /// </summary>
     void Dig()
     {
         foreach (var (nodeId, list) in _deposits)
         {
             if (_network.Node(nodeId) is not { State: NodeState.Standing } || _network.IsPenalized(nodeId)) continue;
+            if (_network.IsPenalized(Home(nodeId))) continue;
 
             foreach (var d in list) Put(nodeId, d.Good, d.PerDay);
         }
@@ -749,7 +784,7 @@ public sealed class Economy
     /// </summary>
     internal void RestoreGoods(string nodeId, string good, double amount)
     {
-        if (amount >= Epsilon) Put(nodeId, good, amount);
+        if (amount >= Epsilon) PutAt(nodeId, good, amount);
     }
 
     /// <summary>

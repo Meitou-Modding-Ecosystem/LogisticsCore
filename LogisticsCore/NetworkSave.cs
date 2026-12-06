@@ -58,7 +58,7 @@ public static class NetworkSave
         ["state"] = node.State.ToString(),
         ["penaltyUntil"] = node.PenaltyUntil,
         ["people"] = new JsonArray([.. people.Select(PersonJson)]),
-        ["goods"] = new JsonObject(economy.Goods(node.Seed.Id).Select(g => KeyValuePair.Create(g.Key, (JsonNode?)g.Value))),
+        ["goods"] = new JsonObject(economy.OwnGoods(node.Seed.Id).Select(g => KeyValuePair.Create(g.Key, (JsonNode?)g.Value))),
         ["facilities"] = new JsonArray([.. facilities.Select(FacilityJson)]),
     };
 
@@ -136,6 +136,7 @@ public static class NetworkSave
             RestoreFacilities(network.Economy, id, entry["facilities"]?.AsArray() ?? [], log);
         }
 
+        network.Economy.Rehome();
         return kept;
     }
 

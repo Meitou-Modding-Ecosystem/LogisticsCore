@@ -114,6 +114,29 @@ public class RealMapTests
     }
 
     [Fact]
+    public void Holy_Farms_Holy_Mines_and_the_Farming_Village_are_estates_of_their_holders_nearest_town()
+    {
+        var install = GameInstall.Locate();
+        Assert.SkipWhen(install is null, "No Kenshi install.");
+
+        var map = StockReport.Load(install!, mods: false, _ => { }, TradeRun.Rules());
+        var setup = map.Network.Economy.Setup;
+        var estates = map.Network.Nodes().Where(n => setup.ParentOf(n.Id) is not null).ToList();
+
+        Assert.Equal(6, estates.Count(n => n.Name == "Holy Farm"));
+        Assert.Equal(5, estates.Count(n => n.Name == "Holy Mines"));
+        Assert.Contains(estates, n => n.Name == "Farming Village");
+        Assert.DoesNotContain(estates, n => n.Name.StartsWith("Slave Farm", StringComparison.Ordinal) || n.Name.Contains("Stone Camp"));
+        Assert.All(estates, e =>
+        {
+            var parent = map.Network.Node(setup.ParentOf(e.Id)!)!;
+            Assert.Equal(e.Owner, parent.Owner);
+            Assert.Null(setup.ParentOf(parent.Id));
+            Assert.Equal(parent.Id, map.Network.Economy.Home(e.Id));
+        });
+    }
+
+    [Fact]
     public void With_raids_and_shocks_no_major_collapses_alone_in_ninety_days_and_the_report_repeats()
     {
         var install = GameInstall.Locate();

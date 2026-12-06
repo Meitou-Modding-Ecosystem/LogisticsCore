@@ -132,6 +132,18 @@ Restored nodes (`VanillaEconomy.Restored`) are ruins the node network page lists
 (of several towns placed from the record, the one nearest the faction's towns): Shek Ruins (grain, fibre), Old Frontlines (iron, and meat from its hunters) and Empty Ruins (none)
 for the Shek, Swamped Lab (stone) for the Swampers.
 
+## Estates
+
+An estate is a farm or mine that works for a town: its deposits dig into the town's stock and its facilities draw from and fill that stock, so
+`Goods`, `AddGoods` and `TakeGoods` at an estate act on its parent's. It changes hands with its parent (a capture of the parent takes the
+estates that shared its holder) and digs nothing while it is cleared or ruined, or it or its parent is under the refused-flip penalty. An estate
+taken on its own keeps a stock of its own until its parent's holder takes it back; the save writes each stock once, under the node that keeps it.
+
+The vanilla estates (`VanillaEconomy.EstateTowns`, by TOWN record id) are every Holy Farm, Holy Mines and the Farming Village, each under the
+nearest town or base of its holder that is no estate and no ruin (a restored ruin counts); the Slave Traders' farms and stone camps are towns of
+their own. `SetEstate(nodeId, parentNodeId)` makes a node an estate (null: none), after the vanilla ones; the last mod to set a node wins, and a
+parent that is an estate itself is logged and ignored. `EstateParent(nodeId)` reads it.
+
 ## Seeding
 
 What a new world starts with (`EconomySetup.Build`): the catalog with the dependents' changes (below); the deposit table, then the dependents'
@@ -163,7 +175,7 @@ resources this way without replacing Logistics Core's tables.
 | `AddRecipeOption(typeId, input, RecipeOption)` | one more way to feed an input, tried after the others (e.g. fish for the kitchen) |
 | `RemoveRecipeOption(typeId, good)` | the good feeds no input of the type; an input left empty goes |
 | `RemoveFacilityType(typeId)` | no node starts with, builds or converts to it |
-| `SetTownDeposit`, `SetTownSlots`, `SetDeposit`, `SetSlots`, `SetFacilities`, `BanGood` | where goods come from and what stands where (above) |
+| `SetTownDeposit`, `SetTownSlots`, `SetDeposit`, `SetSlots`, `SetFacilities`, `SetEstate`, `BanGood` | where goods come from and what stands where (above) |
 | `MapItem(itemId, good, perItem)` | what an item sold to a shopkeeper counts as (below) |
 
 - New goods and types apply first, then every change in registration order, so a mod can change what a mod loaded after it defines; the last mod
@@ -196,9 +208,10 @@ Items from mods count by the same kinds. `MapItem(itemId, good, perItem)` maps a
 | `Goods(node)`, `Deposits(node)`, `Facilities(node)`, `Facility(id)`, `FacilitySlots(node)` | one node's economy |
 | `FactionFactor(faction)` | the faction factor now |
 | `GoodForItem(itemId)` | what an item sold to a shopkeeper counts as (Items) |
+| `EstateParent(node)` | the town an estate works for (Estates) |
 | `CaravansPerDay` | caravans a node sends a day at most (Settings) |
 
-The registrations (`SetDeposit`, `SetTownDeposit`, `SetFacilities`, `SetSlots`, `SetTownSlots`, `BanGood`, `MapItem` and the catalog calls
+The registrations (`SetDeposit`, `SetTownDeposit`, `SetFacilities`, `SetSlots`, `SetTownSlots`, `SetEstate`, `BanGood`, `MapItem` and the catalog calls
 above) are for `Initialize` only. `AddGoods`, `TakeGoods` and `MoveGoods` (all or nothing; moves are
 instant until caravans exist) and the facility commands are for serial phases. They answer an `EconomyResult`.
 

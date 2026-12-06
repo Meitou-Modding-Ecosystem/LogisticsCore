@@ -42,6 +42,11 @@ public sealed class EconomyRules
     internal sealed record ItemRule(string Mod, string Item, string Good, double PerItem);
 
     /// <summary>
+    /// A node made an estate of <see cref="Parent"/>, or (a null parent) no estate.
+    /// </summary>
+    internal sealed record EstateRule(string Mod, string NodeId, string? Parent);
+
+    /// <summary>
     /// The deposits in registration order.
     /// </summary>
     readonly List<DepositRule> _deposits = [];
@@ -60,6 +65,11 @@ public sealed class EconomyRules
     /// The item mappings in registration order.
     /// </summary>
     readonly List<ItemRule> _items = [];
+
+    /// <summary>
+    /// The estate links in registration order.
+    /// </summary>
+    readonly List<EstateRule> _estates = [];
 
     /// <summary>
     /// The catalog edits in registration order.
@@ -169,6 +179,18 @@ public sealed class EconomyRules
         if (!double.IsFinite(perItem) || perItem < 0) throw new ArgumentOutOfRangeException(nameof(perItem), perItem, "Must be 0 or more.");
 
         _items.Add(new ItemRule(mod, item, good, perItem));
+    }
+
+    /// <summary>
+    /// Records that <paramref name="nodeId"/> is an estate of <paramref name="parent"/>, or no estate when it is null.
+    /// </summary>
+    public void SetEstate(string mod, string nodeId, string? parent)
+    {
+        Open();
+        ArgumentException.ThrowIfNullOrEmpty(nodeId);
+        if (parent == nodeId) throw new ArgumentException("A node can't be its own estate.", nameof(parent));
+
+        _estates.Add(new EstateRule(mod, nodeId, parent));
     }
 
     /// <summary>
@@ -317,6 +339,7 @@ public sealed class EconomyRules
         _townDeposits.RemoveAll(d => d.Mod == mod);
         _townSlots.RemoveAll(s => s.Mod == mod);
         _items.RemoveAll(i => i.Mod == mod);
+        _estates.RemoveAll(e => e.Mod == mod);
         _edits.RemoveAll(e => e.Mod == mod);
     }
 
@@ -354,6 +377,11 @@ public sealed class EconomyRules
     /// The item mappings in registration order.
     /// </summary>
     internal IReadOnlyList<ItemRule> Items => _items;
+
+    /// <summary>
+    /// The estate links in registration order.
+    /// </summary>
+    internal IReadOnlyList<EstateRule> Estates => _estates;
 
     /// <summary>
     /// A catalog edit as the log names it.
