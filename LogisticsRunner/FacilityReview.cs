@@ -3,7 +3,7 @@ using Logistics.Core;
 namespace Logistics.Runner;
 
 /// <summary>
-/// The 15-day review of each major's nodes (Matthew, 2026-12-05): a node whose facilities have gone short of inputs while nothing at it was built
+/// The 15-day review of each major's nodes (decided 2026-12-05): a node whose facilities have gone short of inputs while nothing at it was built
 /// or changed for <see cref="Every"/> days changes one of them, in line with its faction's needs. When the missing input is on offer somewhere
 /// (trade could fill it, but the node couldn't pay), it builds or converts to a facility that turns its spare stock into a dearer good to pay
 /// with; when nobody offers it, it makes the input itself; failing both, it turns its most starved facility into one that eats its spare stock.

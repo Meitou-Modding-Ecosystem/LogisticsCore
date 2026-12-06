@@ -48,7 +48,7 @@ public sealed class TradeRun
     public const double FoodPerHead = 0.1;
 
     /// <summary>
-    /// People every major feeds at the start, whatever its towns' resident tables hold (Matthew, 2026-12-05: balance over headcount, and mods
+    /// People every major feeds at the start, whatever its towns' resident tables hold (decided 2026-12-05: balance over headcount, and mods
     /// change town sizes). Each node feeds its share of its faction's starting residents; residents who die take their share with them.
     /// </summary>
     public const double PeoplePerMajor = 600;

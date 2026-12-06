@@ -59,19 +59,19 @@ public sealed class EconomyCatalog
     public static readonly BuildCost Build = new(20, 10, 7, 14);
 
     /// <summary>
-    /// Electronics building or converting to a facility that makes a processed good takes (Matthew, 2026-12-06: electronics must be worth
+    /// Electronics building or converting to a facility that makes a processed good takes (decided 2026-12-06: electronics must be worth
     /// having; defensive structures will want them too).
     /// </summary>
     public const double ProcessedElectronics = 3;
 
     /// <summary>
     /// Electronics each facility that makes a processed good and pays upkeep takes from its node every 7 days, beside its building materials
-    /// (Matthew, 2026-12-06). Kitchens pay no upkeep, so food never waits on electronics.
+    /// (decided 2026-12-06). Kitchens pay no upkeep, so food never waits on electronics.
     /// </summary>
     public const double UpkeepElectronics = 1;
 
     /// <summary>
-    /// What rebuilding a wrecked facility in place takes: food for the town's labour and 3 to 7 days (Matthew, 2026-12-05: every raid's damage
+    /// What rebuilding a wrecked facility in place takes: food for the town's labour and 3 to 7 days (decided 2026-12-05: every raid's damage
     /// can be undone with food, so a collapse is never permanent).
     /// </summary>
     public static readonly BuildCost Rebuild = new(0, 0, 3, 7, Food: 30);
