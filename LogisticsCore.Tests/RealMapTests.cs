@@ -170,7 +170,7 @@ public class RealMapTests
     }
 
     [Fact]
-    public void Each_major_sells_goods_and_buys_others_and_the_Holy_Nation_sells_its_steel_instead_of_piling_it()
+    public void Each_major_sells_goods_and_buys_others_and_the_Holy_Nation_sells_its_plating_instead_of_piling_it()
     {
         var install = GameInstall.Locate();
         Assert.SkipWhen(install is null, "No Kenshi install.");
@@ -188,8 +188,8 @@ public class RealMapTests
             Assert.True(row.Success, $"{major}: {balance}");
             if (major == "The Holy Nation")
             {
-                Assert.StartsWith("steel", row.Groups[1].Value);
-                Assert.DoesNotContain("steel", row.Groups[3].Value);
+                Assert.StartsWith("plating", row.Groups[1].Value);
+                Assert.DoesNotContain("plating", row.Groups[3].Value);
             }
         }
     }

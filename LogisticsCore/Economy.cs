@@ -323,7 +323,7 @@ public sealed class Economy
     #region Building
 
     /// <summary>
-    /// Starts a new facility of <paramref name="type"/> at the node, paying <see cref="EconomyCatalog.Build"/> from its stock; it works after the
+    /// Starts a new facility of <paramref name="type"/> at the node, paying <see cref="EconomyCatalog.BuildFor"/> from its stock; it works after the
     /// build days times its holder's faction factor (<see cref="FacilityStarted"/>, later <see cref="FacilityReady"/>).
     /// </summary>
     public EconomyResult QueueFacility(string nodeId, string type)
@@ -331,10 +331,12 @@ public sealed class Economy
         if (!_network.TryGet(nodeId, out var node)) return EconomyResult.UnknownNode;
         if (Catalog.Facility(type) is not { } t) return EconomyResult.UnknownFacilityType;
         if (Placement(node, t, Here(nodeId).Select(f => f.Type)) is { } refused) return refused;
-        if (!Pay(nodeId, EconomyCatalog.Build)) return EconomyResult.NotEnoughGoods;
+
+        var cost = Catalog.BuildFor(t.Id);
+        if (!Pay(nodeId, cost)) return EconomyResult.NotEnoughGoods;
 
         var facility = NewFacility(nodeId, type, FacilityState.Building);
-        Start(facility, node.Owner, EconomyCatalog.Build, from: null);
+        Start(facility, node.Owner, cost, from: null);
         return EconomyResult.Done;
     }
 
@@ -355,7 +357,7 @@ public sealed class Economy
     }
 
     /// <summary>
-    /// Converts a working facility to <paramref name="type"/>, paying <see cref="EconomyCatalog.Convert"/>; it makes nothing until the conversion's
+    /// Converts a working facility to <paramref name="type"/>, paying <see cref="EconomyCatalog.ConvertFor"/>; it makes nothing until the conversion's
     /// days times the faction factor pass.
     /// </summary>
     public EconomyResult ConvertFacility(long id, string type)
@@ -368,11 +370,13 @@ public sealed class Economy
         _network.TryGet(facility.Node, out var node);
         var others = Here(facility.Node).Where(f => f.Id != id).Select(f => f.Type).ToList();
         if (Placement(node, t, others) is { } refused) return refused;
-        if (!Pay(facility.Node, EconomyCatalog.Convert)) return EconomyResult.NotEnoughGoods;
+
+        var cost = Catalog.ConvertFor(t.Id);
+        if (!Pay(facility.Node, cost)) return EconomyResult.NotEnoughGoods;
 
         string from = facility.Type;
         facility.ConvertingTo = type;
-        Start(facility, node.Owner, EconomyCatalog.Convert, from);
+        Start(facility, node.Owner, cost, from);
         return EconomyResult.Done;
     }
 
@@ -421,11 +425,13 @@ public sealed class Economy
     /// </summary>
     bool Pay(string nodeId, BuildCost cost)
     {
-        if (Amount(nodeId, EconomyCatalog.Bmat) + Epsilon < cost.Bmat || Amount(nodeId, EconomyCatalog.Steel) + Epsilon < cost.Steel) return false;
+        if (Amount(nodeId, EconomyCatalog.Bmat) + Epsilon < cost.Bmat || Amount(nodeId, EconomyCatalog.Plating) + Epsilon < cost.Plating) return false;
+        if (Amount(nodeId, EconomyCatalog.Electronics) + Epsilon < cost.Electronics) return false;
         if (FoodValue(nodeId) + Epsilon < cost.Food) return false;
 
         if (cost.Bmat > 0) Draw(nodeId, EconomyCatalog.Bmat, cost.Bmat);
-        if (cost.Steel > 0) Draw(nodeId, EconomyCatalog.Steel, cost.Steel);
+        if (cost.Plating > 0) Draw(nodeId, EconomyCatalog.Plating, cost.Plating);
+        if (cost.Electronics > 0) Draw(nodeId, EconomyCatalog.Electronics, cost.Electronics);
         if (cost.Food > 0) DrawFood(nodeId, cost.Food);
         return true;
     }

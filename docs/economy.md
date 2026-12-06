@@ -9,14 +9,14 @@ eating food come with Logistics Core 0.3. All numbers below are drafts for revie
 
 ## Goods
 
-Draft 18, revised: 19 goods, ids `vanilla:<name>`, priced per unit in cats (vanilla base values). The price is what the player pays and what
+Draft 18+: 19 goods (Draft 18 plus drink), ids `vanilla:<name>`, priced per unit in cats (vanilla base values). The price is what the player pays and what
 reports add up, never a limit on an NPC.
 
 | Tier | Goods (cats per unit) |
 | --- | --- |
 | Raw | grain 4, produce 4, meat 6, fibre 5, hemp 6, iron 8, copper 8, stone 3, salvage 20 |
-| Processed | food 10, fabric 20, steel 30, bmat (building materials) 15 |
-| Finished | weapons 100, armour 100, medicine 50, drink 25, hashish 60, electronics 150 |
+| Processed | food 10, fabric 20, plating (metal plating: iron plates, steel bars, copper plates and alloys) 30, bmat (building materials) 15, electronics 150 |
+| Finished | weapons 100, armour 100, medicine 50, drink 25, hashish 60 |
 
 ## Deposits
 
@@ -36,12 +36,12 @@ their food), the Swampers 0.75. The trade it gives, from the runner's `--balance
 
 | Major | Sells most | Buys most |
 | --- | --- | --- |
-| Holy Nation | steel | fabric, drink, grain, stone, salvage, copper |
-| Slave Traders | grain and drink | fabric, steel, copper |
+| Holy Nation | metal plating | fabric, drink, grain, stone, salvage, copper |
+| Slave Traders | grain and drink | fabric, metal plating, copper |
 | Shek | meat | fabric, building materials, electronics |
-| Tech Hunters | salvage (and lagoon meat) | steel, fabric, food |
-| Western Hive | fabric | produce, steel |
-| Swampers | fabric | steel, grain, building materials |
+| Tech Hunters | salvage (and lagoon meat) | metal plating, fabric, food |
+| Western Hive | fabric | produce, metal plating |
+| Swampers | fabric | metal plating, grain, building materials |
 | Cannibals | fabric | meat |
 | United Cities | produce, copper, electronics | salvage, stone, fabric |
 
@@ -59,10 +59,10 @@ and Admag iron and stone, Holy Farm and Slave Farm grain, Shark hemp and grain, 
 | kitchen | food | 15 | 2 grain, or 2.5 produce, or 1 meat (in that order) | none |
 | brewery | drink | 8 | 2 grain or 2 produce | none |
 | loom | fabric | 10 | 1 fibre or 1 hemp | 2 bmat |
-| refinery | steel | 10 | 1 iron | 2 bmat |
+| refinery | plating | 10 | 1 iron | 2 bmat |
 | mill | bmat | 10 | 1 stone and 0.5 copper | 2 bmat |
-| smithy | weapons | 4 | 1 steel and 0.5 fabric | 2 bmat |
-| armoury | armour | 4 | 1 steel and 1 fabric | 2 bmat |
+| smithy | weapons | 4 | 1 plating and 0.5 fabric | 2 bmat |
+| armoury | armour | 4 | 1 plating and 1 fabric | 2 bmat |
 | clinic | medicine | 4 | 1 fabric and 1 fibre or hemp | 2 bmat |
 | workshop | electronics | 3 | 1 copper and 1 salvage | 2 bmat |
 | dryshed | hashish | 6 | 2 hemp | 2 bmat |
@@ -91,13 +91,14 @@ share ready.
 
 | Command | Takes from the node | Time | Event |
 | --- | --- | --- | --- |
-| `QueueFacility(node, type)` | 20 bmat, 10 steel | 7 to 14 days x faction factor | `FacilityStarted` (`From` null), then `FacilityReady` |
+| `QueueFacility(node, type)` | 20 bmat, 10 plating (+ 2 electronics) | 7 to 14 days x faction factor | `FacilityStarted` (`From` null), then `FacilityReady` |
 | `RebuildFacility(id)` (a wrecked one, in place) | 30 food, or raw food at a kitchen's rate (2 grain a food) when the food runs out | 3 to 7 days x faction factor | `FacilityStarted` (`From` its type), then `FacilityReady` |
-| `ConvertFacility(id, type)` (a working one) | 10 bmat, 5 steel | 4 to 7 days x faction factor | `FacilityStarted` (`From` the old type), then `FacilityReady` |
+| `ConvertFacility(id, type)` (a working one) | 10 bmat, 5 plating (+ 2 electronics) | 4 to 7 days x faction factor | `FacilityStarted` (`From` the old type), then `FacilityReady` |
 | `WreckFacility(id)` | | at once; work in progress is lost | `FacilityWrecked` |
 | `RemoveFacility(id)` | | at once; the slot is free | `FacilityRemoved` |
 
-The day count is drawn from the facility id and the hour (the same every run). Queueing and converting check the slot, the military rule, the
+The 2 electronics are taken only when the new type makes a processed good (kitchen, loom, refinery, mill, workshop), so electronics are worth
+trading for. The day count is drawn from the facility id and the hour (the same every run). Queueing and converting check the slot, the military rule, the
 chain rule and bans; a job opens with every worker back. Nothing is paid unless all the goods are there (`NotEnoughGoods`).
 
 ## Faction factor

@@ -4,7 +4,7 @@ namespace Logistics.Core;
 
 /// <summary>
 /// The economy's goods and facility types, and the rules that place facilities (docs/economy.md): slots per kind of town, the chain rule, and the
-/// numbers for upkeep, building and workers. <see cref="Draft18"/> is the plan's goods list (Draft 18, revised) with draft prices.
+/// numbers for upkeep, building and workers. <see cref="Draft18"/> is the plan's goods list (Draft 18+) with draft prices.
 /// </summary>
 public sealed class EconomyCatalog
 {
@@ -53,9 +53,16 @@ public sealed class EconomyCatalog
     public const long ReplacementHours = 48;
 
     /// <summary>
-    /// What a new facility takes from its node: building materials, steel, and the days it takes (a range, before the faction factor).
+    /// What a new facility takes from its node: building materials, metal plating, and the days it takes (a range, before the faction factor).
+    /// A facility that makes a processed good takes <see cref="ProcessedElectronics"/> electronics on top (<see cref="BuildFor"/>).
     /// </summary>
     public static readonly BuildCost Build = new(20, 10, 7, 14);
+
+    /// <summary>
+    /// Electronics building or converting to a facility that makes a processed good takes (Matthew, 2026-12-06: electronics must be worth
+    /// having; defensive structures will want them too).
+    /// </summary>
+    public const double ProcessedElectronics = 2;
 
     /// <summary>
     /// What rebuilding a wrecked facility in place takes: food for the town's labour and 3 to 7 days (Matthew, 2026-12-05: every raid's damage
@@ -76,7 +83,12 @@ public sealed class EconomyCatalog
     /// <summary>
     /// The good building takes besides building materials.
     /// </summary>
-    public const string Steel = "vanilla:steel";
+    public const string Plating = "vanilla:plating";
+
+    /// <summary>
+    /// The good a facility that makes a processed good takes to build.
+    /// </summary>
+    public const string Electronics = "vanilla:electronics";
 
     /// <summary>
     /// The good replacement workers cost.
@@ -158,6 +170,27 @@ public sealed class EconomyCatalog
     public FacilityType? Facility(string id) => _facilities.GetValueOrDefault(id);
 
     /// <summary>
+    /// What a new facility of <paramref name="type"/> takes: <see cref="Build"/>, plus <see cref="ProcessedElectronics"/> electronics when it
+    /// makes a processed good.
+    /// </summary>
+    public BuildCost BuildFor(string type) => WithElectronics(Build, type);
+
+    /// <summary>
+    /// What converting a facility to <paramref name="type"/> takes: <see cref="Convert"/>, plus <see cref="ProcessedElectronics"/> electronics
+    /// when it makes a processed good.
+    /// </summary>
+    public BuildCost ConvertFor(string type) => WithElectronics(Convert, type);
+
+    /// <summary>
+    /// <paramref name="cost"/> with the electronics a facility of <paramref name="type"/> takes on top.
+    /// </summary>
+    BuildCost WithElectronics(BuildCost cost, string type)
+    {
+        var output = Facility(type) is { } t ? Good(t.Output) : null;
+        return output?.Tier == GoodTier.Processed ? cost with { Electronics = cost.Electronics + ProcessedElectronics } : cost;
+    }
+
+    /// <summary>
     /// Whether <paramref name="type"/> may stand beside every one of <paramref name="others"/>: none of them eats its output or makes one of its
     /// inputs (the chain rule: a node holds no two links of one chain, so goods have to travel).
     /// </summary>
@@ -174,7 +207,7 @@ public sealed class EconomyCatalog
     #region Draft 18
 
     /// <summary>
-    /// The plan's goods (Draft 18, revised) with draft prices per unit (vanilla base values), and its ten facility types.
+    /// The plan's goods (Draft 18+) with draft prices per unit (vanilla base values), and its ten facility types.
     /// </summary>
     public static EconomyCatalog Draft18 { get; } = new(Draft18Goods(), Draft18Facilities());
 
@@ -188,9 +221,10 @@ public sealed class EconomyCatalog
             ("grain", GoodTier.Raw, 4), ("produce", GoodTier.Raw, 4), ("meat", GoodTier.Raw, 6), ("fibre", GoodTier.Raw, 5),
             ("hemp", GoodTier.Raw, 6), ("iron", GoodTier.Raw, 8), ("copper", GoodTier.Raw, 8), ("stone", GoodTier.Raw, 3),
             ("salvage", GoodTier.Raw, 20),
-            ("food", GoodTier.Processed, 10), ("fabric", GoodTier.Processed, 20), ("steel", GoodTier.Processed, 30), ("bmat", GoodTier.Processed, 15),
+            ("food", GoodTier.Processed, 10), ("fabric", GoodTier.Processed, 20), ("plating", GoodTier.Processed, 30), ("bmat", GoodTier.Processed, 15),
+            ("electronics", GoodTier.Processed, 150),
             ("weapons", GoodTier.Finished, 100), ("armour", GoodTier.Finished, 100), ("medicine", GoodTier.Finished, 50),
-            ("drink", GoodTier.Finished, 25), ("hashish", GoodTier.Finished, 60), ("electronics", GoodTier.Finished, 150),
+            ("drink", GoodTier.Finished, 25), ("hashish", GoodTier.Finished, 60),
         ];
         return goods.Select(g => new GoodType(Id(g.Name), g.Name, g.Tier, g.Cats));
     }
@@ -203,10 +237,10 @@ public sealed class EconomyCatalog
         yield return Type("kitchen", "food", KitchenCap, arms: false, upkeep: false, In(("grain", 2), ("produce", 2.5), ("meat", 1)));
         yield return Type("brewery", "drink", 8, arms: false, upkeep: false, In(("grain", 2), ("produce", 2)));
         yield return Type("loom", "fabric", 10, arms: false, upkeep: true, In(("fibre", 1), ("hemp", 1)));
-        yield return Type("refinery", "steel", 10, arms: false, upkeep: true, In(("iron", 1)));
+        yield return Type("refinery", "plating", 10, arms: false, upkeep: true, In(("iron", 1)));
         yield return Type("mill", "bmat", 10, arms: false, upkeep: true, In(("stone", 1)), In(("copper", 0.5)));
-        yield return Type("smithy", "weapons", 4, arms: true, upkeep: true, In(("steel", 1)), In(("fabric", 0.5)));
-        yield return Type("armoury", "armour", 4, arms: true, upkeep: true, In(("steel", 1)), In(("fabric", 1)));
+        yield return Type("smithy", "weapons", 4, arms: true, upkeep: true, In(("plating", 1)), In(("fabric", 0.5)));
+        yield return Type("armoury", "armour", 4, arms: true, upkeep: true, In(("plating", 1)), In(("fabric", 1)));
         yield return Type("clinic", "medicine", 4, arms: true, upkeep: true, In(("fabric", 1)), In(("fibre", 1), ("hemp", 1)));
         yield return Type("workshop", "electronics", 3, arms: false, upkeep: true, In(("copper", 1)), In(("salvage", 1)));
         yield return Type("dryshed", "hashish", 6, arms: false, upkeep: true, In(("hemp", 2)));
@@ -232,7 +266,8 @@ public sealed class EconomyCatalog
 }
 
 /// <summary>
-/// What building takes: <see cref="Bmat"/> building materials, <see cref="Steel"/> steel and <see cref="Food"/> food from the node's stock, and
-/// between <see cref="MinDays"/> and <see cref="MaxDays"/> days before the faction factor.
+/// What building takes: <see cref="Bmat"/> building materials, <see cref="Plating"/> metal plating, <see cref="Food"/> food and
+/// <see cref="Electronics"/> electronics from the node's stock, and between <see cref="MinDays"/> and <see cref="MaxDays"/> days before the
+/// faction factor.
 /// </summary>
-public sealed record BuildCost(double Bmat, double Steel, int MinDays, int MaxDays, double Food = 0);
+public sealed record BuildCost(double Bmat, double Plating, int MinDays, int MaxDays, double Food = 0, double Electronics = 0);

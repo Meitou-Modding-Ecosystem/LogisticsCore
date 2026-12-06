@@ -11,12 +11,12 @@ public enum GoodTier
     Raw,
 
     /// <summary>
-    /// Made from raw goods at a facility (food, fabric, steel, building materials).
+    /// Made from raw goods at a facility (food, fabric, metal plating, building materials, electronics).
     /// </summary>
     Processed,
 
     /// <summary>
-    /// Made from processed goods, or the end of a short chain (weapons, armour, medicine, drink, hashish, electronics).
+    /// Made from processed goods, or the end of a short chain (weapons, armour, medicine, drink, hashish).
     /// </summary>
     Finished,
 }

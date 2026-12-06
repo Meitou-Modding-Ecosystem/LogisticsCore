@@ -90,7 +90,7 @@ public sealed class TradeRun
 
     /// <summary>
     /// The facilities a faction's best squads come from, best first: a faction builds the first it lacks that trade can feed and buys the middle
-    /// goods (steel, fabric, building materials) before it makes them.
+    /// goods (metal plating, fabric, building materials) before it makes them.
     /// </summary>
     static readonly string[] Ends = ["smithy", "armoury", "brewery", "clinic"];
 
@@ -215,8 +215,8 @@ public sealed class TradeRun
     readonly RaidRun? _raids;
 
     /// <summary>
-    /// Whether the run starts with stores: two weeks of food at every major's node, and at each major's muster the building materials and steel
-    /// for every chain link it lacks.
+    /// Whether the run starts with stores: two weeks of food at every major's node, and at each major's muster the building materials and metal
+    /// plating for every chain link it lacks and kitchen it wants, and the electronics for those kitchens.
     /// </summary>
     public bool Stores { get; }
 
@@ -245,7 +245,9 @@ public sealed class TradeRun
             if (missing == 0 || MusterNode(faction) is not { } muster) continue;
 
             _network.Economy.AddGoods(muster, EconomyCatalog.Bmat, missing * EconomyCatalog.Build.Bmat);
-            _network.Economy.AddGoods(muster, EconomyCatalog.Steel, missing * EconomyCatalog.Build.Steel);
+            _network.Economy.AddGoods(muster, EconomyCatalog.Plating, missing * EconomyCatalog.Build.Plating);
+            double electronics = KitchensWanted(faction) * EconomyCatalog.ProcessedElectronics;
+            if (electronics > 0) _network.Economy.AddGoods(muster, EconomyCatalog.Electronics, electronics);
         }
     }
 
@@ -1119,8 +1121,10 @@ public sealed class TradeRun
         foreach (var plan in _planned.Values.Where(p => p.Node == node))
         {
             double tier = plan.Type == Kitchen ? 3 : PlanTier;
-            parts.Add((EconomyCatalog.Bmat, EconomyCatalog.Build.Bmat + BuildMargin, tier));
-            parts.Add((EconomyCatalog.Steel, EconomyCatalog.Build.Steel + BuildMargin, tier));
+            var cost = plan.Convert is null ? _network.Economy.Catalog.BuildFor(plan.Type) : _network.Economy.Catalog.ConvertFor(plan.Type);
+            parts.Add((EconomyCatalog.Bmat, cost.Bmat + BuildMargin, tier));
+            parts.Add((EconomyCatalog.Plating, cost.Plating + BuildMargin, tier));
+            if (cost.Electronics > 0) parts.Add((EconomyCatalog.Electronics, cost.Electronics + BuildMargin, tier));
         }
 
         if (Owner(node) is { } owner && _muster.GetValueOrDefault(owner) == node)
@@ -1196,7 +1200,9 @@ public sealed class TradeRun
         if (builds <= 0) return;
 
         parts.Add((EconomyCatalog.Bmat, builds * EconomyCatalog.Build.Bmat, ReserveTier));
-        parts.Add((EconomyCatalog.Steel, builds * EconomyCatalog.Build.Steel, ReserveTier));
+        parts.Add((EconomyCatalog.Plating, builds * EconomyCatalog.Build.Plating, ReserveTier));
+        int kitchens = KitchensWanted(faction) - (_planned.TryGetValue(faction, out var plan) && plan.Type == Kitchen ? 1 : 0);
+        if (kitchens > 0) parts.Add((EconomyCatalog.Electronics, kitchens * EconomyCatalog.ProcessedElectronics, ReserveTier));
     }
 
     /// <summary>
@@ -1564,7 +1570,7 @@ public sealed class TradeRun
     /// <summary>
     /// The goods the snapshot lists output for.
     /// </summary>
-    static readonly string[] Shown = ["food", "steel", "fabric", "bmat", "weapons", "armour", "drink", "medicine"];
+    static readonly string[] Shown = ["food", "plating", "fabric", "bmat", "weapons", "armour", "drink", "medicine"];
 
     /// <summary>
     /// Each major's facilities, output, trade, food and squads for days <paramref name="from"/> to <paramref name="to"/>; the tallies start again.

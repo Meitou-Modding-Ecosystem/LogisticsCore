@@ -60,13 +60,16 @@ public class EconomyTests
     static FacilityInfo Only(LogisticsNetwork n, string node, string type) => n.Economy.Facilities(node).Single(f => f.Type == G(type));
 
     [Fact]
-    public void Draft_18_has_nineteen_goods_and_ten_facility_types_and_the_chain_rule_keeps_links_of_one_chain_apart()
+    public void Draft_18_plus_has_nineteen_goods_with_metal_plating_and_processed_electronics_and_the_chain_rule_keeps_links_of_one_chain_apart()
     {
         var catalog = EconomyCatalog.Draft18;
 
         Assert.Equal(19, catalog.Goods.Count);
         Assert.Equal(10, catalog.Facilities.Count);
         Assert.Equal(150, catalog.Good(G("electronics"))!.Cats);
+        Assert.Equal(GoodTier.Processed, catalog.Good(G("electronics"))!.Tier);
+        Assert.Equal(G("plating"), catalog.Facility(G("refinery"))!.Output);
+        Assert.Null(catalog.Good("vanilla:steel"));
         Assert.False(catalog.ChainAllows([G("refinery")], G("smithy")));
         Assert.False(catalog.ChainAllows([G("armoury")], G("loom")));
         Assert.True(catalog.ChainAllows([G("kitchen")], G("brewery")));
@@ -189,7 +192,7 @@ public class EconomyTests
         Assert.Equal(EconomyCatalog.FoodYield - 2 * EconomyCatalog.KitchenCap, farm[G("grain")]);
         Assert.True(farm[G("grain")] > 0, "a kitchen leaves part of its grain deposit for breweries");
         Assert.Equal(EconomyCatalog.KitchenCap, Only(network, Farm, "kitchen").MadeToday);
-        Assert.Equal(EconomyCatalog.MineYield, network.Economy.Goods(Rebirth)[G("steel")]);
+        Assert.Equal(EconomyCatalog.MineYield, network.Economy.Goods(Rebirth)[G("plating")]);
     }
 
     [Fact]
@@ -266,7 +269,7 @@ public class EconomyTests
         Assert.Equal(EconomyResult.NotEnoughGoods, economy.QueueFacility(Grayflayer, G("clinic")));
 
         economy.AddGoods(Grayflayer, G("bmat"), 20);
-        economy.AddGoods(Grayflayer, G("steel"), 10);
+        economy.AddGoods(Grayflayer, G("plating"), 10);
         Assert.Equal(EconomyResult.Done, economy.QueueFacility(Grayflayer, G("clinic")));
 
         var clinic = Only(network, Grayflayer, "clinic");
@@ -276,6 +279,35 @@ public class EconomyTests
         network.AdvanceTo(clinic.ReadyAtHour.Value);
         Assert.Equal(FacilityState.Working, Only(network, Grayflayer, "clinic").State);
         Assert.Contains(network.Pending, e => e is FacilityReady { NodeId: Grayflayer });
+    }
+
+    [Fact]
+    public void A_facility_that_makes_a_processed_good_takes_two_electronics_to_build_or_convert_to_and_others_take_none()
+    {
+        var network = Network();
+        var economy = network.Economy;
+        Assert.Equal(EconomyResult.Done, economy.RemoveFacility(Only(network, Grayflayer, "loom").Id));
+
+        economy.AddGoods(Grayflayer, G("bmat"), 20);
+        economy.AddGoods(Grayflayer, G("plating"), 10);
+        Assert.Equal(EconomyResult.NotEnoughGoods, economy.QueueFacility(Grayflayer, G("loom")));
+        economy.AddGoods(Grayflayer, G("electronics"), 2);
+        Assert.Equal(EconomyResult.Done, economy.QueueFacility(Grayflayer, G("loom")));
+        Assert.Empty(economy.Goods(Grayflayer));
+
+        long kitchen = Only(network, Farm, "kitchen").Id;
+        economy.AddGoods(Farm, G("bmat"), 10);
+        economy.AddGoods(Farm, G("plating"), 5);
+        Assert.Equal(EconomyResult.Done, economy.ConvertFacility(kitchen, G("brewery")));
+        network.AdvanceTo(economy.FindFacility(kitchen)!.ReadyAtHour!.Value);
+
+        economy.AddGoods(Farm, G("bmat"), 10);
+        economy.AddGoods(Farm, G("plating"), 5);
+        Assert.Equal(EconomyResult.NotEnoughGoods, economy.ConvertFacility(kitchen, G("kitchen")));
+        economy.AddGoods(Farm, G("electronics"), 2);
+        Assert.Equal(EconomyResult.Done, economy.ConvertFacility(kitchen, G("kitchen")));
+        Assert.False(economy.Goods(Farm).ContainsKey(G("electronics")));
+        Assert.Equal(new BuildCost(20, 10, 7, 14), EconomyCatalog.Draft18.BuildFor(G("smithy")));
     }
 
     [Fact]
@@ -293,14 +325,14 @@ public class EconomyTests
         Assert.Equal(EconomyResult.NotEnoughGoods, economy.RebuildFacility(kitchen));
         economy.AddGoods(Farm, G("food"), 30);
         economy.AddGoods(Farm, G("bmat"), 10);
-        economy.AddGoods(Farm, G("steel"), 5);
+        economy.AddGoods(Farm, G("plating"), 5);
         Assert.Equal(EconomyResult.Done, economy.RebuildFacility(kitchen));
         Assert.Contains(network.Pending, e => e is FacilityStarted { From: "vanilla:kitchen" });
         Assert.False(economy.Goods(Farm).ContainsKey(G("food")));
         network.AdvanceTo(economy.FindFacility(kitchen)!.ReadyAtHour!.Value);
 
         Assert.Equal(EconomyResult.Done, economy.ConvertFacility(kitchen, G("brewery")));
-        Assert.DoesNotContain(economy.Goods(Farm), g => g.Key is "vanilla:bmat" or "vanilla:steel");
+        Assert.DoesNotContain(economy.Goods(Farm), g => g.Key is "vanilla:bmat" or "vanilla:plating");
         network.AdvanceTo(economy.FindFacility(kitchen)!.ReadyAtHour!.Value);
         Assert.Equal(G("brewery"), economy.FindFacility(kitchen)!.Type);
     }
@@ -351,7 +383,7 @@ public class EconomyTests
         network.RequestCapture(Farm, "kral-f");
         network.Economy.AddGoods(Shark, G("hemp"), 100);
         network.Economy.AddGoods(Shark, G("bmat"), 10);
-        network.Economy.AddGoods(Shark, G("steel"), 5);
+        network.Economy.AddGoods(Shark, G("plating"), 5);
         Assert.Equal(EconomyResult.Done, network.Economy.ConvertFacility(Only(network, Shark, "loom").Id, G("dryshed")));
         network.AdvanceTo(264);
 
@@ -389,7 +421,7 @@ public class EconomyTests
         var network = Network();
         network.AdvanceTo(300);
         network.Economy.AddGoods(Grayflayer, G("bmat"), 25);
-        network.Economy.AddGoods(Grayflayer, G("steel"), 10);
+        network.Economy.AddGoods(Grayflayer, G("plating"), 10);
         network.Economy.RemoveFacility(Only(network, Grayflayer, "loom").Id);
         network.Economy.QueueFacility(Grayflayer, G("clinic"));
         network.Economy.HitWorkers(Only(network, Farm, "kitchen").Id, 1, 10, 1);

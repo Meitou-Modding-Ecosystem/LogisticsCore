@@ -87,7 +87,7 @@ the runner's assumptions, not Logistics Core's rules.
 | Option | Meaning |
 | --- | --- |
 | `--calibrate` | raises the majors' food yields further, until their food covers 1.1 times what their stocked people eat |
-| `--stores` | starts with two weeks of food at every major's node and the bmat and steel for each faction's missing chain ends and wanted kitchens at its muster |
+| `--stores` | starts with two weeks of food at every major's node and the bmat and plating for each faction's missing chain ends and wanted kitchens, and the kitchens' electronics, at its muster |
 | `--caravans N` | caravans each node sends a day (default 2) |
 | `--balance` | ends the report with each major's goods balance: per good made, used or lost, bought, sold and piled up a day, and its exports, imports and piles |
 | `--seed N` | rolls the raids' dice from seed N (0, the default, rolls the usual ones), to judge a balance over several runs |
@@ -122,7 +122,8 @@ dotnet run --project LogisticsRunner -- economy --trade --stores --raids --playe
   week while trade starts, so judge collapse with stores.
 
 The food and raw factors ([economy.md](economy.md), "Deposits") are tuned on these runs at 2 caravans a day over seeds 0 to 2: with raids and
-stores no major collapses alone in 150 days, and `--pressure person` from day 11 for 30 days collapses 18 of the 24 faction runs (every major in
-at least one seed; the Holy Nation, Slave Traders and United Cities hold in two); each recovers to half fed or more by day 110.
+stores no major collapses alone in 150 days, and `--pressure person` from day 11 for 30 days collapses 19 of the 24 faction runs (every major in
+at least one seed; the Holy Nation holds in two, Slave Traders, United Cities and the Cannibals in one), and 18 recover to half fed or more by day
+110.
 
 `LogisticsCore.Tests` (`SaveTests`) checks that a save and load mid-run gives the same hash, and that the same seed gives the same run.

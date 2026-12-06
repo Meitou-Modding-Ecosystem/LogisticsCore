@@ -42,7 +42,7 @@ public sealed record PlayerPlan(string Faction, Pressure Pressure, int From, int
 public enum RepeatHit
 {
     /// <summary>
-    /// The facility is wrecked and must be rebuilt from building materials and steel.
+    /// The facility is wrecked and must be rebuilt.
     /// </summary>
     Wreck,
 
