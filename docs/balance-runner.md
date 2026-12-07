@@ -83,8 +83,11 @@ the runner's assumptions, not Logistics Core's rules.
   for it. The buyer pays at the seller's price in the goods its faction can spare that the seller
   values most against what the buyer gives up, and only when it gains by its own prices. A signature good is priced at what it would deliver
   at that node now (`SetWorth`).
-- **Caravans:** each node sends at most `--caravans` caravans a day (default 2, Logistics Core's setting), each carrying up to 100 units to up
-  to 4 towns within 2 road days of each other (a day later per stop); a war band leaving its muster takes one. A caravan taken on the road or
+- **Caravans:** each node sends at most `--caravans` caravans a day (default 2, Logistics Core's setting), each to up to 4 towns within 2 road
+  days of each other (a day later per stop); a war band leaving its muster takes one. A caravan starts weak (3 heads, 100 units) and goes
+  guarded (8 heads, 200 units) once it carries more than 100 units or its cargo is worth guarding: its value at the sender's prices, times
+  the share it would lose weak on the way (1 minus the route's access, below), times what a guarded caravan saves against bandit raiders by
+  points (1 - (1,200 / 3,200) / (1,200 / 2,000) = 0.375), is more than the guard's 5 extra heads eat on the way (0.1 food a day each). A caravan taken on the road or
   ambushed loses everything it carries.
 - **Building:** a faction short of food adds a kitchen when its farms could keep one at least half busy (new, or converted from an idle
   facility); else it builds a facility to eat the raw good its deposits make most of past what its facilities can take (4 a day or more); else the best chain end it lacks that trade can feed (smithy, armoury, brewery, clinic),
@@ -142,8 +145,8 @@ dotnet run --project LogisticsRunner -- economy --trade --stores --raids --playe
   attacked by its source's or its destination's faction (still safe from both when they are hostile to each other). A party that walks
   fights the first hostile caravan it meets; a party that holds a road fights every one. The odds are the sides' squad points, A / (A + D):
   a caravan that loses never arrives; a party that loses dies, except the player.
-- Strengths, from the role squads ([squad-stock.md](squad-stock.md) "Roles"): a caravan is a weak caravan, or a guarded caravan once it
-  carries food or a processed good; a war band is its faction's city raiders scaled by its levies' tiers; minor raiders and contracted
+- Strengths, from the role squads ([squad-stock.md](squad-stock.md) "Roles"): a caravan is a weak caravan (100 units) or a guarded caravan
+  (200 units, below); a war band is its faction's city raiders scaled by its levies' tiers; minor raiders and contracted
   raids are bandit raiders, wild raids desperate raiders, saboteurs and blockaders warlords; the player is 20,000; a town's leader is its
   holder's leader retinue; an assassination squad fights at 4.5 times its points.
 - Patrols: each major holds its edge patrol on each node's busiest road for 7 days at a time; it fights every hostile party there, and a

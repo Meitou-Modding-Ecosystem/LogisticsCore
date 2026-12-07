@@ -426,7 +426,7 @@ public class RealMapTests
         {
             CaravansPerDay = caravans,
         }.Run(30, [30]);
-        double[] PerDay(string report) => [.. Regex.Matches(report, @"\| ([\d.]+) \| \d+ \|\r?\n").Select(m => double.Parse(m.Groups[1].Value,
+        double[] PerDay(string report) => [.. Regex.Matches(report, @"\| ([\d.]+) \([\d.]+\) \| \d+ \|\r?\n").Select(m => double.Parse(m.Groups[1].Value,
             System.Globalization.CultureInfo.InvariantCulture))];
 
         var one = PerDay(Run(1));

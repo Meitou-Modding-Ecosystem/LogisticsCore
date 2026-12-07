@@ -82,11 +82,6 @@ public sealed class Roads
         _run.Network.Squads.Catalog.Find(SquadRoles.TypeId(faction, role)) is { } t ? SquadStock.HeadsOf(t) * t.PointsPerHead : SquadRoles.Spec(role).Points;
 
     /// <summary>
-    /// Whether a good travels with a guarded caravan: food crops and every processed or finished good.
-    /// </summary>
-    bool Guarded(string good) => _run.Network.Economy.Catalog.Good(good) is { } g && (g.Tier != GoodTier.Raw || g.FoodDeposit);
-
-    /// <summary>
     /// The points a war band of <paramref name="faction"/> fights with: its city raiders, scaled by its levies' mean tier factor (recruit 1,
     /// veteran 2.5, elite 5).
     /// </summary>
@@ -279,10 +274,9 @@ public sealed class Roads
     }
 
     /// <summary>
-    /// Puts a caravan on the road for a trip from <paramref name="from"/> to <paramref name="to"/>, or adds a stop to it: weak, guarded once it
-    /// carries food or a processed good.
+    /// Puts a caravan on the road for a trip from <paramref name="from"/> to <paramref name="to"/>, or adds a stop to it; it starts weak.
     /// </summary>
-    internal void Dispatch(long trip, string from, string to, string good, int day, int offset)
+    internal void Dispatch(long trip, string from, string to, int day, int offset)
     {
         string source = _run.Owner(from)!;
         if (!_caravans.TryGetValue(trip, out var caravan))
@@ -291,8 +285,6 @@ public sealed class Roads
             caravan.Protected.Add(source);
         }
 
-        if (Guarded(good)) caravan.Strength = Math.Max(caravan.Strength, RolePoints(source, SquadRole.GuardedCaravan));
-
         string buyer = _run.Owner(to)!;
         caravan.Protected.Add(buyer);
         caravan.Buyers.Add(buyer);
@@ -300,6 +292,14 @@ public sealed class Roads
         var legs = new List<(int Day, (string, string) Road, int Way)>();
         Walk(legs, path, day + 1 + offset);
         caravan.Legs.AddRange(legs.Where(l => !caravan.Legs.Contains(l)));
+    }
+
+    /// <summary>
+    /// Sends a caravan guarded: it fights with its sender's guarded caravan squad.
+    /// </summary>
+    internal void Guard(long trip)
+    {
+        if (_caravans.TryGetValue(trip, out var caravan)) caravan.Strength = RolePoints(caravan.Source, SquadRole.GuardedCaravan);
     }
 
     /// <summary>

@@ -28,6 +28,11 @@ public sealed class TradeRun
     public const double CaravanLoad = 100;
 
     /// <summary>
+    /// Units a guarded caravan carries: twice a weak one's.
+    /// </summary>
+    public const double GuardedLoad = 2 * CaravanLoad;
+
+    /// <summary>
     /// Days of a facility's cap its inputs are stocked for.
     /// </summary>
     public const double InputDays = 3;
@@ -612,6 +617,26 @@ public sealed class TradeRun
         /// </summary>
         public long Id;
 
+        /// <summary>
+        /// Whether it travels guarded (<see cref="WorthGuarding"/>).
+        /// </summary>
+        public bool Guarded;
+
+        /// <summary>
+        /// Its cargo at the sender's prices, in cats.
+        /// </summary>
+        public double Value;
+
+        /// <summary>
+        /// The worst share expected lost on the way to any of its stops (1 minus <see cref="RoadRisk.Arrives"/>), and the road days to its last stop.
+        /// </summary>
+        public double Risk;
+
+        /// <summary>
+        /// Road days to its last stop.
+        /// </summary>
+        public int Days;
+
     }
 
     /// <summary>
@@ -686,9 +711,9 @@ public sealed class TradeRun
         public double Gave, Got;
 
         /// <summary>
-        /// Caravans its nodes sent.
+        /// Caravans its nodes sent, and how many of them travelled guarded.
         /// </summary>
-        public int Caravans;
+        public int Caravans, Guarded;
 
         /// <summary>
         /// Facilities it started, squads it raised, veterans it bought with drink.
@@ -1786,13 +1811,13 @@ public sealed class TradeRun
 
     /// <summary>
     /// Units a node can still load today for <paramref name="to"/>: the room on the caravan that stops there or can add it to its round, else a
-    /// full load when the node has a caravan left.
+    /// guarded caravan's load when the node has a caravan left (a caravan loaded past a weak one's load travels guarded).
     /// </summary>
     double Room(string from, string to, int relation)
     {
         var trips = _trips.GetValueOrDefault(from) ?? [];
-        if (TripFor(trips, to, relation) is { } trip) return CaravanLoad - trip.Load;
-        return trips.Count < CaravansPerDay ? CaravanLoad : 0;
+        if (TripFor(trips, to, relation) is { } trip) return GuardedLoad - trip.Load;
+        return trips.Count < CaravansPerDay ? GuardedLoad : 0;
     }
 
     /// <summary>
@@ -1801,7 +1826,7 @@ public sealed class TradeRun
     /// </summary>
     Trip? TripFor(List<Trip> trips, string to, int relation) =>
         trips.FirstOrDefault(t => t.Stops.Contains(to))
-        ?? trips.FirstOrDefault(t => t.Stops.Count is > 0 and < MaxStops && t.Relation == relation && t.Load < CaravanLoad
+        ?? trips.FirstOrDefault(t => t.Stops.Count is > 0 and < MaxStops && t.Relation == relation && t.Load < GuardedLoad
             && t.Stops.Any(s => Days(s, to) <= StopRange));
 
     /// <summary>
@@ -1810,7 +1835,7 @@ public sealed class TradeRun
     internal void TakeCaravan(string node)
     {
         if (!_trips.TryGetValue(node, out var trips)) _trips[node] = trips = [];
-        trips.Add(new Trip { Load = CaravanLoad });
+        trips.Add(new Trip { Load = GuardedLoad });
     }
 
     /// <summary>
@@ -1834,11 +1859,58 @@ public sealed class TradeRun
 
         int travel = TravelDays(from, to) + trip.Stops.IndexOf(to);
         _transit.Add((day + travel, to, good, amount, trip.Id));
-        _raids?.Roads.Dispatch(trip.Id, from, to, good, day, trip.Stops.IndexOf(to));
+        _raids?.Roads.Dispatch(trip.Id, from, to, day, trip.Stops.IndexOf(to));
+        Guard(trip, from, to, good, amount, travel, day);
         var tally = TallyOf(Owner(to)!);
         if (relation == 0) tally.Own += amount;
         else if (relation == 1) tally.Friendly += amount;
         else tally.Hostile += amount;
+    }
+
+    /// <summary>
+    /// Adds a shipment to its caravan's cargo and route, and sends the caravan guarded once it carries more than a weak caravan holds or its
+    /// cargo is worth guarding (<see cref="WorthGuarding"/>); a guarded caravan stays guarded.
+    /// </summary>
+    void Guard(Trip trip, string from, string to, string good, double amount, int travel, int day)
+    {
+        trip.Value += amount * Price(from, good);
+        trip.Risk = Math.Max(trip.Risk, 1 - Risk.Arrives(Path(from, to), TravelDays(from, to), day));
+        trip.Days = Math.Max(trip.Days, travel);
+        if (trip.Guarded || (trip.Load <= CaravanLoad && !WorthGuarding(trip))) return;
+
+        trip.Guarded = true;
+        TallyOf(Owner(from)!).Guarded++;
+        _raids?.Roads.Guard(trip.Id);
+    }
+
+    /// <summary>
+    /// Whether a caravan's cargo is worth a guarded escort (<see cref="WorthGuarding(double, double, int, double)"/>).
+    /// </summary>
+    bool WorthGuarding(Trip trip) => WorthGuarding(trip.Value, trip.Risk, trip.Days, _network.Economy.Catalog.Good(EconomyCatalog.Food)?.Cats ?? 0);
+
+    /// <summary>
+    /// Whether cargo worth <paramref name="value"/> cats, expected to lose <paramref name="risk"/> of itself weak over <paramref name="days"/>
+    /// road days, is worth a guarded escort: what the guard saves (value times risk times how much less a guarded caravan loses to the raiders a
+    /// caravan meets, by points) is more than the guard's extra heads eat on the way, at <paramref name="foodCats"/> a unit of food.
+    /// </summary>
+    internal static bool WorthGuarding(double value, double risk, int days, double foodCats)
+    {
+        double saved = value * risk * (1 - GuardedLossRatio);
+        double extraHeads = SquadRoles.Spec(SquadRole.GuardedCaravan).Heads - SquadRoles.Spec(SquadRole.WeakCaravan).Heads;
+        return saved > extraHeads * FoodPerHead * days * foodCats;
+    }
+
+    /// <summary>
+    /// What a guarded caravan loses to a band of bandit raiders against what a weak one loses, by points (A / (A + D) each).
+    /// </summary>
+    internal static double GuardedLossRatio
+    {
+        get
+        {
+            double raiders = SquadRoles.Spec(SquadRole.BanditRaiders).Points;
+            return Roads.WinChance(raiders, SquadRoles.Spec(SquadRole.GuardedCaravan).Points)
+                / Roads.WinChance(raiders, SquadRoles.Spec(SquadRole.WeakCaravan).Points);
+        }
     }
 
     #endregion
@@ -1962,7 +2034,7 @@ public sealed class TradeRun
         text.AppendLine($"## Day {to} (days {from} to {to})").AppendLine();
         text.AppendLine("| Faction | Fed people | Slots | Facilities (working / building / idle) | Built | Made a day | Food eaten "
             + "| Received (own / friendly / hostile) "
-            + "| Squads raised | Levies (recruit / veteran / elite) | Squads (free / paid; weeks unpaid / disbanded) | Veterans bought | Facilities lacking | Bartered (gave / got, cats) | Caravans a day | Review changes |");
+            + "| Squads raised | Levies (recruit / veteran / elite) | Squads (free / paid; weeks unpaid / disbanded) | Veterans bought | Facilities lacking | Bartered (gave / got, cats) | Caravans a day (guarded) | Review changes |");
         text.AppendLine("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
         foreach (string faction in _majors) Row(text, faction, span);
         text.AppendLine();
@@ -1991,7 +2063,7 @@ public sealed class TradeRun
         string output = string.Join(", ", made.Select(m => $"{m.g} {N(m.Item2)}"));
         text.AppendLine($"| {_name(faction)} | {N(people)} | {slots} | {working} / {building} / {idle} | {t.Built} | {output} "
             + $"| {food} | {N(t.Own)} / {N(t.Friendly)} / {N(t.Hostile)} | {t.Squads} | {Tiers(levies)} | {standing.Free} / {standing.Paid}; "
-            + $"{counts.Missed} / {counts.Disbanded} | {t.Bought} | {MissingText(faction)} | {N(t.Gave)} / {N(t.Got)} | {N((double)t.Caravans / span)} "
+            + $"{counts.Missed} / {counts.Disbanded} | {t.Bought} | {MissingText(faction)} | {N(t.Gave)} / {N(t.Got)} | {N((double)t.Caravans / span)} ({N((double)t.Guarded / span)}) "
             + $"| {_review.TakeChanges(faction)} |");
     }
 
