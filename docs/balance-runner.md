@@ -128,13 +128,14 @@ dotnet run --project LogisticsRunner -- economy --trade --stores --raids --playe
 
 `--raids` adds `RaidRun` to the trade run and a "Raids and shocks" table to the report:
 
-- War bands: every 5 to 9 days a major at war (the Holy Nation against the United Cities and the Shek, both ways, and the Cannibals against
-  everyone) sends its best 5 ready levies against a node of its enemy within 5 road days, weighted to the enemy that has grown the most. A
-  faction fed under 60% over the last week is left alone by bands and minor raiders, so the world never kicks a faction that is down. A
-  lost band dies.
-- Minor raiders (Reavers, Crab Raiders, Skin Bandits, Skeleton Bandits, Rebel Farmers, Berserkers, Holy Nation Outlaws, Flotsam Ninjas,
-  Anti-Slavers, Southern Hive, Cannibal Hunters, United Heroes League) raid a major they are hostile to within 3 road days: 3% a day per town.
-  Wild beasts and roaming bandits raid a working node at 1% a day.
+- Raids: every town raids on one day in 3 (towns take turns), when it can. A major's town at war (the Holy Nation against the United Cities
+  and the Shek, both ways, and the Cannibals against everyone) sends its best squad living there with every member ready, when it holds the
+  squad's food for the round trip (0.1 a head a day) above what it wants; the food is spent. A minor raider town (Reavers, Crab Raiders, Skin
+  Bandits, Skeleton Bandits, Rebel Farmers, Berserkers, Holy Nation Outlaws, Flotsam Ninjas, Anti-Slavers, Southern Hive, Cannibal Hunters,
+  United Heroes League) sends bandit raiders against a major it is hostile to. Each goes for the node that pays best: what a won raid would
+  carry off (below), valued at the raider's prices (a minor's at catalogue prices), times the chance to win by points, within 5 road days
+  for a major and 3 for a minor; no raid when nothing pays. A lost band dies.
+- Wild beasts and roaming bandits raid a working node at 1% a day.
 - Every fight is decided by the sides' SquadArena points, A / (A + D). A raid on a town fights its ready city guard and city watch.
 - A won raid takes a quarter of each good in the node's stores (at most 50 of each; a major's band carries them home) and knocks one
   facility's workers out for 3 days. Nobody is killed. A node that loses again within 7 days has that facility wrecked (`--ransack`: its

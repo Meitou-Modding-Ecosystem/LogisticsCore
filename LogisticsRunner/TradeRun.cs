@@ -1830,6 +1830,17 @@ public sealed class TradeRun
             && t.Stops.Any(s => Days(s, to) <= StopRange));
 
     /// <summary>
+    /// Takes <paramref name="food"/> from a node's stores for a party it sends, when it holds that much above what it wants; false (nothing
+    /// taken) when it can't spare it.
+    /// </summary>
+    internal bool Provision(string node, double food)
+    {
+        if (Spare(node, EconomyCatalog.Food) < food) return false;
+
+        return _network.Economy.TakeGoods(Home(node), EconomyCatalog.Food, food) == EconomyResult.Done;
+    }
+
+    /// <summary>
     /// A war band leaving a node takes one of its caravans for the day.
     /// </summary>
     internal void TakeCaravan(string node)

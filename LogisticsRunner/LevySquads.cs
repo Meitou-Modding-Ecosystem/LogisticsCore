@@ -352,18 +352,19 @@ public sealed class LevySquads
     #region Bands and losses
 
     /// <summary>
-    /// The faction's squad to send on a war band: every member ready, the highest mean tier first; null when none.
+    /// The squad a town sends on a war band: one of the squads living there with every member ready there, the highest mean tier first;
+    /// null when none.
     /// </summary>
-    internal (string Node, List<StockedPerson> People)? Band(string faction)
+    internal List<StockedPerson>? BandAt(string town)
     {
         var best = _squads
-            .Where(s => s.Faction == faction && s.People.Count == TradeRun.SquadSize)
+            .Where(s => s.Node == town && s.People.Count == TradeRun.SquadSize)
             .Select(s => (Squad: s, People: Members(s)))
             .Where(s => s.People.Count == TradeRun.SquadSize && s.People.All(p => p.State == PersonState.Ready && p.NodeId == s.Squad.Node))
             .OrderByDescending(s => s.People.Average(p => (int)p.Tier))
             .ThenBy(s => s.Squad.Id)
             .FirstOrDefault();
-        return best.Squad is null ? null : (best.Squad.Node, best.People);
+        return best.Squad is null ? null : best.People;
     }
 
     /// <summary>

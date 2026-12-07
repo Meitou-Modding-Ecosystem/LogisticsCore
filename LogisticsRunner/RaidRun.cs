@@ -137,25 +137,15 @@ public sealed class RaidRun
     #region Assumptions
 
     /// <summary>
-    /// Days between two war bands of a major at war, at least and at most (the plan's cadence default).
+    /// Days between two raids from one town, a major's or a minor raider's: about one raid a town every 3 days, when it has a ready squad, a
+    /// target worth the risk and the food to send it. Towns take turns so each day's raids are spread.
     /// </summary>
-    public const int BandEveryMin = 5, BandEveryMax = 9;
+    public const int RaidEvery = 3;
 
     /// <summary>
     /// Road days a war band travels to a target at most.
     /// </summary>
     public const int BandRange = 5;
-
-    /// <summary>
-    /// The share fed over the last week under which war bands and minor raiders leave a faction alone: a starving enemy has nothing worth taking,
-    /// so no faction is raided by the world while it is down.
-    /// </summary>
-    public const double BandSpares = 0.6;
-
-    /// <summary>
-    /// Daily chance a minor raider town sends a raid.
-    /// </summary>
-    public const double MinorChance = 0.03;
 
     /// <summary>
     /// Road days a minor raider reaches.
@@ -295,16 +285,6 @@ public sealed class RaidRun
     public Roads Roads { get; }
 
     /// <summary>
-    /// Each major's next war band day.
-    /// </summary>
-    readonly Dictionary<string, int> _nextBand = new(StringComparer.Ordinal);
-
-    /// <summary>
-    /// Working facilities each major held at the start (how much it has grown is judged against this).
-    /// </summary>
-    readonly Dictionary<string, int> _startFacilities = new(StringComparer.Ordinal);
-
-    /// <summary>
     /// The last day each node lost a raid.
     /// </summary>
     readonly Dictionary<string, int> _lostAt = new(StringComparer.Ordinal);
@@ -335,11 +315,6 @@ public sealed class RaidRun
         Repeats = repeats;
         Roads = new Roads(run, this);
         _raiderNodes = [.. RaiderNodes(run).Select(n => (n, Raiders[run.Name(run.Network.Node(n)!.Owner!)]))];
-        foreach (string f in run.Majors)
-        {
-            _nextBand[f] = BandEveryMin + Rng.Int(Roll(f, 0, 1), BandEveryMax - BandEveryMin + 1);
-            _startFacilities[f] = Math.Max(1, Facilities(f).Count(x => x.State == FacilityState.Working));
-        }
     }
 
     /// <summary>
@@ -406,8 +381,17 @@ public sealed class RaidRun
     /// </summary>
     public void Raids(int day)
     {
-        foreach (string f in _run.Majors) WarBand(f, day);
-        foreach (var (node, victims) in _raiderNodes) MinorRaid(node, victims, day);
+        var towns = _run.StockNodes().ToList();
+        for (int i = 0; i < towns.Count; i++)
+        {
+            if ((day + i) % RaidEvery == 0) WarBand(towns[i], day);
+        }
+
+        for (int i = 0; i < _raiderNodes.Count; i++)
+        {
+            if ((day + i) % RaidEvery == 0) MinorRaid(_raiderNodes[i].Node, _raiderNodes[i].Victims, day);
+        }
+
         foreach (string node in _run.MajorNodes()) WildRaid(node, day);
         PlayerRaids(day);
     }
@@ -494,21 +478,20 @@ public sealed class RaidRun
     #region Raids
 
     /// <summary>
-    /// A major at war sends its best ready squad against a hostile major's node in range when its band day comes.
+    /// A major's town on its raid day sends its best ready squad against the node at war in range that pays best (<see cref="BestLoot"/>), when
+    /// the town has the food for the trip above what it wants.
     /// </summary>
-    void WarBand(string faction, int day)
+    void WarBand(string town, int day)
     {
-        if (day < _nextBand[faction]) return;
+        if (_run.Owner(town) is not { } faction || !_run.Majors.Contains(faction) || _run.Levies.BandAt(town) is not { } band) return;
 
-        _nextBand[faction] = day + BandEveryMin + Rng.Int(Roll(faction, day, 5), BandEveryMax - BandEveryMin + 1);
-        if (_run.Levies.Band(faction) is not { } squad) return;
-
-        var (muster, band) = squad;
-        if (BandTarget(faction, muster, day) is not { } target) return;
-
-        _run.TakeCaravan(muster);
         double strength = Roads.BandStrength(faction, [.. band.Select(p => p.Tier)]);
-        var party = Roads.March(PartyKind.Band, faction, strength, muster, target, day);
+        var targets = _run.MajorNodes().Where(n => _run.AtWar(faction, _run.Owner(n)!) && _run.Days(town, n) <= BandRange);
+        if (BestLoot(targets, strength, g => _run.Price(town, g), Roll(town, day, 7)) is not { } target) return;
+        if (!_run.Provision(town, band.Count * TradeRun.FoodPerHead * 2 * _run.Days(town, target))) return;
+
+        _run.TakeCaravan(town);
+        var party = Roads.March(PartyKind.Band, faction, strength, town, target, day);
         party.Levies.AddRange(band.Select(p => p.Id));
         Of(_run.Owner(target)!).Bands++;
     }
@@ -534,40 +517,55 @@ public sealed class RaidRun
     }
 
     /// <summary>
-    /// A node of a major <paramref name="faction"/> is at war with within <see cref="BandRange"/> days that has a working facility, weighted to the
-    /// factions that have grown the most since the start; a faction fed under <see cref="BandSpares"/> over the last week is left alone.
-    /// </summary>
-    string? BandTarget(string faction, string muster, int day)
-    {
-        var options = _run.MajorNodes()
-            .Where(n => _run.AtWar(faction, _run.Owner(n)!) && _run.Days(muster, n) <= BandRange && Working(n).Any())
-            .Where(n => day < CollapseDays || FedAt(_run.Owner(n)!, day - 1) >= BandSpares)
-            .Select(n => (Node: n, Weight: Grown(_run.Owner(n)!)))
-            .OrderBy(o => o.Node, StringComparer.Ordinal)
-            .ToList();
-        return Pick(options, Roll(faction, day, 7));
-    }
-
-    /// <summary>
-    /// A minor raider town may raid a working node of a major it preys on within <see cref="MinorRange"/> days, unless that major is fed under
-    /// <see cref="BandSpares"/>.
+    /// A minor raider town on its raid day raids the node of a major it preys on within <see cref="MinorRange"/> days that pays best
+    /// (<see cref="BestLoot"/>, its goods at catalogue price).
     /// </summary>
     void MinorRaid(string raider, string[] victims, int day)
     {
-        if (Rng.Float(Roll(raider, day, 8)) >= MinorChance) return;
-
-        var options = _run.MajorNodes()
-            .Where(n => victims.Contains(_run.Name(_run.Owner(n)!)) && _run.Days(raider, n) <= MinorRange && Working(n).Any())
-            .Where(n => day < CollapseDays || FedAt(_run.Owner(n)!, day - 1) >= BandSpares)
-            .Select(n => (Node: n, Weight: 1.0))
-            .OrderBy(o => o.Node, StringComparer.Ordinal)
-            .ToList();
-        if (Pick(options, Roll(raider, day, 9)) is not { } target) return;
-
         string side = _run.Network.Node(raider)!.Owner!;
-        Roads.March(PartyKind.Raider, side, Roads.HiredStrength(side, PartyKind.Raider), raider, target, day);
+        double strength = Roads.HiredStrength(side, PartyKind.Raider);
+        var targets = _run.MajorNodes().Where(n => victims.Contains(_run.Name(_run.Owner(n)!)) && _run.Days(raider, n) <= MinorRange);
+        if (BestLoot(targets, strength, CataloguePrice, Roll(raider, day, 9)) is not { } target) return;
+
+        Roads.March(PartyKind.Raider, side, strength, raider, target, day);
         Of(_run.Owner(target)!).Minors++;
     }
+
+    /// <summary>
+    /// The target that pays best: what a won raid would carry off (<see cref="Loot"/>) at <paramref name="price"/>, times the chance to win by
+    /// points; null when none has anything to take. Ties go to the dice.
+    /// </summary>
+    string? BestLoot(IEnumerable<string> targets, double strength, Func<string, double> price, ulong roll)
+    {
+        var paying = targets
+            .Where(n => Working(n).Any())
+            .Select(n => (Node: n, Win: Roads.WinChance(strength, Defence(n))))
+            .Select(t => (t.Node, Gain: t.Win * Loot(t.Node, price)))
+            .Where(t => t.Gain > 0)
+            .OrderByDescending(t => t.Gain)
+            .ThenBy(t => t.Node, StringComparer.Ordinal)
+            .ToList();
+        if (paying.Count == 0) return null;
+
+        double best = paying[0].Gain;
+        var tied = paying.TakeWhile(t => t.Gain >= best * (1 - 1e-9)).ToList();
+        return tied[Rng.Int(roll, tied.Count)].Node;
+    }
+
+    /// <summary>
+    /// What a won raid on a node would carry off (<see cref="Spoils"/>'s shares), valued at <paramref name="price"/>; an estate keeps no stores.
+    /// </summary>
+    double Loot(string node, Func<string, double> price)
+    {
+        if (_run.Home(node) != node) return 0;
+
+        return _run.Network.Economy.Goods(node).Sum(g => (Sack ? g.Value * SackShare : Math.Min(g.Value * SpoilsShare, SpoilsCap)) * price(g.Key));
+    }
+
+    /// <summary>
+    /// A good's catalogue price.
+    /// </summary>
+    double CataloguePrice(string good) => _run.Network.Economy.Catalog.Good(good)?.Cats ?? 0;
 
     /// <summary>
     /// Whether a minor faction preys on a major (it raids its towns and caravans).
@@ -949,11 +947,6 @@ public sealed class RaidRun
     bool Repeat(string node, int day) => _lostAt.TryGetValue(node, out int at) && day - at <= RepeatDays;
 
     /// <summary>
-    /// How much a faction has grown: working facilities now over at the start, at least a half.
-    /// </summary>
-    double Grown(string faction) => Math.Max(0.5, Facilities(faction).Count(f => f.State == FacilityState.Working) / (double)_startFacilities[faction]);
-
-    /// <summary>
     /// A faction's facilities.
     /// </summary>
     IEnumerable<FacilityInfo> Facilities(string faction) => _run.FactionNodes(faction).SelectMany(_run.Network.Economy.Facilities);
@@ -968,24 +961,6 @@ public sealed class RaidRun
     /// A facility's output good.
     /// </summary>
     string Output(FacilityInfo f) => _run.Network.Economy.Catalog.Facility(f.Type)!.Output;
-
-    /// <summary>
-    /// A weighted pick, or null when there is nothing to pick.
-    /// </summary>
-    static string? Pick(List<(string Node, double Weight)> options, ulong roll)
-    {
-        double sum = options.Sum(o => o.Weight);
-        if (sum <= 0) return null;
-
-        double at = Rng.Float(roll) * sum;
-        foreach (var (node, weight) in options)
-        {
-            at -= weight;
-            if (at < 0) return node;
-        }
-
-        return options[^1].Node;
-    }
 
     /// <summary>
     /// A roll for an entity on a day for one purpose.
