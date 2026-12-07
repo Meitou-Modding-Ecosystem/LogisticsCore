@@ -1568,29 +1568,57 @@ public sealed class TradeRun
     internal RoadRisk Risk { get; } = new();
 
     /// <summary>
-    /// Prices every good at every stock node by the whole network (spatial price equilibrium): a node values a good at least at what it would fetch
-    /// at any other node, once the road's risk (<see cref="RoadRisk.Arrives"/>) and the escort's upkeep (<see cref="Carry"/>) are taken off. So a
-    /// node that doesn't use a good still knows what its neighbours would pay for it, and a seller asks what its best buyer would give.
+    /// Prices every good at every stock node by the whole network (spatial price equilibrium): a node values a good at what its marginal unit
+    /// would fetch. Each other node would pay its own-use price, times the share expected to arrive (<see cref="RoadRisk.Arrives"/>), less the
+    /// escort's upkeep (<see cref="Carry"/>), for as many units as it lacks. A node with none to spare values the good at the best of these; a node
+    /// with some to spare fills the best buyers first, and its last unit fetches what the buyer it reaches pays, or only its own-use price when
+    /// its surplus is more than every better buyer lacks. So a seller asks what its buyers would give, a glut stays cheap, and a node that doesn't
+    /// use a good still knows what its neighbours would pay for it.
     /// </summary>
     void Reprice(List<string> nodes, int day)
     {
         var goods = _network.Economy.Catalog.Goods.Select(g => g.Id).ToList();
         var local = nodes.SelectMany(n => goods.Select(g => (n, g))).ToDictionary(k => k, k => LocalPrice(k.n, k.g));
+        var lacks = nodes.SelectMany(n => goods.Select(g => (n, g))).ToDictionary(k => k, k => Math.Max(0, -Spare(k.n, k.g)));
         var regional = new Dictionary<(string Node, string Good), double>();
-        foreach (string to in nodes)
-            foreach (string from in nodes.Where(n => n != to))
+        foreach (string from in nodes)
+        {
+            var reach = nodes.Where(n => n != from)
+                .Select(to => (To: to, Arrives: Risk.Arrives(Path(from, to), TravelDays(from, to), day), Carry: Carry(from, to)))
+                .ToList();
+            foreach (string good in goods)
             {
-                double arrives = Risk.Arrives(Path(from, to), TravelDays(from, to), day);
-                double carry = Carry(from, to);
-                foreach (string good in goods)
-                {
-                    double fetch = local[(to, good)] * arrives - carry;
-                    if (fetch > regional.GetValueOrDefault((from, good))) regional[(from, good)] = fetch;
-                }
+                var buyers = reach.Select(r => (Fetch: local[(r.To, good)] * r.Arrives - r.Carry, Lacks: lacks[(r.To, good)]));
+                double value = Marginal(local[(from, good)], Math.Max(0, Spare(from, good)), buyers);
+                if (value > local[(from, good)]) regional[(from, good)] = value;
             }
+        }
 
         _regional = regional;
     }
+
+    /// <summary>
+    /// What a node's marginal unit fetches: with nothing to spare, the best buyer's price; else the price of the buyer its spare units reach
+    /// when sold to the best buyers first, or <paramref name="own"/> when they are more than every buyer paying more lacks.
+    /// </summary>
+    static double Marginal(double own, double spare, IEnumerable<(double Fetch, double Lacks)> buyers)
+    {
+        double left = spare;
+        foreach (var buyer in buyers.Where(b => b.Fetch > own).OrderByDescending(b => b.Fetch))
+        {
+            if (left <= 0) return buyer.Fetch;
+
+            left -= buyer.Lacks;
+            if (left <= 0) return buyer.Fetch;
+        }
+
+        return own;
+    }
+
+    /// <summary>
+    /// What a node holds and awaits of a good above what it wants (negative: what it lacks).
+    /// </summary>
+    double Spare(string node, string good) => _network.Economy.Amount(node, good) + Inbound(node, good) - Wanted(node, good);
 
     /// <summary>
     /// The escort's upkeep a unit carries from <paramref name="from"/> to <paramref name="to"/>, in cats: a weak caravan's heads eat
