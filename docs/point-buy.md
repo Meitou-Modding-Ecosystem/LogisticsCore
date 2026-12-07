@@ -17,6 +17,9 @@ cats         = squad points x 0.93
 3. **Scale by size**: 5 x v̄ x (n / 5)^1.30. Fighters help each other, so 10 men are worth 2.46 times 5 men.
 4. **Convert to cats**: points x 0.93.
 
+The [Squad point calculator](https://claude.ai/artifact/2mAN6eHNppsYh2dMjpRyox) does these steps as you type and shows win odds
+against the role squads.
+
 One unit on its own is n = 1: 0.62 x v. Its share of a squad is squad points / n, which grows with squad size.
 
 **City guard**: 8 Greenlanders, every stat 15, medium armour, Catun No.3. P5(15) = 219 (log-halfway between 177 and 270), factors 1;
