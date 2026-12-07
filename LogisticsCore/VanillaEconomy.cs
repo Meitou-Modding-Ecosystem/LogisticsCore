@@ -254,7 +254,7 @@ public static class VanillaEconomy
     public static IReadOnlyDictionary<string, double> FoodFactors { get; } = new Dictionary<string, double>(StringComparer.Ordinal)
     {
         [HolyNation] = 0.28,
-        [WesternHive] = 0.19,
+        [WesternHive] = 0.27,
         [Cannibals] = 0.1,
         [Swampers] = 0.5,
         [ShekKingdom] = 1.2,

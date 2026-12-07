@@ -28,7 +28,7 @@ a day, about 4,900 people on the base game) while a kitchen, capped at 15 food a
 
 | Holy Nation | Western Hive | Cannibals | Swampers | Shek | United Cities | Slave Traders | Tech Hunters |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 0.28 | 0.19 | 0.1 | 0.5 | 1.2 | 1.5 | 1.8 | 1.8 |
+| 0.28 | 0.27 | 0.1 | 0.5 | 1.2 | 1.5 | 1.8 | 1.8 |
 
 Their other deposits (fibre, hemp, ores, stone, salvage) yield their raw factor times the usual (`VanillaEconomy.RawFactors`, 1 when not
 listed), so each major has one good to spare and buys the rest: the Cannibals 0.3 (fabric from fibre stays their export without paying for all
