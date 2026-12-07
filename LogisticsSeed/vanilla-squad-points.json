@@ -1,117 +1,423 @@
 {
-  "source": "SquadArena results/point-values.md and results/vanilla-factions-a, -b ratings.csv (Meitou 0.24.3, base game data, 2026-11-30). Points = Dust Bandits x 100; capped = beat every rung up to 60 Dust Bandits. Heads = the template's expected size in base game data (VanillaSquads.Heads).",
+  "source": "SquadArena results/lcv-values (PR #75): base game data, Meitou v0.26.3-nightly.20261206, 1,843 fights, 2026-12-07. Points = rating in Dust Bandits x 100 for the whole squad, low and high its 90% range; fighters = mean fighters per roll (per head = points / fighters); heads = Logistics Core's expected size of the template on the same data, which a mod list must keep within 10% for the measurement to apply. Races: the fit's race factors at stats 50 with the baseline kit (Greenlander 1); a character's race is its first race link, none counting as Greenlander.",
+  "races": [
+    {
+      "race": "17946-stick_people.mod",
+      "name": "skeleton",
+      "factor": 3.236
+    },
+    {
+      "race": "57782-Newwworld.mod",
+      "name": "soldierbot",
+      "factor": 2.654
+    },
+    {
+      "race": "57771-Newwworld.mod",
+      "name": "south-hive-soldier",
+      "factor": 1.249
+    },
+    {
+      "race": "5276-chareditor.mod",
+      "name": "shek",
+      "factor": 1.186
+    },
+    {
+      "race": "18961-gamedata.base",
+      "name": "hive-soldier",
+      "factor": 1.069
+    },
+    {
+      "race": "17-gamedata.quack",
+      "name": "greenlander",
+      "factor": 1.0
+    },
+    {
+      "race": "2603-gamedata.base",
+      "name": "cannibal",
+      "factor": 0.948
+    },
+    {
+      "race": "18019-gamedata.base",
+      "name": "scorchlander",
+      "factor": 0.934
+    },
+    {
+      "race": "5346-stick_people.mod",
+      "name": "hive-prince",
+      "factor": 0.895
+    },
+    {
+      "race": "18960-gamedata.base",
+      "name": "hive-worker",
+      "factor": 0.816
+    },
+    {
+      "race": "42027-rebirth.mod",
+      "name": "fogman",
+      "factor": 0.553
+    }
+  ],
   "squads": [
     {
       "template": "64397-Dialogue.mod",
       "name": "Anti-Slavers: base attack weak",
-      "points": 6000,
-      "heads": 10,
-      "capped": true
+      "fighters": 10.0,
+      "heads": 10.0,
+      "points": 186280,
+      "low": 151870,
+      "high": 228470,
+      "capped": false,
+      "exclude": "crossbows: the arena lines melee squads up 40 apart, which favours ranged squads; 20 times the next patrol"
     },
     {
-      "template": "2605-gamedata.base",
-      "name": "Cannibals: Cannibal raid 1",
-      "points": 3431,
-      "heads": 15,
+      "template": "51836-rebirth.mod",
+      "name": "swamp-gate-guards",
+      "fighters": 7.0,
+      "heads": 7.0,
+      "points": 30760,
+      "low": 25620,
+      "high": 36930,
       "capped": false
     },
     {
-      "template": "1302-gamedata.base",
-      "name": "Dust Bandits: Dust Bandit squad",
-      "points": 1438,
-      "heads": 10,
+      "template": "1196-gamedata.base",
+      "name": "empire-gate-guard",
+      "fighters": 7.9,
+      "heads": 8.0,
+      "points": 24340,
+      "low": 20020,
+      "high": 29590,
       "capped": false
     },
     {
-      "template": "50353-rebirth.mod",
-      "name": "Flotsam Ninjas: flotsam patrol",
-      "points": 3062,
-      "heads": 7,
-      "capped": false
-    },
-    {
-      "template": "41588-rebirth.mod",
-      "name": "Fogmen: Fog hive roaming squad",
-      "points": 1276,
-      "heads": 14,
-      "capped": false
-    },
-    {
-      "template": "1406-gamedata.base",
-      "name": "Holy Nation: Holy Army Patrol",
-      "points": 8020,
-      "heads": 14,
-      "capped": false
-    },
-    {
-      "template": "51360-rebirth.mod",
-      "name": "Kral's Chosen",
-      "points": 8155,
-      "heads": 6,
-      "capped": false
-    },
-    {
-      "template": "2671-gamedata.base",
-      "name": "Mercenary patrol",
-      "points": 2774,
-      "heads": 6,
-      "capped": false
-    },
-    {
-      "template": "65261-rebirth.mod",
-      "name": "Reavers: reaver patrol",
-      "points": 4147,
-      "heads": 6,
+      "template": "56115-rebirth.mod",
+      "name": "crab-infestation",
+      "fighters": 12.4,
+      "heads": 12.0,
+      "points": 35290,
+      "low": 29350,
+      "high": 42440,
       "capped": false
     },
     {
       "template": "51321-rebirth.mod",
       "name": "Shek Kingdom: Shek Patrol",
-      "points": 6000,
-      "heads": 8,
-      "capped": true
+      "fighters": 7.9,
+      "heads": 8.0,
+      "points": 16500,
+      "low": 13620,
+      "high": 20000,
+      "capped": false
     },
     {
-      "template": "54542-rebirth.mod",
-      "name": "Slave Traders: slaver town guard patrol",
-      "points": 4474,
-      "heads": 14,
+      "template": "1120-gamedata.base",
+      "name": "police-station-tower",
+      "fighters": 13.1,
+      "heads": 13.0,
+      "points": 16990,
+      "low": 14130,
+      "high": 20420,
+      "capped": false
+    },
+    {
+      "template": "54289-rebirth.mod",
+      "name": "barracks-uc",
+      "fighters": 20.5,
+      "heads": 21.0,
+      "points": 23110,
+      "low": 19210,
+      "high": 27800,
+      "capped": false
+    },
+    {
+      "template": "1407-gamedata.base",
+      "name": "holy-guards",
+      "fighters": 13.0,
+      "heads": 13.0,
+      "points": 14570,
+      "low": 11870,
+      "high": 17890,
       "capped": false
     },
     {
       "template": "62375-rebirth.mod",
       "name": "Southern Hive: south hive patrol",
-      "points": 6000,
-      "heads": 9,
-      "capped": true
+      "fighters": 9.0,
+      "heads": 9.0,
+      "points": 9110,
+      "low": 6790,
+      "high": 12220,
+      "capped": false
     },
     {
-      "template": "51639-rebirth.mod",
-      "name": "Swamp Ninjas: genins",
-      "points": 2964,
-      "heads": 8,
+      "template": "96133-Dialogue.mod",
+      "name": "Western Hive: hive soldiers campaign",
+      "fighters": 9.0,
+      "heads": 9.0,
+      "points": 9110,
+      "low": 6790,
+      "high": 12220,
       "capped": false
     },
     {
       "template": "3950-gamedata.base",
-      "name": "Tech Hunters: Drifter squad",
-      "points": 8036,
-      "heads": 5,
+      "name": "drifters",
+      "fighters": 5.1,
+      "heads": 5.0,
+      "points": 4210,
+      "low": 3600,
+      "high": 4930,
+      "capped": false
+    },
+    {
+      "template": "51360-rebirth.mod",
+      "name": "krals-chosen",
+      "fighters": 6.8,
+      "heads": 6.0,
+      "points": 5610,
+      "low": 4770,
+      "high": 6600,
+      "capped": false
+    },
+    {
+      "template": "66541-rebirth.mod",
+      "name": "skin-house",
+      "fighters": 9.8,
+      "heads": 10.0,
+      "points": 6680,
+      "low": 5630,
+      "high": 7940,
       "capped": false
     },
     {
       "template": "1127-gamedata.base",
       "name": "United Cities: Empire army",
-      "points": 6000,
-      "heads": 11,
-      "capped": true
+      "fighters": 12.4,
+      "heads": 11.0,
+      "points": 8030,
+      "low": 6120,
+      "high": 10520,
+      "capped": false
     },
     {
-      "template": "96133-Dialogue.mod",
-      "name": "Western Hive: hive soldiers campaign",
-      "points": 6000,
-      "heads": 9,
-      "capped": true
+      "template": "18881-rebirth.mod",
+      "name": "holy-gate-guards",
+      "fighters": 9.0,
+      "heads": 9.0,
+      "points": 4630,
+      "low": 3960,
+      "high": 5410,
+      "capped": false
+    },
+    {
+      "template": "95529-rebirth.mod",
+      "name": "error-police-library-hidden",
+      "fighters": 12.4,
+      "heads": 12.0,
+      "points": 6080,
+      "low": 5140,
+      "high": 7200,
+      "capped": false
+    },
+    {
+      "template": "51709-rebirth.mod",
+      "name": "thieves-guild",
+      "fighters": 9.5,
+      "heads": 8.0,
+      "points": 4350,
+      "low": 3730,
+      "high": 5080,
+      "capped": false
+    },
+    {
+      "template": "65261-rebirth.mod",
+      "name": "Reavers: reaver patrol",
+      "fighters": 7.2,
+      "heads": 6.0,
+      "points": 3270,
+      "low": 2790,
+      "high": 3840,
+      "capped": false
+    },
+    {
+      "template": "50353-rebirth.mod",
+      "name": "Flotsam Ninjas: flotsam patrol",
+      "fighters": 7.1,
+      "heads": 7.0,
+      "points": 3090,
+      "low": 2640,
+      "high": 3610,
+      "capped": false
+    },
+    {
+      "template": "96149-Dialogue.mod",
+      "name": "reaver-residents-camp",
+      "fighters": 5.8,
+      "heads": 6.0,
+      "points": 2480,
+      "low": 2110,
+      "high": 2920,
+      "capped": false
+    },
+    {
+      "template": "1406-gamedata.base",
+      "name": "Holy Nation: Holy Army Patrol",
+      "fighters": 14.2,
+      "heads": 14.0,
+      "points": 5370,
+      "low": 4590,
+      "high": 6290,
+      "capped": false
+    },
+    {
+      "template": "2671-gamedata.base",
+      "name": "Mercenary patrol",
+      "fighters": 6.0,
+      "heads": 6.0,
+      "points": 2140,
+      "low": 1830,
+      "high": 2500,
+      "capped": false
+    },
+    {
+      "template": "62187-rebirth.mod",
+      "name": "south-hive-workers-guards",
+      "fighters": 5.5,
+      "heads": 5.0,
+      "points": 1710,
+      "low": 1440,
+      "high": 2030,
+      "capped": false
+    },
+    {
+      "template": "5217-gamedata.base",
+      "name": "work-camp-gate-guard",
+      "fighters": 5.0,
+      "heads": 5.0,
+      "points": 1350,
+      "low": 1160,
+      "high": 1570,
+      "capped": false
+    },
+    {
+      "template": "51639-rebirth.mod",
+      "name": "Swamp Ninjas: genins",
+      "fighters": 9.2,
+      "heads": 8.0,
+      "points": 2480,
+      "low": 2120,
+      "high": 2900,
+      "capped": false
+    },
+    {
+      "template": "54542-rebirth.mod",
+      "name": "Slave Traders: slaver town guard patrol",
+      "fighters": 14.0,
+      "heads": 14.0,
+      "points": 3230,
+      "low": 2880,
+      "high": 3640,
+      "capped": false
+    },
+    {
+      "template": "62785-rebirth.mod",
+      "name": "south-hive-workers-solo",
+      "fighters": 11.0,
+      "heads": 10.0,
+      "points": 2210,
+      "low": 1900,
+      "high": 2570,
+      "capped": false
+    },
+    {
+      "template": "50320-rebirth.mod",
+      "name": "library-canyon-spiders",
+      "fighters": 10.4,
+      "heads": 10.0,
+      "points": 1790,
+      "low": 1530,
+      "high": 2100,
+      "capped": false
+    },
+    {
+      "template": "42193-rebirth.mod",
+      "name": "hive-workers",
+      "fighters": 13.3,
+      "heads": 13.0,
+      "points": 2250,
+      "low": 1980,
+      "high": 2540,
+      "capped": false
+    },
+    {
+      "template": "2609-gamedata.base",
+      "name": "cannibal-home-guards",
+      "fighters": 11.8,
+      "heads": 12.0,
+      "points": 1910,
+      "low": 1640,
+      "high": 2210,
+      "capped": false
+    },
+    {
+      "template": "96392-Dialogue.mod",
+      "name": "gurgler-town-squad",
+      "fighters": 5.7,
+      "heads": 5.0,
+      "points": 910,
+      "low": 790,
+      "high": 1050,
+      "capped": false
+    },
+    {
+      "template": "54589-rebirth.mod",
+      "name": "manhunter-barracks",
+      "fighters": 10.9,
+      "heads": 11.0,
+      "points": 1700,
+      "low": 1450,
+      "high": 1980,
+      "capped": false
+    },
+    {
+      "template": "2605-gamedata.base",
+      "name": "Cannibals: Cannibal raid 1",
+      "fighters": 13.1,
+      "heads": 15.0,
+      "points": 1930,
+      "low": 1650,
+      "high": 2260,
+      "capped": false
+    },
+    {
+      "template": "1302-gamedata.base",
+      "name": "Dust Bandits: Dust Bandit squad",
+      "fighters": 10.7,
+      "heads": 10.0,
+      "points": 1290,
+      "low": 1110,
+      "high": 1510,
+      "capped": false
+    },
+    {
+      "template": "41588-rebirth.mod",
+      "name": "fogmen",
+      "fighters": 13.6,
+      "heads": 14.0,
+      "points": 1080,
+      "low": 930,
+      "high": 1260,
+      "capped": false
+    },
+    {
+      "template": "50520-rebirth.mod",
+      "name": "cannibal-scrawny",
+      "fighters": 23.2,
+      "heads": 22.0,
+      "points": 1420,
+      "low": 1220,
+      "high": 1660,
+      "capped": false
     }
   ]
 }

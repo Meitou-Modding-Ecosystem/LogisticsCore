@@ -31,7 +31,7 @@ dotnet run --project LogisticsRunner -- stock --out stock.md
 ```
 
 Seeds the real map from the game install (`KENSHI_PATH` or `meitou.local.json`) and writes a Markdown report: the squad types by source, the
-16 measured patrols beside the stats estimate and its calibration, and each faction's starting stock (nodes, people, points, cats, weekly
+measured templates beside the stats estimate and its calibration, and each faction's starting stock (nodes, people, points, cats, weekly
 maintenance, largest squad types) ([squad-stock.md](squad-stock.md)). The base game by default; `--mods` uses the install's mod list. Without
 `--out` it prints to the console. The base game's report: [vanilla-squad-stock.md](vanilla-squad-stock.md).
 

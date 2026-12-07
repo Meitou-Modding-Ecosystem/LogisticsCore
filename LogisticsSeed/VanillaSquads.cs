@@ -10,7 +10,8 @@ namespace Logistics.Seed;
 
 /// <summary>
 /// A vanilla squad type: a SQUAD_TEMPLATE or UNIQUE_SQUAD_TEMPLATE of the loaded game. <see cref="Heads"/> is its expected size (people and animals);
-/// <see cref="StatsPointsPerHead"/> its members' worth from their <c>combat stats</c> on the tier ladder (null when no member resolves) and
+/// <see cref="StatsPointsPerHead"/> its members' worth from their <c>combat stats</c> on the tier ladder times their race's factor (null when no
+/// member resolves) and
 /// <see cref="EstimatedPointsPerHead"/> that times the calibration (<see cref="VanillaSquads.Calibration"/>); <see cref="Measured"/> the SquadArena
 /// measurement of the template, when there is one and the loaded template still has the size it was measured at.
 /// </summary>
@@ -18,15 +19,16 @@ public sealed record VanillaSquadType(string Template, string Name, string? Fact
     double? EstimatedPointsPerHead, MeasuredSquad? Measured);
 
 /// <summary>
-/// A SquadArena measurement (results/point-values.md, vanilla data): the whole squad's <see cref="Points"/> at <see cref="Heads"/> people.
-/// <see cref="Capped"/> means it beat every rung of the 60-Dust-Bandit ladder, so <see cref="Points"/> is a floor.
+/// A SquadArena measurement (results/lcv-values, base game data): the whole squad's <see cref="Points"/> with <see cref="Fighters"/> people on
+/// average per roll. <see cref="Heads"/> is Logistics Core's expected size of the template on the same data, which the loaded template must keep
+/// for the measurement to apply. <see cref="Capped"/> means it beat every rung of its ladder, so <see cref="Points"/> is a floor.
 /// </summary>
-public sealed record MeasuredSquad(string Template, string Name, double Points, double Heads, bool Capped)
+public sealed record MeasuredSquad(string Template, string Name, double Points, double Fighters, double Heads, bool Capped)
 {
     /// <summary>
     /// Points per head as measured.
     /// </summary>
-    public double PointsPerHead => Points / Heads;
+    public double PointsPerHead => Points / Fighters;
 }
 
 /// <summary>
@@ -55,12 +57,14 @@ public static class VanillaSquads
     /// <summary>
     /// Every squad template of the loaded game, sorted by template id, its stats estimate calibrated against the measurements that still apply.
     /// </summary>
-    public static IReadOnlyList<VanillaSquadType> Types(GameDatabase db, IReadOnlyDictionary<string, MeasuredSquad>? measured = null)
+    public static IReadOnlyList<VanillaSquadType> Types(GameDatabase db, IReadOnlyDictionary<string, MeasuredSquad>? measured = null,
+        IReadOnlyDictionary<string, double>? races = null)
     {
         ArgumentNullException.ThrowIfNull(db);
         measured ??= Measured;
+        races ??= RaceFactors;
         var raw = SquadTemplate.LoadAll(db)
-            .Select(t => Type(db, t, measured))
+            .Select(t => Type(db, t, measured, races))
             .OrderBy(t => t.Template, StringComparer.Ordinal)
             .ToList();
         double k = Calibration(raw);
@@ -70,13 +74,14 @@ public static class VanillaSquads
     /// <summary>
     /// One template as a squad type, not yet calibrated.
     /// </summary>
-    static VanillaSquadType Type(GameDatabase db, SquadTemplate template, IReadOnlyDictionary<string, MeasuredSquad> measured)
+    static VanillaSquadType Type(GameDatabase db, SquadTemplate template, IReadOnlyDictionary<string, MeasuredSquad> measured,
+        IReadOnlyDictionary<string, double> races)
     {
         double heads = Heads(template);
         var m = measured.GetValueOrDefault(template.Id);
         if (m is not null && Math.Abs(heads - m.Heads) > MeasuredSizeTolerance * m.Heads) m = null;
 
-        double? stats = EstimatePointsPerHead(db, template);
+        double? stats = EstimatePointsPerHead(db, template, races);
         return new VanillaSquadType(template.Id, template.Name, template.Faction, heads, stats, stats, m);
     }
 
@@ -112,22 +117,36 @@ public static class VanillaSquads
     }
 
     /// <summary>
-    /// The mean worth of a member, each member's points from its <c>combat stats</c> (<see cref="SquadPrices.PointsForStats"/>) weighted by how many
-    /// of it the template makes on average; null when none of its members' records is in the database.
+    /// The mean worth of a member, each member's points from its <c>combat stats</c> (<see cref="SquadPrices.PointsForStats"/>) times its race's
+    /// factor (<see cref="RaceOf"/>; a race without one counts 1), weighted by how many of it the template makes on average; null when none of its
+    /// members' records is in the database.
     /// </summary>
-    public static double? EstimatePointsPerHead(GameDatabase db, SquadTemplate template)
+    public static double? EstimatePointsPerHead(GameDatabase db, SquadTemplate template, IReadOnlyDictionary<string, double>? races = null)
     {
+        races ??= RaceFactors;
         double points = 0, weight = 0;
         foreach (var (id, count) in Members(template))
         {
             if (count <= 0 || db.Find(id) is not { } record) continue;
 
-            points += count * SquadPrices.PointsForStats(record.GetInt("combat stats"));
+            double race = races.GetValueOrDefault(RaceOf(record), 1);
+            points += count * race * SquadPrices.PointsForStats(record.GetInt("combat stats"));
             weight += count;
         }
 
         return weight > 0 ? points / weight : null;
     }
+
+    /// <summary>
+    /// A character's race: its first <c>race</c> link, else the Greenlander (<see cref="Greenlander"/>), as SquadArena's fit reads it.
+    /// </summary>
+    public static string RaceOf(GameRecord character) =>
+        character.GetReferences("race") is { Count: > 0 } races ? races[0].TargetStringId : Greenlander;
+
+    /// <summary>
+    /// The Greenlander RACE record: the race factors' baseline.
+    /// </summary>
+    public const string Greenlander = "17-gamedata.quack";
 
     /// <summary>
     /// Each member record with the mean number the template makes of it.
@@ -206,26 +225,65 @@ public static class VanillaSquads
     #region Measured
 
     /// <summary>
-    /// SquadArena's vanilla measurements by template id (the embedded <c>vanilla-squad-points.json</c>).
+    /// SquadArena's base-game measurements by template id (the embedded <c>vanilla-squad-points.json</c>), without the excluded ones.
     /// </summary>
-    public static IReadOnlyDictionary<string, MeasuredSquad> Measured { get; } = LoadMeasured();
+    public static IReadOnlyDictionary<string, MeasuredSquad> Measured => EmbeddedFile.Value.Measured;
 
     /// <summary>
-    /// Reads the embedded measurements.
+    /// Measurements left out, by template id, with why (the Anti-Slavers' crossbow squad, which the melee arena favours).
     /// </summary>
-    static Dictionary<string, MeasuredSquad> LoadMeasured()
+    public static IReadOnlyDictionary<string, string> Excluded => EmbeddedFile.Value.Excluded;
+
+    /// <summary>
+    /// SquadArena's race factors by RACE id, at the same stats and kit (the Greenlander 1).
+    /// </summary>
+    public static IReadOnlyDictionary<string, double> RaceFactors => EmbeddedFile.Value.Races;
+
+    /// <summary>
+    /// The embedded file, read once.
+    /// </summary>
+    static readonly Lazy<Embedded> EmbeddedFile = new(LoadEmbedded);
+
+    /// <summary>
+    /// The embedded file's contents.
+    /// </summary>
+    sealed record Embedded(Dictionary<string, MeasuredSquad> Measured, Dictionary<string, string> Excluded, Dictionary<string, double> Races);
+
+    /// <summary>
+    /// Reads the embedded file.
+    /// </summary>
+    static Embedded LoadEmbedded()
     {
         using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Logistics.Seed.vanilla-squad-points.json")
             ?? throw new InvalidOperationException("vanilla-squad-points.json is not embedded.");
         var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
         var file = JsonSerializer.Deserialize<MeasuredFile>(stream, options) ?? throw new InvalidDataException("Empty vanilla-squad-points.json.");
-        return file.Squads.ToDictionary(s => s.Template, StringComparer.Ordinal);
+        return new Embedded(
+            file.Squads.Where(s => s.Exclude is null).ToDictionary(s => s.Template, s => s.Squad, StringComparer.Ordinal),
+            file.Squads.Where(s => s.Exclude is not null).ToDictionary(s => s.Template, s => s.Exclude!, StringComparer.Ordinal),
+            file.Races.ToDictionary(r => r.Race, r => r.Factor, StringComparer.Ordinal));
     }
 
     /// <summary>
     /// The measurements file.
     /// </summary>
-    sealed record MeasuredFile(string Source, IReadOnlyList<MeasuredSquad> Squads);
+    sealed record MeasuredFile(string Source, IReadOnlyList<RaceEntry> Races, IReadOnlyList<SquadEntry> Squads);
+
+    /// <summary>
+    /// One race factor in the file.
+    /// </summary>
+    sealed record RaceEntry(string Race, string Name, double Factor);
+
+    /// <summary>
+    /// One measured squad in the file; <see cref="Exclude"/> says why it is left out, when it is.
+    /// </summary>
+    sealed record SquadEntry(string Template, string Name, double Points, double Fighters, double Heads, bool Capped, string? Exclude)
+    {
+        /// <summary>
+        /// The measurement.
+        /// </summary>
+        public MeasuredSquad Squad => new(Template, Name, Points, Fighters, Heads, Capped);
+    }
 
     #endregion
 }
