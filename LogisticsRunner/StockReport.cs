@@ -73,10 +73,12 @@ public static class StockReport
     /// </summary>
     static void Measured(StringBuilder text, SquadCatalog catalog, IReadOnlyList<VanillaSquadType> vanilla)
     {
-        text.AppendLine("## Measured patrols against the stats estimate").AppendLine();
+        text.AppendLine("## Measured templates against the stats estimate").AppendLine();
         text.AppendLine($"Calibration: the stats estimate x {VanillaSquads.Calibration(vanilla).ToString("0.00", CultureInfo.InvariantCulture)} "
-            + "(geometric mean of measured / stats over the uncapped measured patrols).").AppendLine();
-        text.AppendLine("| Patrol | Heads | Measured per head | Stats estimate | Calibrated estimate | Calibrated / measured | Base tier | Cats per head |");
+            + "(geometric mean of measured / stats over the uncapped measured templates; stats include the race factor).").AppendLine();
+        foreach (var (template, why) in VanillaSquads.Excluded.OrderBy(e => e.Key, StringComparer.Ordinal))
+            text.AppendLine($"Left out: {catalog.Find(VanillaSquads.TypeId(template))?.Name ?? template} ({why}); it is estimated.").AppendLine();
+        text.AppendLine("| Squad | Heads | Measured per head | Stats estimate | Calibrated estimate | Calibrated / measured | Base tier | Cats per head |");
         text.AppendLine("| --- | --- | --- | --- | --- | --- | --- | --- |");
         var estimates = vanilla.ToDictionary(v => v.Template, v => v, StringComparer.Ordinal);
         foreach (var m in VanillaSquads.Measured.Values.OrderByDescending(m => m.PointsPerHead))

@@ -135,7 +135,8 @@ public enum StockResult
 
 /// <summary>
 /// The baseline prices (WarOrchestration #42 plan, "Prices in cats", decided 2026-12-04). Points stay hidden from players; factions and players pay
-/// in cats' worth of goods. The vanilla Mercenary patrol (28 Dust Bandits) should cost about 2,000 cats, so 1 Dust Bandit is about 70 cats.
+/// in cats' worth of goods. The vanilla Mercenary patrol should cost about 2,000 cats: it rates 21.4 Dust Bandits on Meitou 0.26.3 (28 on 0.24.3,
+/// when the rate was 70), so 1 Dust Bandit is 93 cats.
 /// </summary>
 public static class SquadPrices
 {
@@ -147,7 +148,7 @@ public static class SquadPrices
     /// <summary>
     /// Cats one Dust Bandit costs.
     /// </summary>
-    public const double CatsPerDustBandit = 70;
+    public const double CatsPerDustBandit = 93;
 
     /// <summary>
     /// Points per head of a recruit, veteran and elite with the same basic kit (SquadArena #52 ladders).

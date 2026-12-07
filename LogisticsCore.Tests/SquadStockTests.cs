@@ -22,7 +22,7 @@ public class SquadStockTests
 
     static readonly VanillaSquadType[] Vanilla =
     [
-        new("patrol", "Holy Army Patrol", Holy, 4, 400, 570, new MeasuredSquad("patrol", "Holy Army Patrol", 2280, 4, Capped: false)),
+        new("patrol", "Holy Army Patrol", Holy, 4, 400, 570, new MeasuredSquad("patrol", "Holy Army Patrol", 2280, 4, 4, Capped: false)),
         new("bandits", "Dust Bandits", null, 10, 100, 140, null),
         new("shop", "Shop", null, 0, null, null, null),
     ];
@@ -54,7 +54,7 @@ public class SquadStockTests
     [Fact]
     public void A_capped_measurement_is_a_floor_the_estimate_can_raise()
     {
-        var capped = new VanillaSquadType("shek", "Shek Patrol", Shek, 8, 600, 900, new MeasuredSquad("shek", "Shek Patrol", 6000, 8, Capped: true));
+        var capped = new VanillaSquadType("shek", "Shek Patrol", Shek, 8, 600, 900, new MeasuredSquad("shek", "Shek Patrol", 6000, 8, 8, Capped: true));
 
         Assert.Equal(900, SquadCatalog.FromVanilla(capped).PointsPerHead);
         Assert.Equal(750, SquadCatalog.FromVanilla(capped with { EstimatedPointsPerHead = 300 }).PointsPerHead);
@@ -63,14 +63,14 @@ public class SquadStockTests
     [Fact]
     public void Prices_follow_the_mercenary_baseline_and_a_promotion_multiplies_worth()
     {
-        // The plan's check: 2,800 points of mercenaries cost about 2,000 cats.
-        Assert.Equal(1960, SquadPrices.Cats(2800), 6);
+        // The plan's anchor: the Mercenary patrol (21.42 Dust Bandits on Meitou 0.26.3) costs about 2,000 cats.
+        Assert.InRange(SquadPrices.Cats(2142), 1950, 2050);
 
         var patrol = Network().Squads.Catalog.Find(Patrol)!;
         Assert.Equal(570, patrol.Worth(Tier.Veteran));
         Assert.Equal(1140, patrol.Worth(Tier.Elite));
         Assert.Equal(228, patrol.Worth(Tier.Recruit));
-        Assert.Equal(399, patrol.Cats(Tier.Veteran), 6);
+        Assert.Equal(570 * 0.93, patrol.Cats(Tier.Veteran), 6);
         Assert.Equal(2280, patrol.SquadWorth);
     }
 
