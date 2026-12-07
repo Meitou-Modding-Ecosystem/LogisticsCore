@@ -789,6 +789,7 @@ public sealed class TradeRun
         Equip();
         Train(day);
         _raids?.Raids(day);
+        Risk.Forget(day);
         Ship(day);
         _raids?.Judge(day);
     }
@@ -1334,6 +1335,7 @@ public sealed class TradeRun
         var surplus = nodes.ToDictionary(n => n, n => Surplus(n, wants, forSale: false), StringComparer.Ordinal);
         var forSale = nodes.ToDictionary(n => n, n => Surplus(n, wants, forSale: true), StringComparer.Ordinal);
         _short = Shortages(wants);
+        Reprice(nodes, day);
         var tiers = wants.GroupBy(w => w.Tier).OrderBy(g => g.Key).ToList();
         foreach (var tier in tiers.Where(t => t.Key < SellAbove)) FillTier(day, tier, nodes, surplus, forSale, ownOnly: true);
         foreach (var tier in tiers)
@@ -1552,6 +1554,56 @@ public sealed class TradeRun
 
     #endregion
 
+    #region Regional prices
+
+    /// <summary>
+    /// What a good would fetch elsewhere, by stock node and good, as of today's shipping: the best other node's own-use price for it, times the share
+    /// expected to arrive there, less the escort's food on the way (<see cref="Reprice"/>).
+    /// </summary>
+    Dictionary<(string Node, string Good), double> _regional = [];
+
+    /// <summary>
+    /// The roads' interceptions, which set the share of a shipment expected to arrive.
+    /// </summary>
+    internal RoadRisk Risk { get; } = new();
+
+    /// <summary>
+    /// Prices every good at every stock node by the whole network (spatial price equilibrium): a node values a good at least at what it would fetch
+    /// at any other node, once the road's risk (<see cref="RoadRisk.Arrives"/>) and the escort's upkeep (<see cref="Carry"/>) are taken off. So a
+    /// node that doesn't use a good still knows what its neighbours would pay for it, and a seller asks what its best buyer would give.
+    /// </summary>
+    void Reprice(List<string> nodes, int day)
+    {
+        var goods = _network.Economy.Catalog.Goods.Select(g => g.Id).ToList();
+        var local = nodes.SelectMany(n => goods.Select(g => (n, g))).ToDictionary(k => k, k => LocalPrice(k.n, k.g));
+        var regional = new Dictionary<(string Node, string Good), double>();
+        foreach (string to in nodes)
+            foreach (string from in nodes.Where(n => n != to))
+            {
+                double arrives = Risk.Arrives(Path(from, to), TravelDays(from, to), day);
+                double carry = Carry(from, to);
+                foreach (string good in goods)
+                {
+                    double fetch = local[(to, good)] * arrives - carry;
+                    if (fetch > regional.GetValueOrDefault((from, good))) regional[(from, good)] = fetch;
+                }
+            }
+
+        _regional = regional;
+    }
+
+    /// <summary>
+    /// The escort's upkeep a unit carries from <paramref name="from"/> to <paramref name="to"/>, in cats: a weak caravan's heads eat
+    /// <see cref="FoodPerHead"/> a day on the road, shared by a full load.
+    /// </summary>
+    double Carry(string from, string to)
+    {
+        double food = SquadRoles.Spec(SquadRole.WeakCaravan).Heads * FoodPerHead * TravelDays(from, to);
+        return food * (_network.Economy.Catalog.Good(EconomyCatalog.Food)?.Cats ?? 0) / CaravanLoad;
+    }
+
+    #endregion
+
     #region Barter
 
     /// <summary>
@@ -1567,13 +1619,22 @@ public sealed class TradeRun
     public void SetWorth(string good, Func<string, double> worth) => _worth[good] = worth;
 
     /// <summary>
-    /// What a node pays or asks for one unit of a good, in cats: the good's catalogue price times the node's need for it (<see cref="Need"/>), or
-    /// its worth there (<see cref="SetWorth"/>). The same number prices the good for the player at that node.
+    /// What a node pays or asks for one unit of a good, in cats: the more of its own use (<see cref="LocalPrice"/>) and what it would fetch at
+    /// another node once there (<see cref="Reprice"/>), or its worth there (<see cref="SetWorth"/>). The same number prices the good for the player
+    /// at that node.
     /// </summary>
     public double Price(string node, string good)
     {
         if (_worth.TryGetValue(good, out var worth)) return worth(node);
 
+        return Math.Max(LocalPrice(node, good), _regional.GetValueOrDefault((Home(node), good)));
+    }
+
+    /// <summary>
+    /// What a good is worth to a node for its own use: its catalogue price times the node's need for it (<see cref="Need"/>).
+    /// </summary>
+    double LocalPrice(string node, string good)
+    {
         double cats = _network.Economy.Catalog.Good(good)?.Cats ?? 0;
         double held = _network.Economy.Amount(node, good) + Inbound(node, good);
         return cats * Need(held, Wanted(node, good));

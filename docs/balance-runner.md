@@ -69,8 +69,13 @@ the runner's assumptions, not Logistics Core's rules.
   factions, friendly or hostile (the Holy Nation against the United Cities and the Shek, the Cannibals against everyone), directly over the
   road; the whole shipment arrives. A node sells what it holds above its
   wants below tier 5, never a good its nodes together lack (food: lack for the week); it never pays with one either.
-- **Prices:** a node prices a good at its catalogue price times its need, wanted over held, between a quarter (piled up) and 4 times (none
-  left); a good it doesn't use is worth half (resale). The buyer pays at the seller's price in the goods its faction can spare that the seller
+- **Prices:** a node's own-use price for a good is its catalogue price times its need, wanted over held, between a quarter (piled up) and 4
+  times (none left); a good it doesn't use is worth half (resale). Prices are regional (spatial price equilibrium): each day a node values a
+  good at least at what it would fetch at any other node, that node's own-use price times the share expected to arrive, less the escort's
+  food on the way (a weak caravan's 3 heads at 0.1 food a day, shared by 100 units). The share expected to arrive is the road's access:
+  for each road on the route, 1 minus the share of caravans intercepted on it over the last 14 days, and 0.5% off for each road day
+  (`RoadRisk`). So a seller asks what its best buyer would give, and a node that doesn't use a good still knows what its neighbours would
+  pay for it. The buyer pays at the seller's price in the goods its faction can spare that the seller
   values most against what the buyer gives up, and only when it gains by its own prices. A signature good is priced at what it would deliver
   at that node now (`SetWorth`).
 - **Caravans:** each node sends at most `--caravans` caravans a day (default 2, Logistics Core's setting), each carrying up to 100 units to up

@@ -341,6 +341,7 @@ public sealed class Roads
         foreach (var party in _parties.Where(p => p.Alive && p.Kind != PartyKind.Patrol && p.Legs.Any(l => l.Day == day)).OrderBy(p => p.Id).ToList())
             Meet(party, day);
         StopAtRaids(day);
+        LeaveRoads(day);
 
         foreach (var p in _parties.Where(p => p.Alive && p.Until <= day)) p.Alive = false;
         _parties.RemoveAll(p => !p.Alive);
@@ -375,9 +376,10 @@ public sealed class Roads
         foreach (var caravan in _caravans.Values.OrderBy(c => c.Trip).ToList())
         {
             if (!party.Alive) return;
-            if (!Hostile(party, caravan) || !caravan.Legs.Any(c => c.Day == day && roads.Any(r => Meets(r, c)))) continue;
+            if (!Hostile(party, caravan)) continue;
+            if (caravan.Legs.FirstOrDefault(c => c.Day == day && roads.Any(r => Meets(r, c))) is not { Road.Item1: not null } leg) continue;
 
-            Fight(party, caravan, day);
+            Fight(party, caravan, leg.Road, day);
             if (party.Kind is not (PartyKind.Blockader or PartyKind.Ambusher)) return;
         }
     }
@@ -403,13 +405,14 @@ public sealed class Roads
     /// A fight on the road: points decide. A taken caravan never arrives; a beaten party is gone (a band's levies with it), except the player,
     /// who only lets the caravan pass.
     /// </summary>
-    void Fight(Party party, Caravan caravan, int day)
+    void Fight(Party party, Caravan caravan, (string, string) road, int day)
     {
         bool won = Rng.Float(_raids.Roll($"{party.Id}:{caravan.Trip}", day, 18)) < WinChance(party.Strength, caravan.Strength);
         if (won)
         {
             double units = _run.DropTrip(caravan.Trip);
             _caravans.Remove(caravan.Trip);
+            _run.Risk.Taken(road, day);
             _raids.CaravanTaken(party, caravan.Source, caravan.Buyers, units);
             return;
         }
@@ -419,6 +422,16 @@ public sealed class Roads
 
         party.Alive = false;
         foreach (long levy in party.Levies) _run.LoseLevy(levy);
+    }
+
+    /// <summary>
+    /// Each caravan still on the road whose walk on a road ends today has passed it (<see cref="TradeRun.Risk"/>).
+    /// </summary>
+    void LeaveRoads(int day)
+    {
+        foreach (var caravan in _caravans.Values)
+            foreach (var leg in caravan.Legs.Where(l => l.Day == day && !caravan.Legs.Any(n => n.Day == day + 1 && n.Road == l.Road)))
+                _run.Risk.Passed(leg.Road, day);
     }
 
     /// <summary>
