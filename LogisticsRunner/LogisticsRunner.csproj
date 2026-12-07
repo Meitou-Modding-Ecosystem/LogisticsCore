@@ -18,4 +18,8 @@
     <ProjectReference Include="../LogisticsEdges/LogisticsEdges.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="LogisticsCore.Tests" />
+  </ItemGroup>
+
 </Project>

@@ -250,7 +250,7 @@ public class RealMapTests
     [Fact]
     public void Hired_saboteurs_wreck_facilities_and_keep_the_salvage_without_taking_stores()
     {
-        string report = ShekRun(new PlayerPlan(ShekKingdom, Pressure.Contract, 11, 60, Only: PlayerActions.Sabotage), days: 75);
+        string report = ShekRun(new PlayerPlan(ShekKingdom, Pressure.Contract, 11, 80, Only: PlayerActions.Sabotage), days: 95);
 
         Assert.Contains("(contract: sabotage)", report);
         Assert.Matches(@"Saboteurs carried off [\d,]+ units of salvage from Shek Kingdom's wrecked facilities\.", report);

@@ -62,8 +62,11 @@ the runner's assumptions, not Logistics Core's rules.
 - **Wants, by tier:** 1 food for 3 days; 2 building materials for upkeep; 3 kitchen inputs, rebuild food and a planned kitchen's goods; 4 the
   other facilities' inputs for 3 days, by facility rank (kitchen, mill, refinery, loom, smithy, armoury, brewery, clinic, workshop, dryshed), none
   for a facility whose other input can't be had; 4.9 the muster's reserve of building goods for the faction's next builds (kept from other
-  factions only); 4.95 the goods for the building the faction is gathering for, a unit over its cost; 6 a muster's squad food, weapons and armour; 7 its drink; 8 food for the rest of the week.
+  factions only); 4.95 the goods for the building the faction is gathering for, a unit over its cost; 5 next week's upkeep of the paid squads at the node; 6 the cost of the faction's next paid squad (at its best town); 7 drink; 8 food for the rest of the week.
   Tiers 6 to 8 travel at most 6 road days.
+- **Forecast:** a node counts what it will make tomorrow as already held when it judges what it lacks (what it buys, and whether its
+  faction is short): its deposits' dig (its estates' included, while they stand, are not penalized and their road is open) and what each of
+  its facilities made today. It sells only what it holds.
 - **Trade:** each day a faction first moves its own spare goods to its nodes' wants below tier 5, so it serves its own towns before it sells;
   then every tier is filled across all nodes before the next, first from the node's own faction (free), then by barter from other
   factions, friendly or hostile (the Holy Nation against the United Cities and the Shek, the Cannibals against everyone), directly over the

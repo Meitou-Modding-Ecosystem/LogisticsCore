@@ -795,6 +795,7 @@ public sealed class TradeRun
         Train(day);
         _raids?.Raids(day);
         Risk.Forget(day);
+        Forecast();
         Ship(day);
         _raids?.Judge(day);
     }
@@ -813,7 +814,56 @@ public sealed class TradeRun
     /// <summary>
     /// What a faction holds and awaits of a good.
     /// </summary>
-    double Held(string faction, string good) => FactionNodes(faction).Where(n => Home(n) == n).Sum(n => _network.Economy.Amount(n, good) + Inbound(n, good));
+    double Held(string faction, string good) =>
+        FactionNodes(faction).Where(n => Home(n) == n).Sum(n => _network.Economy.Amount(n, good) + Inbound(n, good) + Tomorrow(n, good));
+
+    #region Forecast
+
+    /// <summary>
+    /// What each stock node will make tomorrow, by good, as of today's shipping (docs/balance-runner.md "Forecast").
+    /// </summary>
+    Dictionary<string, Dictionary<string, double>> _forecast = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Forecasts tomorrow's output at every stock node: what its deposits dig (its estates' included, while they stand, are not penalized
+    /// and their road is open) and what its facilities made today.
+    /// </summary>
+    void Forecast()
+    {
+        _forecast = new(StringComparer.Ordinal);
+        foreach (string n in MajorNodes())
+        {
+            string home = Home(n);
+            if (!_forecast.TryGetValue(home, out var goods)) _forecast[home] = goods = new(StringComparer.Ordinal);
+            if (Digs(n))
+            {
+                foreach (var d in _network.Economy.Deposits(n))
+                {
+                    double yields = d.PerDay * (d.PerDay == EconomyCatalog.FoodYield ? FarmFactor : 1);
+                    goods[d.Good] = goods.GetValueOrDefault(d.Good) + yields;
+                }
+            }
+
+            foreach (var f in _network.Economy.Facilities(n).Where(f => f.MadeToday > 0))
+            {
+                string good = _network.Economy.Catalog.Facility(f.Type)!.Output;
+                goods[good] = goods.GetValueOrDefault(good) + f.MadeToday;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Whether a node's deposits dig tomorrow: it stands, is not penalized and is not cut off from its parent.
+    /// </summary>
+    bool Digs(string node) =>
+        _network.Node(node) is { State: NodeState.Standing } && !_network.IsPenalized(node) && !_network.Economy.IsCutOff(node);
+
+    /// <summary>
+    /// Units of a good a stock node will make tomorrow.
+    /// </summary>
+    internal double Tomorrow(string node, string good) => _forecast.GetValueOrDefault(Home(node))?.GetValueOrDefault(good) ?? 0;
+
+    #endregion
 
     /// <summary>
     /// Adds the day's deposits to the ledger: what each standing node's deposits dug.
@@ -1326,7 +1376,7 @@ public sealed class TradeRun
     {
         foreach (var w in tier)
         {
-            double want = w.Upto - _network.Economy.Amount(w.Node, w.Good) - Inbound(w.Node, w.Good);
+            double want = w.Upto - _network.Economy.Amount(w.Node, w.Good) - Inbound(w.Node, w.Good) - Tomorrow(w.Node, w.Good);
             if (want > 0.5) Fill(day, w, want, nodes, ownOnly ? surplus : forSale, ownOnly ? forSale : surplus, ownOnly);
         }
     }
@@ -1578,9 +1628,13 @@ public sealed class TradeRun
     }
 
     /// <summary>
-    /// What a node holds and awaits of a good above what it wants (negative: what it lacks).
+    /// What a node holds and awaits of a good above what it wants (negative: what it lacks, less what it makes tomorrow).
     /// </summary>
-    double Spare(string node, string good) => _network.Economy.Amount(node, good) + Inbound(node, good) - Wanted(node, good);
+    double Spare(string node, string good)
+    {
+        double spare = _network.Economy.Amount(node, good) + Inbound(node, good) - Wanted(node, good);
+        return spare >= 0 ? spare : Math.Min(0, spare + Tomorrow(node, good));
+    }
 
     /// <summary>
     /// The escort's upkeep a unit carries from <paramref name="from"/> to <paramref name="to"/>, in cats: a weak caravan's heads eat
