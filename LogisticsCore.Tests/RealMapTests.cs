@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using Logistics.Runner;
 using Meitou.Content;
@@ -166,6 +167,57 @@ public class RealMapTests
         Assert.True(row.Success, report);
         Assert.True(int.Parse(row.Groups[1].Value) >= 50, row.Value);
         Assert.Single(Regex.Matches(report, @"\| day \d+ \|\r?\n"));
+    }
+
+    [Fact]
+    public void Cutting_off_the_Sheks_busiest_city_starves_that_city_but_not_the_kingdom()
+    {
+        string report = ShekRun(Pressure.Isolate, sack: false, days: 50);
+
+        var city = Regex.Match(report, @"It cuts off Admag \(all 9 roads\)\. Admag ate (\d+)% of its food in its worst week");
+        Assert.True(city.Success, report);
+        Assert.True(int.Parse(city.Groups[1].Value) < 25, city.Value);
+        Assert.Matches(@"\| Shek Kingdom \|[^\n]*\| no \|", report);
+    }
+
+    [Fact]
+    public void A_siege_sends_every_contract_at_the_besieged_city_and_holds_two_of_its_roads()
+    {
+        string report = ShekRun(Pressure.Siege, sack: false, days: 50);
+
+        Assert.Matches(@"It cuts off Admag on the roads to [^.]+ \(2 of 9\)\. Admag ate \d+% of its food", report);
+        var row = Regex.Match(report, @"\| Shek Kingdom \| \d+ / \d+ / \d+ / 0 / (\d+) \|[^\n]*\| day \d+ \|");
+        Assert.True(row.Success, report);
+        Assert.True(int.Parse(row.Groups[1].Value) >= 15, row.Value);
+    }
+
+    [Fact]
+    public void Sacking_raids_carry_off_more_than_capped_raids()
+    {
+        double Spoils(bool sack)
+        {
+            var row = Regex.Match(ShekRun(Pressure.Person, sack, days: 30), @"\| Shek Kingdom \| [\d /]+ \| \d+ \| \d+ \| \d+ \| \d+ \| ([\d,]+) / ");
+            Assert.True(row.Success);
+            return double.Parse(row.Groups[1].Value, NumberStyles.AllowThousands, CultureInfo.InvariantCulture);
+        }
+
+        Assert.True(Spoils(sack: true) > Spoils(sack: false));
+    }
+
+    /// <summary>
+    /// A raid run with the player pressing on the Shek from day 11 for 30 days.
+    /// </summary>
+    static string ShekRun(Pressure pressure, bool sack, int days)
+    {
+        var install = GameInstall.Locate();
+        Assert.SkipWhen(install is null, "No Kenshi install.");
+
+        var map = StockReport.Load(install!, mods: false, _ => { }, TradeRun.Rules());
+        string shek = map.Network.Nodes().Select(n => n.Owner).OfType<string>().First(o => map.Db.Find(o)?.Name == "Shek Kingdom");
+        return new TradeRun(map, calibrate: false, stores: true, raids: true, new PlayerPlan(shek, pressure, 11, 30), RepeatHit.Wreck)
+        {
+            Sack = sack,
+        }.Run(days, [days]);
     }
 
     [Fact]

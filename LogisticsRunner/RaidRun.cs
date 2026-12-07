@@ -29,6 +29,22 @@ public enum Pressure
     /// Both at once.
     /// </summary>
     Both,
+
+    /// <summary>
+    /// The player cuts off the faction's busiest node: no caravan reaches it, leaves it or passes through it.
+    /// </summary>
+    Isolate,
+
+    /// <summary>
+    /// The player holds the one road the faction's trade uses most: caravans take the next road round, or don't go when there is none.
+    /// </summary>
+    Blockade,
+
+    /// <summary>
+    /// The player isolates the faction's busiest node: minor factions it pays assault the node from one road (their raids hit only that node)
+    /// while its own squad holds the next road, so caravans on both roads stop.
+    /// </summary>
+    Siege,
 }
 
 /// <summary>
@@ -124,6 +140,17 @@ public sealed class RaidRun
     /// Share of each good in the node's stores a won raid carries off, and the most of one good.
     /// </summary>
     public const double SpoilsShare = 0.25, SpoilsCap = 50;
+
+    /// <summary>
+    /// Share of each good a won raid carries off when it sacks the town (<see cref="Sack"/>), with no cap.
+    /// </summary>
+    public const double SackShare = 0.5;
+
+    /// <summary>
+    /// Whether a won raid sacks the town: every working facility there stops for <see cref="KnockOutHours"/> and <see cref="SackShare"/> of
+    /// each stored good goes, instead of one facility and a capped quarter.
+    /// </summary>
+    public bool Sack { get; set; }
 
     /// <summary>
     /// Hours a won raid knocks the facility's workers out.
@@ -320,6 +347,33 @@ public sealed class RaidRun
     }
 
     /// <summary>
+    /// What the besieged city needed and ate each day.
+    /// </summary>
+    readonly Dictionary<int, (double Need, double Eaten)> _city = [];
+
+    /// <summary>
+    /// Records the besieged city's day of eating.
+    /// </summary>
+    public void CityAte(int day, double need, double eaten) => _city[day] = (need, eaten);
+
+    /// <summary>
+    /// The besieged city's lowest share fed over <see cref="CollapseDays"/> days, with the day it ended.
+    /// </summary>
+    (double Fed, int Day)? CityLowest()
+    {
+        (double Fed, int Day)? lowest = null;
+        foreach (int day in _city.Keys.Where(d => _city.ContainsKey(d - CollapseDays + 1)).Order())
+        {
+            var week = Enumerable.Range(day - CollapseDays + 1, CollapseDays).Select(d => _city.GetValueOrDefault(d)).ToList();
+            double need = week.Sum(w => w.Need);
+            double fed = need > 0 ? week.Sum(w => w.Eaten) / need : 1;
+            if (lowest is null || fed < lowest.Value.Fed) lowest = (fed, day);
+        }
+
+        return lowest;
+    }
+
+    /// <summary>
     /// Records a muster.
     /// </summary>
     public void Mustered(string faction, int day) => Of(faction).LastMuster = day;
@@ -461,17 +515,33 @@ public sealed class RaidRun
         }
         else if (person) Ambush(plan.Faction, day, hit);
 
-        if (plan.Pressure is not (Pressure.Contract or Pressure.Both) || since % ContractEvery != 0) return;
+        if (plan.Pressure is not (Pressure.Contract or Pressure.Both or Pressure.Siege) || since % ContractEvery != 0) return;
 
         for (int i = 0; i < plan.ContractsPerDay; i++)
         {
-            var contracted = PlayerTarget(plan.Faction, day, n => day - _contractAt.GetValueOrDefault(n, int.MinValue / 2) >= ContractCooldown);
+            var contracted = PlayerTarget(plan.Faction, day, n => Contractable(plan, n, day));
             if (contracted is null) return;
 
             _contractAt[contracted] = day;
             hit.Contracts++;
             if (Rng.Float(Roll(contracted, day, 14 + (ulong)i * 31)) < ContractWin) Win(contracted, day, hit, null, focus: true);
         }
+    }
+
+    /// <summary>
+    /// The besieged city's lowest week of eating, for the report.
+    /// </summary>
+    string CityNote() => CityLowest() is { } low && _run.Besieged is { } city
+        ? $" {_run.Network.Node(city)?.Name ?? city} ate {Pct(low.Fed)} of its food in its worst week (to day {low.Day})."
+        : "";
+
+    /// <summary>
+    /// Whether a contract may hit a node: one no contract hit in <see cref="ContractCooldown"/> days, and in a siege only the besieged node.
+    /// </summary>
+    bool Contractable(PlayerPlan plan, string node, int day)
+    {
+        if (plan.Pressure == Pressure.Siege && node != _run.Besieged) return false;
+        return day - _contractAt.GetValueOrDefault(node, int.MinValue / 2) >= ContractCooldown;
     }
 
     /// <summary>
@@ -542,10 +612,20 @@ public sealed class RaidRun
             {
                 _run.Network.Economy.HitWorkers(facility.Id, facility.Workers, KnockOutHours, 0);
             }
+
+            if (Sack) KnockOut(working.Where(f => f.Id != facility.Id));
         }
 
         _lostAt[node] = day;
         return spoils;
+    }
+
+    /// <summary>
+    /// Knocks out the workers of every facility given.
+    /// </summary>
+    void KnockOut(IEnumerable<FacilityInfo> facilities)
+    {
+        foreach (var f in facilities) _run.Network.Economy.HitWorkers(f.Id, f.Workers, KnockOutHours, 0);
     }
 
     /// <summary>
@@ -557,7 +637,7 @@ public sealed class RaidRun
         if (_run.Home(node) != node) return 0; // an estate keeps no stores of its own
         foreach (var (good, amount) in _run.Network.Economy.Goods(node).ToList())
         {
-            double take = Math.Min(amount * SpoilsShare, SpoilsCap);
+            double take = Sack ? amount * SackShare : Math.Min(amount * SpoilsShare, SpoilsCap);
             if (take <= 0.01 || _run.Network.Economy.TakeGoods(node, good, take) != EconomyResult.Done) continue;
 
             total += take;
@@ -713,8 +793,8 @@ public sealed class RaidRun
     {
         text.AppendLine("## Raids and shocks").AppendLine();
         if (Player is { } p)
-            text.AppendLine($"The player presses on {_run.Name(p.Faction)} ({p.Pressure.ToString().ToLowerInvariant()}) from day {p.From} for {p.Days} days.")
-                .AppendLine();
+            text.AppendLine($"The player presses on {_run.Name(p.Faction)} ({p.Pressure.ToString().ToLowerInvariant()}) from day {p.From} for {p.Days} days."
+                + (_run.SiegeNote is { } note ? $" {note}" : "") + CityNote()).AppendLine();
         text.AppendLine("| Faction | Raids on it (bands / minors / wild / player / contracts) | Won | Wrecked | Deposits failed | Caravans lost "
             + "| Spoils lost / taken | Bands lost | Caravans ambushed | Lowest fed (7 days) | Fed at the end | Collapsed |");
         text.AppendLine("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");

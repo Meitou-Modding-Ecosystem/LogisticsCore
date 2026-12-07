@@ -122,6 +122,13 @@ dotnet run --project LogisticsRunner -- economy --trade --stores --raids --playe
   ambushes the biggest caravan bound for the faction on the days between (food counts double), winning at 90%; `contract` buys `--contracts` minor raids a day (default 1), each winning at 70%; `both` (the default) does both.
   The player hits the node whose facility carries the largest share of its faction's output of that good (kitchens count double), preferring a
   node that lost within 7 days.
+- Trade denial: the player closes roads on the plan's first day and opens them on its last; caravans take the shortest open road, and a pair
+  with none doesn't trade. `isolate` cuts every road of the faction's busiest node (most units sent and received so far); `blockade` holds the
+  one road that carried most of the faction's shipments; `siege` is the strategy the mod recommends: the contracted minors (`--contracts` a
+  day, 70%) assault only the busiest node and hold its busiest road while the player's squad holds the next one. The report names the roads
+  and the cut-off node's worst week of eating.
+- `--sack`: a won raid stops every working facility in the town for 3 days and carries off half of each stored good, uncapped (default: one
+  facility, a quarter of each good up to 50).
 - A faction has collapsed when it ate under half its food over 7 days and raised no squad in 9. Runs without `--stores` starve in the first
   week while trade starts, so judge collapse with stores.
 
@@ -129,5 +136,11 @@ The food and raw factors ([economy.md](economy.md), "Deposits") are tuned on the
 stores no major collapses alone in 150 days, and `--pressure person` from day 11 for 30 days collapses 18 of the 24 faction runs (every major in
 at least one seed; the Holy Nation and United Cities hold in two, Slave Traders and Cannibals in one), and all 18 recover to half fed or more
 by day 110.
+
+Trade denial over the same seeds (player days 11 to 40): `blockade` collapses none of the 24 (trade reroutes), `isolate` 5 and `siege` 7,
+against 19 for `contract` alone. A cut-off node itself starves: with every road cut, a node without its own food eats 0 to 21% in its worst
+week within 10 to 15 days; under `siege` (2 roads held) most fall to 14 to 40%. The faction rarely collapses because its other towns still eat:
+isolating a city takes that city, and collapsing a faction takes its food producers. `--sack` brings `person` to 19 of 24, collapsing sooner
+(Tech Hunters by day 24 in every seed), but the Western Hive then collapses alone once (seed 1, day 90).
 
 `LogisticsCore.Tests` (`SaveTests`) checks that a save and load mid-run gives the same hash, and that the same seed gives the same run.

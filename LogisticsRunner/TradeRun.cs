@@ -127,6 +127,159 @@ public sealed class TradeRun
     /// </summary>
     readonly Dictionary<(string, string), int> _days = [];
 
+    #region Blockade
+
+    /// <summary>
+    /// The road graph the days come from.
+    /// </summary>
+    IReadOnlyList<VanillaEdge> _edges = [];
+
+    /// <summary>
+    /// Nodes outside the majors' that need road days (raiders' camps).
+    /// </summary>
+    IReadOnlyList<string> _extraNodes = [];
+
+    /// <summary>
+    /// The roads the player holds, each as its two ends in order.
+    /// </summary>
+    readonly HashSet<(string, string)> _cut = [];
+
+    /// <summary>
+    /// Node pairs with no open road between them.
+    /// </summary>
+    readonly HashSet<(string, string)> _unreachable = [];
+
+    /// <summary>
+    /// Units shipped so far, by sending and receiving node.
+    /// </summary>
+    readonly Dictionary<(string From, string To), double> _flow = [];
+
+    /// <summary>
+    /// What the player cut off, for the report; null without a blockade.
+    /// </summary>
+    internal string? SiegeNote { get; private set; }
+
+    /// <summary>
+    /// The node a <see cref="Pressure.Siege"/> or <see cref="Pressure.Isolate"/> cuts off; null otherwise.
+    /// </summary>
+    internal string? Besieged { get; private set; }
+
+    /// <summary>
+    /// A road as its two ends in order.
+    /// </summary>
+    static (string, string) Road(string a, string b) => string.CompareOrdinal(a, b) <= 0 ? (a, b) : (b, a);
+
+    /// <summary>
+    /// Whether a shipment can go from <paramref name="from"/> to <paramref name="to"/> on open roads (through a Deadcat hub for the Cannibals).
+    /// </summary>
+    bool Reachable(string from, string to, int relation) => relation == 3
+        ? _hubs.Any(h => !_unreachable.Contains((from, h)) && !_unreachable.Contains((h, to)))
+        : !_unreachable.Contains((from, to));
+
+    /// <summary>
+    /// On the plan's first day the player closes its roads (<see cref="Pressure.Isolate"/>, <see cref="Pressure.Blockade"/>,
+    /// <see cref="Pressure.Siege"/>), and opens them again when it ends; trade reroutes both times.
+    /// </summary>
+    void Siege(int day)
+    {
+        if (_raids?.Player is not { Pressure: Pressure.Isolate or Pressure.Blockade or Pressure.Siege } plan) return;
+
+        if (day == plan.From) Close(plan);
+        else if (day == plan.From + plan.Days) _cut.Clear();
+        else return;
+
+        Distances();
+    }
+
+    /// <summary>
+    /// Closes the roads the plan names: every road round the faction's busiest node, the one road its trade has used most, or the two
+    /// busiest roads into its busiest node.
+    /// </summary>
+    void Close(PlayerPlan plan)
+    {
+        if (plan.Pressure == Pressure.Blockade)
+        {
+            if (RoadLoads(plan.Faction).FirstOrDefault() is not { Key: var road, Value: > 0 }) return;
+
+            _cut.Add(road);
+            SiegeNote = $"It holds the road from {NodeName(road.Item1)} to {NodeName(road.Item2)}.";
+            return;
+        }
+
+        if (BusiestNode(plan.Faction) is not { } hub) return;
+
+        var roads = _edges.Where(e => e.From == hub || e.To == hub).Select(e => Road(e.From, e.To)).Distinct().ToList();
+        if (plan.Pressure == Pressure.Siege)
+        {
+            var loads = RoadLoads(plan.Faction).ToDictionary(l => l.Key, l => l.Value);
+            roads = roads.OrderByDescending(r => loads.GetValueOrDefault(r)).ThenBy(r => r.Item1, StringComparer.Ordinal)
+                .ThenBy(r => r.Item2, StringComparer.Ordinal).Take(2).ToList();
+        }
+
+        Besieged = hub;
+        foreach (var road in roads) _cut.Add(road);
+        var ends = roads.Select(r => NodeName(r.Item1 == hub ? r.Item2 : r.Item1));
+        SiegeNote = plan.Pressure == Pressure.Isolate
+            ? $"It cuts off {NodeName(hub)} (all {roads.Count} roads)."
+            : $"It cuts off {NodeName(hub)} on the roads to {string.Join(" and ", ends)} ({roads.Count} of {RoadCount(hub)}).";
+    }
+
+    /// <summary>
+    /// The faction's node that has sent and received the most so far.
+    /// </summary>
+    string? BusiestNode(string faction) => StockNodes()
+        .Where(n => Owner(n) == faction)
+        .OrderByDescending(Throughput)
+        .ThenBy(n => n, StringComparer.Ordinal)
+        .FirstOrDefault();
+
+    /// <summary>
+    /// Roads touching a node.
+    /// </summary>
+    int RoadCount(string node) => _edges.Where(e => e.From == node || e.To == node).Select(e => Road(e.From, e.To)).Distinct().Count();
+
+    /// <summary>
+    /// Units a node has sent and received so far.
+    /// </summary>
+    double Throughput(string node) => _flow.Where(f => f.Key.From == node || f.Key.To == node).Sum(f => f.Value);
+
+    /// <summary>
+    /// Units of the faction's shipments so far, in or out, carried on each road along each shipment's shortest road, busiest first.
+    /// </summary>
+    List<KeyValuePair<(string, string), double>> RoadLoads(string faction)
+    {
+        var adjacent = Adjacency();
+        var load = new Dictionary<(string, string), double>();
+        foreach (var from in _flow.Where(f => Owner(f.Key.From) == faction || Owner(f.Key.To) == faction).GroupBy(f => f.Key.From))
+        {
+            var previous = new Dictionary<string, string>(StringComparer.Ordinal);
+            Dijkstra(adjacent, from.Key, previous);
+            foreach (var f in from) Carry(load, previous, f.Key.To, f.Value);
+        }
+
+        return load
+            .OrderByDescending(l => l.Value)
+            .ThenBy(l => l.Key.Item1, StringComparer.Ordinal)
+            .ThenBy(l => l.Key.Item2, StringComparer.Ordinal)
+            .ToList();
+    }
+
+    /// <summary>
+    /// Adds a shipment's units to every road on its way back from <paramref name="to"/> to where it came from.
+    /// </summary>
+    static void Carry(Dictionary<(string, string), double> load, Dictionary<string, string> previous, string to, double units)
+    {
+        for (string at = to; previous.TryGetValue(at, out string? back); at = back)
+            load[Road(back, at)] = load.GetValueOrDefault(Road(back, at)) + units;
+    }
+
+    /// <summary>
+    /// A node's name.
+    /// </summary>
+    string NodeName(string node) => _network.Node(node)?.Name ?? node;
+
+    #endregion
+
     /// <summary>
     /// The Deadcat towns smuggled goods pass through.
     /// </summary>
@@ -221,6 +374,18 @@ public sealed class TradeRun
     public bool Stores { get; }
 
     /// <summary>
+    /// Whether a won raid sacks the whole town (<see cref="RaidRun.Sack"/>).
+    /// </summary>
+    public bool Sack
+    {
+        get => _raids?.Sack == true;
+        init
+        {
+            if (_raids is not null) _raids.Sack = value;
+        }
+    }
+
+    /// <summary>
     /// Days of food a node starts with when the run has stores.
     /// </summary>
     public const double StoreDays = 14;
@@ -289,20 +454,43 @@ public sealed class TradeRun
     /// </summary>
     void Distances(IReadOnlyList<VanillaEdge> edges, IReadOnlyList<string> extra)
     {
+        _edges = edges;
+        _extraNodes = extra;
+        Distances();
+    }
+
+    /// <summary>
+    /// Recomputes the road days over every road the player doesn't hold (<see cref="_cut"/>); a pair with no open road is unreachable.
+    /// </summary>
+    void Distances()
+    {
+        var adjacent = Adjacency();
+        _unreachable.Clear();
+        var nodes = MajorNodes().Concat(_hubs).Concat(_extraNodes).Distinct().ToList();
+        foreach (string from in nodes)
+        {
+            var cost = Dijkstra(adjacent, from);
+            foreach (string to in nodes)
+            {
+                _days[(from, to)] = cost.TryGetValue(to, out double c) ? Math.Max(1, (int)Math.Ceiling(c / UnitsPerDay)) : 30;
+                if (!cost.ContainsKey(to)) _unreachable.Add((from, to));
+            }
+        }
+    }
+
+    /// <summary>
+    /// The open roads both ways.
+    /// </summary>
+    Dictionary<string, List<(string To, double Cost)>> Adjacency()
+    {
         var adjacent = new Dictionary<string, List<(string To, double Cost)>>(StringComparer.Ordinal);
-        foreach (var e in edges)
+        foreach (var e in _edges.Where(e => !_cut.Contains(Road(e.From, e.To))))
         {
             Link(adjacent, e.From, e.To, e.Cost);
             Link(adjacent, e.To, e.From, e.Cost);
         }
 
-        var nodes = MajorNodes().Concat(_hubs).Concat(extra).Distinct().ToList();
-        foreach (string from in nodes)
-        {
-            var cost = Dijkstra(adjacent, from);
-            foreach (string to in nodes)
-                _days[(from, to)] = cost.TryGetValue(to, out double c) ? Math.Max(1, (int)Math.Ceiling(c / UnitsPerDay)) : 30;
-        }
+        return adjacent;
     }
 
     /// <summary>
@@ -317,7 +505,8 @@ public sealed class TradeRun
     /// <summary>
     /// Road cost from <paramref name="from"/> to every node it reaches.
     /// </summary>
-    static Dictionary<string, double> Dijkstra(Dictionary<string, List<(string To, double Cost)>> adjacent, string from)
+    static Dictionary<string, double> Dijkstra(Dictionary<string, List<(string To, double Cost)>> adjacent, string from,
+        Dictionary<string, string>? previous = null)
     {
         var cost = new Dictionary<string, double>(StringComparer.Ordinal) { [from] = 0 };
         var queue = new PriorityQueue<string, double>();
@@ -331,6 +520,7 @@ public sealed class TradeRun
                 if (cost.TryGetValue(to, out double known) && known <= at + c) continue;
 
                 cost[to] = at + c;
+                if (previous is not null) previous[to] = node;
                 queue.Enqueue(to, at + c);
             }
         }
@@ -591,6 +781,7 @@ public sealed class TradeRun
         _homeGoods = _majors.ToDictionary(f => f, f => MadeGoods(FactionNodes(f)), StringComparer.Ordinal);
         _muster = _majors.ToDictionary(f => f, MusterNode, StringComparer.Ordinal);
         _today = day;
+        Siege(day);
         CountMade();
         _review.Count(day);
         _raids?.Shocks(day);
@@ -1018,6 +1209,7 @@ public sealed class TradeRun
             tally.FoodNeeded += need;
             tally.FoodEaten += eaten;
             _raids?.Ate(Owner(node)!, _today, need, eaten);
+            if (node == Besieged) _raids?.CityAte(_today, need, eaten);
         }
     }
 
@@ -1338,6 +1530,7 @@ public sealed class TradeRun
             .Select(n => (Node: n, Relation: Relation(buyer, Owner(n)!)))
             .Where(s => s.Relation >= 0 && (s.Relation == 0) == ownOnly)
             .Where(s => s.Relation == 0 || !_short.Contains((Owner(s.Node)!, w.Good)))
+            .Where(s => Reachable(s.Node, w.Node, s.Relation))
             .Select(s => (s.Node, s.Relation, Days: TravelDays(s.Node, w.Node, s.Relation)))
             .Where(s => w.Tier < NearTier || s.Days <= ShortHaul)
             .OrderBy(s => s.Relation == 0 ? 0 : Price(s.Node, w.Good) / Arriving(s.Relation))
@@ -1545,6 +1738,7 @@ public sealed class TradeRun
 
         if (!trip.Stops.Contains(to)) trip.Stops.Add(to);
         trip.Load += amount;
+        _flow[(from, to)] = _flow.GetValueOrDefault((from, to)) + amount;
         if (relation > 0) _ledger.Traded(Owner(from)!, Owner(to)!, good, amount, trip.Lost ? 0 : arrives);
         if (trip.Lost) return;
 
