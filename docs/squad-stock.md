@@ -51,9 +51,35 @@ Bandits on Meitou 0.26.3 (6 heads, 357 a head), so **1 Dust Bandit = 93 cats** (
 - Maintenance is reported per node (`StockSummary.MaintenanceCatsPerWeek`) before the faction factor; Logistics Core charges nothing. Drink and
   food upkeep by heads are not charged yet either: goods exist ([economy.md](economy.md)) but people don't eat them before Logistics Core 0.3.
 
+## Roles
+
+Squads are balanced on SquadArena points, not on vanilla templates (`SquadRoles`). Every producing faction (one holding a deposit) gets one
+type per town role, every other faction holding a node one per bandit role, id `role:<faction>:<Role>`, source `Role`, points per head =
+points / heads. Its template is the faction's strongest vanilla template by points per head (the weakest for workers).
+
+| Role | Points | Heads |
+| --- | --- | --- |
+| `GuardedCaravan` | 2,000 | 8 |
+| `WeakCaravan` | 800 | 3 |
+| `CityGuard` | 2,000 | 8 |
+| `LeaderRetinue` | 3,000 | 6 |
+| `CityWatch` | 1,500 | 12 |
+| `EdgePatrol` | 1,200 | 5 |
+| `CityRaiders` | 1,000 | 6 |
+| `Assassins` | 1,000 | 3 |
+| `Workers` | 200 | 2 |
+| `BanditRaiders` | 1,200 | 8 |
+| `DesperateRaiders` | 800 | 8 |
+| `Warlords` | 1,800 | 6 |
+
 ## Garrisons
 
-Each ownable node with a holder starts a new world with its town's resident table (`ResidentHomes.Entries`: the faction's `residents` unless
+A producing faction's node is defended by its strategic value (`Defences`), never by its vanilla residents: value = facility slots + 2 per
+deposit at the node and its estates. It starts with city guard and city watch squads worth value x 1,000 points (half each, the nearest whole
+number of squads, at least one of each), one edge patrol, one workers squad per starting facility and, unless it is an estate, one leader
+retinue.
+
+Every other ownable node with a holder starts with its town's resident table (`ResidentHomes.Entries`: the faction's `residents` unless
 `residents override`, then the town's; v0 squads per template). Roaming squads are not stocked: their v0 is a pool weight, not a count (800 for
 the slavers' caravans). World-state gates are not tested. Each person fights for the type's faction, else the node's holder.
 

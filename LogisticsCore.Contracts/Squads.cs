@@ -57,6 +57,11 @@ public enum ValueSource
     /// Set by a mod (<see cref="ILogisticsMod.DefineSquadType"/> or <see cref="ILogisticsMod.SetSquadValue"/>); <see cref="SquadType.SetBy"/> names it.
     /// </summary>
     Mod,
+
+    /// <summary>
+    /// One of Logistics Core's balance roles (docs/squad-stock.md "Roles"): the same points for every faction, whatever its vanilla squads field.
+    /// </summary>
+    Role,
 }
 
 /// <summary>

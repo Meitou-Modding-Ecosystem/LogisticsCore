@@ -48,10 +48,17 @@ public sealed class SquadCatalog
     /// The catalog of a world: the vanilla types, then the dependents' own types, then their values in registration order (the last wins; one that
     /// overwrites another mod's value, or names a type the world lacks, is logged).
     /// </summary>
-    public static SquadCatalog Build(IEnumerable<VanillaSquadType> vanilla, SquadRules rules, Action<string> log)
+    public static SquadCatalog Build(IEnumerable<VanillaSquadType> vanilla, SquadRules rules, Action<string> log) => Build(vanilla, [], rules, log);
+
+    /// <summary>
+    /// The catalog of a world: the vanilla types, the balance <paramref name="roles"/> (<see cref="SquadRoles"/>), then the dependents' own types,
+    /// then their values in registration order (the last wins; one that overwrites another mod's value, or names a type the world lacks, is logged).
+    /// </summary>
+    public static SquadCatalog Build(IEnumerable<VanillaSquadType> vanilla, IEnumerable<SquadType> roles, SquadRules rules, Action<string> log)
     {
         var types = new SortedDictionary<string, SquadType>(StringComparer.Ordinal);
         foreach (var v in vanilla) types[VanillaSquads.TypeId(v.Template)] = FromVanilla(v);
+        foreach (var r in roles) types[r.Id] = r;
         foreach (var d in rules.Definitions) types[d.Type.Id] = d.Type;
 
         foreach (var value in rules.Values)
@@ -101,14 +108,21 @@ public sealed class SquadCatalog
     /// of that type at that node (the last wins). Entries for a type or node the world lacks are logged and dropped; counts of 0 are dropped.
     /// </summary>
     public IReadOnlyList<GarrisonSeed> Garrisons(IEnumerable<VanillaGarrison> vanilla, SquadRules rules, IReadOnlySet<string> nodeIds,
-        Action<string> log)
+        Action<string> log) =>
+        Garrisons(vanilla.Select(g => new GarrisonSeed(g.NodeId, VanillaSquads.TypeId(g.Template), g.Squads)), rules, nodeIds, log);
+
+    /// <summary>
+    /// The squads each node starts with: <paramref name="seeds"/> (the balance defences, <see cref="Defences"/>), with each dependent's
+    /// <see cref="ILogisticsMod.SetGarrison"/> replacing the count of that type at that node (the last wins). Entries for a type or node the world
+    /// lacks are logged and dropped; counts of 0 are dropped.
+    /// </summary>
+    public IReadOnlyList<GarrisonSeed> Garrisons(IEnumerable<GarrisonSeed> seeds, SquadRules rules, IReadOnlySet<string> nodeIds, Action<string> log)
     {
         var counts = new SortedDictionary<string, GarrisonSeed>(StringComparer.Ordinal);
-        foreach (var g in vanilla)
+        foreach (var g in seeds)
         {
-            string type = VanillaSquads.TypeId(g.Template);
-            int before = counts.TryGetValue(Key(g.NodeId, type), out var seen) ? seen.Squads : 0;
-            counts[Key(g.NodeId, type)] = new GarrisonSeed(g.NodeId, type, before + g.Squads);
+            int before = counts.TryGetValue(Key(g.NodeId, g.SquadType), out var seen) ? seen.Squads : 0;
+            counts[Key(g.NodeId, g.SquadType)] = g with { Squads = before + g.Squads };
         }
 
         foreach (var g in rules.Garrisons)

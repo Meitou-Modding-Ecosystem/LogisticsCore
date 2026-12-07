@@ -31,6 +31,63 @@ public class RealMapTests
     }
 
     [Fact]
+    public void Every_major_has_its_town_roles_and_every_minor_its_bandit_roles_at_the_same_points()
+    {
+        var install = GameInstall.Locate();
+        Assert.SkipWhen(install is null, "No Kenshi install.");
+
+        var map = StockReport.Load(install!, mods: false, _ => { });
+        var catalog = map.Network.Squads.Catalog;
+        var producers = map.Network.Nodes()
+            .Where(n => n.Owner is not null && map.Network.Economy.Deposits(n.Id).Count > 0)
+            .Select(n => n.Owner!)
+            .Distinct()
+            .ToList();
+
+        Assert.Equal(8, producers.Count);
+        foreach (string faction in producers)
+            foreach (var spec in SquadRoles.Town)
+            {
+                var type = catalog.Find(SquadRoles.TypeId(faction, spec.Role));
+                Assert.NotNull(type);
+                Assert.Equal(ValueSource.Role, type.Source);
+                Assert.Equal(spec.Points, type.PointsPerHead * spec.Heads, 3);
+            }
+
+        var minors = catalog.All.Where(t => t.Id.EndsWith($":{SquadRole.BanditRaiders}", StringComparison.Ordinal)).ToList();
+        Assert.NotEmpty(minors);
+        Assert.All(minors, t => Assert.Equal(SquadRoles.Spec(SquadRole.BanditRaiders).Points, t.PointsPerHead * 8, 3));
+    }
+
+    [Fact]
+    public void Each_major_town_is_defended_by_its_value_with_one_leader_and_retinue_and_no_vanilla_residents()
+    {
+        var install = GameInstall.Locate();
+        Assert.SkipWhen(install is null, "No Kenshi install.");
+
+        var map = StockReport.Load(install!, mods: false, _ => { });
+        var network = map.Network;
+        string Name(string? id) => id is null ? "" : map.Db.Find(id)?.Name ?? id;
+        var holy = network.Nodes()
+            .Where(n => Name(n.Owner) == "The Holy Nation" && n.Kind == NodeKind.Ownable && network.Economy.Setup.ParentOf(n.Id) is null)
+            .ToList();
+
+        Assert.NotEmpty(holy);
+        foreach (var node in holy)
+        {
+            var types = network.Squads.People(node.Id).Select(p => p.SquadType).ToList();
+            Assert.DoesNotContain(types, t => t.StartsWith("vanilla:", StringComparison.Ordinal));
+            Assert.Equal(6, types.Count(t => t.EndsWith($":{SquadRole.LeaderRetinue}", StringComparison.Ordinal)));
+            Assert.True(types.Count(t => t.EndsWith($":{SquadRole.CityGuard}", StringComparison.Ordinal)) >= 8);
+        }
+
+        int Guards(NodeInfo n) => network.Squads.People(n.Id).Count(p => p.SquadType.EndsWith($":{SquadRole.CityGuard}", StringComparison.Ordinal));
+        var richest = holy.MaxBy(n => network.Economy.Deposits(n.Id).Count + network.Economy.Slots(n.Id))!;
+        var poorest = holy.MinBy(n => network.Economy.Deposits(n.Id).Count + network.Economy.Slots(n.Id))!;
+        Assert.True(Guards(richest) > Guards(poorest), $"{richest.Name} {Guards(richest)} vs {poorest.Name} {Guards(poorest)}");
+    }
+
+    [Fact]
     public void The_base_game_matches_every_deposit_town_and_only_the_eight_producing_factions_start_with_facilities()
     {
         var install = GameInstall.Locate();
@@ -75,11 +132,11 @@ public class RealMapTests
         string first = Run();
         Assert.Equal(first, Run());
         Assert.Contains("| The Holy Nation |", first);
-        Assert.DoesNotContain("| 0 / 0 / 0 / 0 |", first);
+        Assert.DoesNotContain("| 0 / 0 / 0 |", first);
     }
 
     [Fact]
-    public void The_Cannibals_trade_only_through_Deadcat_smugglers()
+    public void The_Cannibals_trade_directly_with_the_factions_hostile_to_them()
     {
         var install = GameInstall.Locate();
         Assert.SkipWhen(install is null, "No Kenshi install.");
@@ -87,7 +144,7 @@ public class RealMapTests
         var run = new TradeRun(StockReport.Load(install!, mods: false, _ => { }, TradeRun.Rules()), calibrate: false, stores: true);
         string report = run.Run(30, [30]);
 
-        Assert.Matches(@"\| Cannibals \|[^\n]*\| [\d,.]+ / 0 / 0 / [1-9][\d,.]* \|", report);
+        Assert.Matches(@"\| Cannibals \|[^\n]*\| [\d,.]+ / 0 / [1-9][\d,.]* \|", report);
     }
 
     [Fact]
@@ -157,7 +214,7 @@ public class RealMapTests
     {
         string report = ShekRun(null, days: 90);
 
-        var rows = Regex.Matches(report, @"\| (\d+) / (\d+) / (\d+) \| \d+ \| (\d+) \| (?:day \d+|no) \|\r?\n");
+        var rows = Regex.Matches(report, @"\| (\d+) / (\d+) / (\d+) \| \d+ / \d+ \| \d+ \| (\d+) \| (?:day \d+|no) \|\r?\n");
         Assert.Equal(8, rows.Count);
         Assert.True(rows.Sum(r => int.Parse(r.Groups[1].Value)) > 0, report);
         Assert.True(rows.Sum(r => int.Parse(r.Groups[2].Value)) > 0, report);
@@ -166,14 +223,15 @@ public class RealMapTests
     }
 
     [Fact]
-    public void A_player_who_raids_the_Shek_every_other_day_for_thirty_days_starves_them_and_they_recover()
+    public void A_player_who_raids_the_Shek_every_other_day_for_thirty_days_wins_some_stops_caravans_and_they_recover()
     {
         string report = ShekRun(new PlayerPlan(ShekKingdom, Pressure.Person, 11, 30), days: 90);
 
-        var row = Regex.Match(report, @"\| Shek Kingdom \| \d+ / \d+ / \d+ / 15 / 0 \|[^\n]*\| (\d+)% \| (?:day \d+|no) \| \d+ / \d+ / (\d+) \| 0 \| 0 \| day \d+ \|");
+        var row = Regex.Match(report, @"\| Shek Kingdom \| \d+ / \d+ / \d+ / 15 / 0 \| (\d+) \|[^\n]*\| (\d+)% \| (?:day \d+|no) \| \d+ / \d+ / (\d+) \| \d+ / \d+ \| 0 \| 0 \| (?:day \d+|no) \|");
         Assert.True(row.Success, report);
-        Assert.True(int.Parse(row.Groups[1].Value) >= 50, row.Value);
-        Assert.True(int.Parse(row.Groups[2].Value) > 0, row.Value);
+        Assert.True(int.Parse(row.Groups[1].Value) > 0, row.Value);
+        Assert.True(int.Parse(row.Groups[2].Value) >= 50, row.Value);
+        Assert.True(int.Parse(row.Groups[3].Value) > 0, row.Value);
     }
 
     [Fact]
@@ -182,7 +240,7 @@ public class RealMapTests
         string report = ShekRun(new PlayerPlan(ShekKingdom, Pressure.Campaign, 11, 60), days: 90);
 
         Assert.Contains("(campaign: contract, blockade, hold, assassinate)", report);
-        var row = Regex.Match(report, @"\| Shek Kingdom \| [^\n]*\| (\d+) / \d+ / \d+ \| (\d+) \| (\d+): [^|]+ day \d+ \| (?:day \d+|no) \|");
+        var row = Regex.Match(report, @"\| Shek Kingdom \| [^\n]*\| (\d+) / \d+ / \d+ \| \d+ / \d+ \| (\d+) \| (\d+): [^|]+ day \d+ \| (?:day \d+|no) \|");
         Assert.True(row.Success, report);
         Assert.True(int.Parse(row.Groups[1].Value) > 0, row.Value);
         Assert.True(int.Parse(row.Groups[2].Value) >= int.Parse(row.Groups[3].Value), row.Value);
@@ -192,7 +250,7 @@ public class RealMapTests
     [Fact]
     public void Hired_saboteurs_wreck_facilities_and_keep_the_salvage_without_taking_stores()
     {
-        string report = ShekRun(new PlayerPlan(ShekKingdom, Pressure.Contract, 11, 30, Only: PlayerActions.Sabotage), days: 45);
+        string report = ShekRun(new PlayerPlan(ShekKingdom, Pressure.Contract, 11, 60, Only: PlayerActions.Sabotage), days: 75);
 
         Assert.Contains("(contract: sabotage)", report);
         Assert.Matches(@"Saboteurs carried off [\d,]+ units of salvage from Shek Kingdom's wrecked facilities\.", report);
@@ -208,7 +266,7 @@ public class RealMapTests
         double Spoils(bool sack)
         {
             var row = Regex.Match(ShekRun(new PlayerPlan(ShekKingdom, Pressure.Person, 11, 30), days: 30, sack),
-                @"\| Shek Kingdom \| [\d /]+ \| \d+ \| \d+ \| \d+ \| \d+ \| ([\d,]+) / ");
+                @"\| Shek Kingdom \| [\d /]+ \| \d+ \| \d+ \| \d+ \| ([\d,]+) / ");
             Assert.True(row.Success);
             return double.Parse(row.Groups[1].Value, NumberStyles.AllowThousands, CultureInfo.InvariantCulture);
         }

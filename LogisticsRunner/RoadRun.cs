@@ -42,11 +42,16 @@ public enum PartyKind
     /// A minor faction's squad the player paid to kill a starving town's leader and retinue, which flips the town.
     /// </summary>
     Assassin,
+
+    /// <summary>
+    /// A town's edge patrol holding its busiest road: it fights hostile parties that walk it and lets caravans pass.
+    /// </summary>
+    Patrol,
 }
 
 /// <summary>
 /// The roads day by day: caravans and parties travel edge by edge, and a hostile party that meets a caravan fights it. A caravan can't be attacked
-/// by its source or destination faction (between two hostile factions it is smuggling, and still safe from both). A caravan taken never arrives;
+/// by its source or destination faction (still safe from both when they are hostile to each other). A caravan taken never arrives;
 /// a caravan that wins goes on and the party is beaten. Moving parties meet what comes the other way on the same road the same day; a party that
 /// holds a road meets everything on it. A town the player raids in person (it is loaded) takes in no caravan and lets none through that day.
 /// </summary>
@@ -55,46 +60,14 @@ public sealed class Roads
     #region Strengths
 
     /// <summary>
-    /// The guard squad of each major's caravans, by faction name: a base-game squad template (record id); others use the Traders Guild caravan.
+    /// Points of the player's own squad in the sim (a real player's squad may be worth anything).
     /// </summary>
-    static readonly Dictionary<string, string> CaravanTemplates = new(StringComparer.Ordinal)
-    {
-        ["Western Hive"] = "vanilla:47188-Dialogue.mod",
-        ["Slave Traders"] = "vanilla:3387-gamedata.base",
-        ["The Holy Nation"] = "vanilla:43970-rebirth.mod",
-    };
+    public const double PlayerStrength = 10_000;
 
     /// <summary>
-    /// The Traders Guild caravan (base game), the guard of every other caravan.
+    /// How much an assassination squad's points count against a leader and retinue: it strikes a starving, beaten town, so it wins about 60%.
     /// </summary>
-    const string TradersCaravan = "vanilla:1161-gamedata.base";
-
-    /// <summary>
-    /// The squad each minor faction raids with, by faction name (base-game templates); others raid with <see cref="RaidFallback"/> points.
-    /// </summary>
-    static readonly Dictionary<string, string> RaidTemplates = new(StringComparer.Ordinal)
-    {
-        ["Reavers"] = "vanilla:reaver patrol",
-        ["Skin Bandits"] = "vanilla:skin bandit patrol",
-        ["Skeleton Bandits"] = "vanilla:Skeleton bandits patrol",
-        ["Rebel Farmers"] = "vanilla:UC farmer raider nest",
-        ["Berserkers"] = "vanilla:Berserker squad",
-        ["Flotsam Ninjas"] = "vanilla:flotsam patrol",
-        ["Anti-Slavers"] = "vanilla:Anti slaver patrol",
-        ["Southern Hive"] = "vanilla:south hive patrol",
-        ["Cannibal Hunters"] = "vanilla:cannibal hunter patrol",
-        ["United Heroes League"] = "vanilla:UC racists patrol",
-    };
-
-    /// <summary>
-    /// Points of a raid squad of a faction with no template in <see cref="RaidTemplates"/>, and of a caravan whose template is missing.
-    /// </summary>
-    public const double RaidFallback = 4_000, CaravanFallback = 8_000;
-
-    /// <summary>
-    /// Points of the player's own squad: nine Traders Guild caravans' worth, so it takes one at about 90%.
-    /// </summary>
-    public const double PlayerStrength = 75_000;
+    public const double AssassinEdge = 4.5;
 
     /// <summary>
     /// The chance the stronger side wins: its share of both sides' points.
@@ -102,53 +75,39 @@ public sealed class Roads
     public static double WinChance(double attacker, double defender) => attacker + defender <= 0 ? 0.5 : attacker / (attacker + defender);
 
     /// <summary>
-    /// Points of one squad of a type: heads times points per head at its base tier.
+    /// What one squad of a faction's role is worth (docs/squad-stock.md "Roles"): its type in the catalog (a dependent may have changed it), else
+    /// the role's own points (the player's side has no types).
     /// </summary>
-    static double SquadPoints(SquadType type) => SquadStock.HeadsOf(type) * type.Worth(type.BaseTier);
+    internal double RolePoints(string faction, SquadRole role) =>
+        _run.Network.Squads.Catalog.Find(SquadRoles.TypeId(faction, role)) is { } t ? SquadStock.HeadsOf(t) * t.PointsPerHead : SquadRoles.Spec(role).Points;
 
     /// <summary>
-    /// A caravan's guard points, by the sending faction.
+    /// Whether a good travels with a guarded caravan: food crops and every processed or finished good.
     /// </summary>
-    double CaravanStrength(string faction)
+    bool Guarded(string good) => _run.Network.Economy.Catalog.Good(good) is { } g && (g.Tier != GoodTier.Raw || g.FoodDeposit);
+
+    /// <summary>
+    /// The points a war band of <paramref name="faction"/> fights with: its city raiders, scaled by its levies' mean tier factor (recruit 1,
+    /// veteran 2.5, elite 5).
+    /// </summary>
+    internal double BandStrength(string faction, IReadOnlyList<Tier> tiers) =>
+        RolePoints(faction, SquadRole.CityRaiders) * (tiers.Count == 0 ? 1 : tiers.Average(SquadPrices.Factor));
+
+    /// <summary>
+    /// The points a paid party of a minor faction fights with: warlords for a blockade or sabotage, the assassination squad (with
+    /// <see cref="AssassinEdge"/>) for a killing, bandit raiders otherwise.
+    /// </summary>
+    internal double HiredStrength(string faction, PartyKind kind) => kind switch
     {
-        string template = CaravanTemplates.GetValueOrDefault(_run.Name(faction), TradersCaravan);
-        return _run.Network.Squads.Catalog.Find(template) is { } t ? SquadPoints(t) : CaravanFallback;
-    }
+        PartyKind.Blockader or PartyKind.Saboteur => RolePoints(faction, SquadRole.Warlords),
+        PartyKind.Assassin => SquadRoles.Spec(SquadRole.Assassins).Points * AssassinEdge,
+        _ => RolePoints(faction, SquadRole.BanditRaiders),
+    };
 
     /// <summary>
-    /// The points a minor faction raids with: its raid template, else the first type of the faction named like it, else
-    /// <see cref="RaidFallback"/>.
+    /// The points of a town's leader and retinue, who respawn for free each day: its holder's retinue role.
     /// </summary>
-    internal double RaidStrength(string faction)
-    {
-        var catalog = _run.Network.Squads.Catalog;
-        if (RaidTemplates.TryGetValue(_run.Name(faction), out string? name)
-            && catalog.All.FirstOrDefault(t => t.Faction == faction && "vanilla:" + t.Name == name) is { } type)
-            return SquadPoints(type);
-        return RaidFallback;
-    }
-
-    /// <summary>
-    /// The points of a minor faction's strongest squad (what it sends to kill a town's leader).
-    /// </summary>
-    internal double BestSquad(string faction) =>
-        _run.Network.Squads.Catalog.All.Where(t => t.Faction == faction).Select(SquadPoints).DefaultIfEmpty(RaidFallback).Max();
-
-    /// <summary>
-    /// The points of a town's leader and retinue: its strongest garrison squad, which respawns for free each day.
-    /// </summary>
-    internal double LeaderStrength(string node)
-    {
-        var catalog = _run.Network.Squads.Catalog;
-        return _run.Network.Squads.People(node)
-            .Select(p => p.SquadType)
-            .Distinct()
-            .Select(catalog.Find)
-            .OfType<SquadType>()
-            .Select(SquadPoints)
-            .DefaultIfEmpty(RaidFallback)
-            .Max();
-    }
+    internal double LeaderStrength(string node) => RolePoints(_run.Owner(node) ?? TradeRun.PlayerSide, SquadRole.LeaderRetinue);
 
     #endregion
 
@@ -320,21 +279,24 @@ public sealed class Roads
     }
 
     /// <summary>
-    /// Puts a caravan on the road for a trip from <paramref name="from"/> to <paramref name="to"/>, or adds a stop to it.
+    /// Puts a caravan on the road for a trip from <paramref name="from"/> to <paramref name="to"/>, or adds a stop to it: weak, guarded once it
+    /// carries food or a processed good.
     /// </summary>
-    internal void Dispatch(long trip, string from, string to, int relation, int day, int offset)
+    internal void Dispatch(long trip, string from, string to, string good, int day, int offset)
     {
+        string source = _run.Owner(from)!;
         if (!_caravans.TryGetValue(trip, out var caravan))
         {
-            string source = _run.Owner(from)!;
-            _caravans[trip] = caravan = new Caravan { Trip = trip, Source = source, Strength = CaravanStrength(source) };
+            _caravans[trip] = caravan = new Caravan { Trip = trip, Source = source, Strength = RolePoints(source, SquadRole.WeakCaravan) };
             caravan.Protected.Add(source);
         }
+
+        if (Guarded(good)) caravan.Strength = Math.Max(caravan.Strength, RolePoints(source, SquadRole.GuardedCaravan));
 
         string buyer = _run.Owner(to)!;
         caravan.Protected.Add(buyer);
         caravan.Buyers.Add(buyer);
-        var path = relation == 3 && _run.HubFor(from, to) is { } hub ? [.. _run.Path(from, hub), .. _run.Path(hub, to).Skip(1)] : _run.Path(from, to);
+        var path = _run.Path(from, to);
         var legs = new List<(int Day, (string, string) Road, int Way)>();
         Walk(legs, path, day + 1 + offset);
         caravan.Legs.AddRange(legs.Where(l => !caravan.Legs.Contains(l)));
@@ -368,12 +330,16 @@ public sealed class Roads
     #region Day
 
     /// <summary>
-    /// The day on the road, before goods arrive: parties arrive and raid, then every party meets the caravans on its roads.
+    /// The day on the road, before goods arrive: edge patrols take their posts and fight hostile parties on their roads, parties arrive and raid,
+    /// then every party meets the caravans on its roads.
     /// </summary>
     internal void Move(int day)
     {
+        Patrol(day);
+        foreach (var patrol in _parties.Where(p => p.Alive && p.Kind == PartyKind.Patrol && p.Legs.Any(l => l.Day == day)).ToList()) Challenge(patrol, day);
         foreach (var party in _parties.Where(p => p.Alive && p.Target is not null && p.Until == day).ToList()) Arrive(party, day);
-        foreach (var party in _parties.Where(p => p.Alive && p.Legs.Any(l => l.Day == day)).OrderBy(p => p.Id).ToList()) Meet(party, day);
+        foreach (var party in _parties.Where(p => p.Alive && p.Kind != PartyKind.Patrol && p.Legs.Any(l => l.Day == day)).OrderBy(p => p.Id).ToList())
+            Meet(party, day);
         StopAtRaids(day);
 
         foreach (var p in _parties.Where(p => p.Alive && p.Until <= day)) p.Alive = false;
@@ -472,6 +438,68 @@ public sealed class Roads
             _caravans.Remove(caravan.Trip);
             _raids.CaravanStopped(at, caravan.Buyers, units);
         }
+    }
+
+    #endregion
+
+    #region Patrols
+
+    /// <summary>
+    /// Days an edge patrol holds one road before it takes the town's busiest road again.
+    /// </summary>
+    public const int PatrolDays = 7;
+
+    /// <summary>
+    /// The day each town's beaten patrol is back, by node.
+    /// </summary>
+    readonly Dictionary<string, int> _patrolBack = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Every producing faction's town without a patrol out posts one on its busiest road, unless its last one was beaten within the respawn time.
+    /// </summary>
+    void Patrol(int day)
+    {
+        var posted = _parties.Where(p => p.Alive && p.Kind == PartyKind.Patrol && p.Until >= day).Select(p => p.Home).ToHashSet(StringComparer.Ordinal);
+        foreach (string node in _run.MajorNodes())
+        {
+            if (posted.Contains(node) || day < _patrolBack.GetValueOrDefault(node) || _run.Owner(node) is not { } owner) continue;
+            if (_run.BusiestRoads(node) is not [var road, ..]) continue;
+
+            var patrol = Hold(PartyKind.Patrol, owner, RolePoints(owner, SquadRole.EdgePatrol), road, day - 1, PatrolDays, owner);
+            patrol.Against = null;
+            patrol.Home = node;
+        }
+    }
+
+    /// <summary>
+    /// A patrol fights every hostile party it meets on its road today, until it is beaten.
+    /// </summary>
+    void Challenge(Party patrol, int day)
+    {
+        var roads = patrol.Legs.Where(l => l.Day == day).ToList();
+        foreach (var party in _parties.Where(p => p.Alive && p.Kind != PartyKind.Patrol).OrderBy(p => p.Id).ToList())
+        {
+            if (!patrol.Alive) return;
+            if (!HostileTo(party, patrol.Side) || !party.Legs.Any(l => l.Day == day && roads.Any(r => Meets(r, l)))) continue;
+
+            bool held = Rng.Float(_raids.Roll($"{patrol.Id}:{party.Id}", day, 21)) < WinChance(patrol.Strength, party.Strength);
+            var loser = held ? party : patrol;
+            loser.Alive = false;
+            if (!held) _patrolBack[patrol.Home] = day + RaidRun.RespawnDays;
+            foreach (long levy in loser.Levies) _run.LoseLevy(levy);
+            _raids.PatrolFought(patrol.Side, held);
+        }
+    }
+
+    /// <summary>
+    /// Whether a party is out against <paramref name="faction"/>: paid against it, marching on its town, a band at war with it, or a minor
+    /// raider that preys on it.
+    /// </summary>
+    bool HostileTo(Party party, string faction)
+    {
+        if (party.Side == faction) return false;
+        if (party.Against == faction || party.Target is { } t && _run.Owner(t) == faction) return true;
+        return party.Kind == PartyKind.Band ? _run.AtWar(party.Side, faction) : party.Kind == PartyKind.Raider && _raids.Preys(party.Side, faction);
     }
 
     #endregion

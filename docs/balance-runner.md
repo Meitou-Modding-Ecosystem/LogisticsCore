@@ -66,15 +66,15 @@ the runner's assumptions, not Logistics Core's rules.
   Tiers 6 to 8 travel at most 6 road days.
 - **Trade:** each day a faction first moves its own spare goods to its nodes' wants below tier 5, so it serves its own towns before it sells;
   then every tier is filled across all nodes before the next, first from the node's own faction (free), then by barter from other
-  factions: friendly, hostile ones through neutral carriers who keep 30% (the Holy Nation against the United Cities and the Shek), and the
-  Cannibals with everyone through Deadcat smugglers who keep 40%, routed through the nearest Deadcat town. A node sells what it holds above its
+  factions, friendly or hostile (the Holy Nation against the United Cities and the Shek, the Cannibals against everyone), directly over the
+  road; the whole shipment arrives. A node sells what it holds above its
   wants below tier 5, never a good its nodes together lack (food: lack for the week); it never pays with one either.
 - **Prices:** a node prices a good at its catalogue price times its need, wanted over held, between a quarter (piled up) and 4 times (none
   left); a good it doesn't use is worth half (resale). The buyer pays at the seller's price in the goods its faction can spare that the seller
   values most against what the buyer gives up, and only when it gains by its own prices. A signature good is priced at what it would deliver
   at that node now (`SetWorth`).
 - **Caravans:** each node sends at most `--caravans` caravans a day (default 2, Logistics Core's setting), each carrying up to 100 units to up
-  to 4 towns within 2 road days of each other (a day later per stop); a war band leaving its muster takes one. A caravan lost on the road or
+  to 4 towns within 2 road days of each other (a day later per stop); a war band leaving its muster takes one. A caravan taken on the road or
   ambushed loses everything it carries.
 - **Building:** a faction short of food adds a kitchen when its farms could keep one at least half busy (new, or converted from an idle
   facility); else it builds a facility to eat the raw good its deposits make most of past what its facilities can take (4 a day or more); else the best chain end it lacks that trade can feed (smithy, armoury, brewery, clinic),
@@ -110,32 +110,36 @@ dotnet run --project LogisticsRunner -- economy --trade --stores --raids --playe
 - War bands: every 5 to 9 days a major at war (the Holy Nation against the United Cities and the Shek, both ways, and the Cannibals against
   everyone) sends its best 5 ready levies against a node of its enemy within 5 road days, weighted to the enemy that has grown the most. A
   faction fed under 60% over the last week is left alone by bands and minor raiders, so the world never kicks a faction that is down. A
-  band wins at 40%, up to 80% for elites; a lost band dies.
+  lost band dies.
 - Minor raiders (Reavers, Crab Raiders, Skin Bandits, Skeleton Bandits, Rebel Farmers, Berserkers, Holy Nation Outlaws, Flotsam Ninjas,
-  Anti-Slavers, Southern Hive, Cannibal Hunters, United Heroes League) raid a major they are hostile to within 3 road days: 3% a day per town,
-  winning 40%. Wild beasts and roaming bandits raid a working node at 1% a day, winning 30%.
+  Anti-Slavers, Southern Hive, Cannibal Hunters, United Heroes League) raid a major they are hostile to within 3 road days: 3% a day per town.
+  Wild beasts and roaming bandits raid a working node at 1% a day.
+- Every fight is decided by the sides' SquadArena points, A / (A + D). A raid on a town fights its ready city guard and city watch.
 - A won raid takes a quarter of each good in the node's stores (at most 50 of each; a major's band carries them home) and knocks one
   facility's workers out for 3 days. Nobody is killed. A node that loses again within 7 days has that facility wrecked (`--ransack`: its
   workers are out 7 days instead). The runner rebuilds wrecks (30 food each), kitchens first, when the node holds the food.
-- Shocks: a deposit fails for 3 to 7 days at 0.3% a day; a shipment of 3 road days or more is lost at 2%.
+- Shocks: a deposit fails for 3 to 7 days at 0.3% a day.
 - Roads: every caravan and every raiding party walks its route edge by edge, 100,000 edge cost a day, and a dispatched caravan never
   changes route. Two parties meet on a road on the same day when one holds it or they walk it in opposite directions. A caravan can't be
-  attacked by its source's or its destination's faction (between two hostile factions it is smuggling, still safe). A party that walks
+  attacked by its source's or its destination's faction (still safe from both when they are hostile to each other). A party that walks
   fights the first hostile caravan it meets; a party that holds a road fights every one. The odds are the sides' squad points, A / (A + D):
   a caravan that loses never arrives; a party that loses dies, except the player.
-- Strengths: caravans by their vanilla guard template (the Western Hive, Slave Traders and Holy Nation their own, the rest the Traders
-  Guild's), minor raiders by theirs (4,000 when none matches), a band by its levies, the player 75,000, a town's leader and retinue by the strongest squad type in its
-  garrison.
+- Strengths, from the role squads ([squad-stock.md](squad-stock.md) "Roles"): a caravan is a weak caravan, or a guarded caravan once it
+  carries food or a processed good; a war band is its faction's city raiders scaled by its levies' tiers; minor raiders and contracted
+  raids are bandit raiders, wild raids desperate raiders, saboteurs and blockaders warlords; the player is 10,000; a town's leader is its
+  holder's leader retinue; an assassination squad fights at 4.5 times its points.
+- Patrols: each major holds its edge patrol on each node's busiest road for 7 days at a time; it fights every hostile party there, and a
+  beaten patrol is back after 3 days.
 - A won raid also stops the node's deposits for the 3 days its workers are out.
 - `--player NAME`: the player presses on one faction from `--from` (day 11) for `--for` (30) days. `--pressure` picks a set of actions;
   `--actions` names them directly (comma separated):
 
   | Action | What happens |
   | --- | --- |
-  | `raid` | the player raids a facility in person every 2 days, winning at 90%; caravans reaching or passing that town that day are lost |
+  | `raid` | the player raids a facility in person every 2 days; caravans reaching or passing that town that day are lost |
   | `ambush` | on the days between, the player ambushes the biggest caravan bound for the faction (food counts double) |
-  | `contract` | `--contracts` minor raids a day (default 1) walk from the nearest raider camp (one that preys on the faction first), take the first hostile caravan they meet and raid the town at 70% |
-  | `sabotage` | every 3 days a hired party wrecks the town's best facility (kitchens first) at 70%; stores are untouched, it keeps the building goods as salvage |
+  | `contract` | `--contracts` minor raids a day (default 1) walk from the nearest raider camp (one that preys on the faction first), take the first hostile caravan they meet and raid the town |
+  | `sabotage` | every 3 days a hired party wrecks the town's best facility (kitchens first); stores are untouched, it keeps the building goods as salvage |
   | `hold` | the player holds the target town's busiest road |
   | `blockade` | a hired party holds its second busiest road for 4 days, renewed |
   | `assassinate` | once the town is flippable, a hired assassination squad fights its leader and retinue; a win flips the town |

@@ -32,7 +32,7 @@ sealed class GoodsLedger
     public void Made(string faction, string good, double units) => Add(_made, faction, good, units);
 
     /// <summary>
-    /// Goods that left <paramref name="seller"/> and reached <paramref name="buyer"/> (after the carriers' cut).
+    /// Goods that left <paramref name="seller"/> and reached <paramref name="buyer"/>.
     /// </summary>
     public void Traded(string seller, string buyer, string good, double sent, double arrived)
     {

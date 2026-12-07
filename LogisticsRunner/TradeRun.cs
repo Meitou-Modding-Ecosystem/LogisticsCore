@@ -23,16 +23,6 @@ public sealed class TradeRun
     public const double UnitsPerDay = 100_000;
 
     /// <summary>
-    /// Share a neutral carrier keeps when it carries between hostile factions.
-    /// </summary>
-    public const double CarrierCut = 0.3;
-
-    /// <summary>
-    /// Share the Deadcat smugglers keep for carrying between the Cannibals and anyone else: a premium over the neutral carriers.
-    /// </summary>
-    public const double SmugglerCut = 0.4;
-
-    /// <summary>
     /// Most units of one good one source sends one destination in a day.
     /// </summary>
     public const double CaravanLoad = 100;
@@ -95,8 +85,8 @@ public sealed class TradeRun
     static readonly string[] Ends = ["smithy", "armoury", "brewery", "clinic"];
 
     /// <summary>
-    /// Pairs of hostile majors by name (the plan's stress tests). The Cannibals are hostile to everyone: their trade with others goes through
-    /// Deadcat's smugglers, by way of a Deadcat town, who keep <see cref="SmugglerCut"/>.
+    /// Pairs of hostile majors by name (the plan's stress tests). The Cannibals are hostile to everyone. Hostile factions still trade, directly:
+    /// a caravan is never attacked by its sender's or its buyer's faction.
     /// </summary>
     static readonly HashSet<(string, string)> HostileNames =
     [
@@ -176,11 +166,6 @@ public sealed class TradeRun
     /// A road's length (one day's walk when the two nodes share no road).
     /// </summary>
     internal double Cost(string a, string b) => _lengths.TryGetValue(Road(a, b), out double length) ? length : UnitsPerDay;
-
-    /// <summary>
-    /// The Deadcat hub a smuggled shipment from <paramref name="from"/> to <paramref name="to"/> goes through.
-    /// </summary>
-    internal string? HubFor(string from, string to) => _hubs.OrderBy(h => _days[(from, h)] + _days[(h, to)]).FirstOrDefault();
 
     /// <summary>
     /// The node's shortest-road tree: each node it reaches, to the node before it on the way.
@@ -308,11 +293,6 @@ public sealed class TradeRun
     #endregion
 
     /// <summary>
-    /// The Deadcat towns smuggled goods pass through.
-    /// </summary>
-    readonly List<string> _hubs;
-
-    /// <summary>
     /// The squad type musters raise.
     /// </summary>
     public const string Levy = "runner:levy";
@@ -362,7 +342,6 @@ public sealed class TradeRun
             .Select(n => n.Owner!)
             .Distinct()
             .OrderBy(f => f, StringComparer.Ordinal)];
-        _hubs = [.. _network.Nodes().Where(n => n.Kind == NodeKind.Ownable && n.Owner is { } o && _name(o) == "Deadcat").Select(n => n.Id)];
         Distances(VanillaEdges.Build(map.Data), raids ? [.. RaidRun.RaiderNodes(this)] : []);
         foreach (string f in _majors)
             _scale[f] = PeoplePerMajor / Math.Max(1, MajorNodes().Where(n => Owner(n) == f).Sum(n => _network.Squads.People(n).Count));
@@ -485,7 +464,7 @@ public sealed class TradeRun
         _extraNodes = extra;
         foreach (var e in edges) _lengths[Road(e.From, e.To)] = Math.Min(_lengths.GetValueOrDefault(Road(e.From, e.To), double.MaxValue), e.Cost);
         var adjacent = Adjacency();
-        var nodes = MajorNodes().Concat(_hubs).Concat(_extraNodes).Distinct().ToList();
+        var nodes = MajorNodes().Concat(_extraNodes).Distinct().ToList();
         foreach (string from in nodes)
         {
             var cost = Dijkstra(adjacent, from);
@@ -577,23 +556,26 @@ public sealed class TradeRun
     internal string? Owner(string nodeId) => _network.Node(nodeId)?.Owner;
 
     /// <summary>
-    /// How two factions trade: 0 the same, 1 friendly, 2 hostile through a neutral carrier, 3 the Cannibals with anyone else through Deadcat's
-    /// smugglers, -1 not at all (the Cannibals when no Deadcat town stands).
+    /// How two factions trade: 0 the same, 1 friendly, 2 hostile (the pairs of <see cref="HostileNames"/>, and the Cannibals with anyone else).
+    /// Every relation trades directly over the road and the whole shipment arrives.
     /// </summary>
     int Relation(string a, string b)
     {
         if (a == b) return 0;
 
         string na = _name(a), nb = _name(b);
-        if (na == "Cannibals" || nb == "Cannibals") return _hubs.Count > 0 ? 3 : -1;
-        return HostileNames.Contains((na, nb)) || HostileNames.Contains((nb, na)) ? 2 : 1;
+        return na == "Cannibals" || nb == "Cannibals" || Hostile(na, nb) ? 2 : 1;
     }
 
     /// <summary>
-    /// Days a shipment takes: the road between the nodes, or for smugglers the road by way of the nearest Deadcat town.
+    /// Whether two majors, by name, are one of the <see cref="HostileNames"/> pairs.
     /// </summary>
-    int TravelDays(string from, string to, int relation) =>
-        relation == 3 ? _hubs.Min(h => _days[(from, h)] + _days[(h, to)]) : _days[(from, to)];
+    static bool Hostile(string a, string b) => HostileNames.Contains((a, b)) || HostileNames.Contains((b, a));
+
+    /// <summary>
+    /// Days a shipment takes: the road between the nodes.
+    /// </summary>
+    int TravelDays(string from, string to) => _days[(from, to)];
 
     #endregion
 
@@ -629,10 +611,6 @@ public sealed class TradeRun
         /// </summary>
         public long Id;
 
-        /// <summary>
-        /// Whether the road takes it (<see cref="RaidRun.Lost"/>).
-        /// </summary>
-        public bool Lost;
     }
 
     /// <summary>
@@ -692,9 +670,9 @@ public sealed class TradeRun
         public double FoodNeeded, FoodEaten;
 
         /// <summary>
-        /// Units it received from its own nodes, friendly factions, carriers and smugglers (after their cut).
+        /// Units it received from its own nodes, friendly factions and hostile factions.
         /// </summary>
-        public double Own, Friendly, Carried, Smuggled;
+        public double Own, Friendly, Hostile;
 
         /// <summary>
         /// What it gave and got by barter, each at its own prices (cats).
@@ -1549,11 +1527,11 @@ public sealed class TradeRun
         var sources = nodes
             .Where(n => n != w.Node && surplus[n].GetValueOrDefault(w.Good) > 0.5)
             .Select(n => (Node: n, Relation: Relation(buyer, Owner(n)!)))
-            .Where(s => s.Relation >= 0 && (s.Relation == 0) == ownOnly)
+            .Where(s => (s.Relation == 0) == ownOnly)
             .Where(s => s.Relation == 0 || !_short.Contains((Owner(s.Node)!, w.Good)))
-            .Select(s => (s.Node, s.Relation, Days: TravelDays(s.Node, w.Node, s.Relation)))
+            .Select(s => (s.Node, s.Relation, Days: TravelDays(s.Node, w.Node)))
             .Where(s => w.Tier < NearTier || s.Days <= ShortHaul)
-            .OrderBy(s => s.Relation == 0 ? 0 : Price(s.Node, w.Good) / Arriving(s.Relation))
+            .OrderBy(s => s.Relation == 0 ? 0 : Price(s.Node, w.Good))
             .ThenBy(s => s.Days)
             .ThenBy(s => s.Node, StringComparer.Ordinal)
             .ToList();
@@ -1562,7 +1540,7 @@ public sealed class TradeRun
             if (want <= 0.5) return;
 
             double sent = Math.Min(Math.Min(want, surplus[source.Node][w.Good]), Room(source.Node, w.Node, source.Relation));
-            if (sent > 0.5 && source.Relation > 0) sent = Barter(day, w.Node, source.Node, w.Good, sent, source.Relation, surplus);
+            if (sent > 0.5 && source.Relation > 0) sent = Barter(day, w.Node, source.Node, w.Good, sent, surplus);
             if (sent <= 0.5 || _network.Economy.TakeGoods(source.Node, w.Good, sent) != EconomyResult.Done) continue;
 
             surplus[source.Node][w.Good] -= sent;
@@ -1571,16 +1549,6 @@ public sealed class TradeRun
             Send(day, source.Node, w.Node, w.Good, sent, source.Relation);
         }
     }
-
-    /// <summary>
-    /// The share of a shipment that arrives: carriers and smugglers keep their cut.
-    /// </summary>
-    static double Arriving(int relation) => relation switch
-    {
-        2 => 1 - CarrierCut,
-        3 => 1 - SmugglerCut,
-        _ => 1,
-    };
 
     #endregion
 
@@ -1636,7 +1604,7 @@ public sealed class TradeRun
     /// Pays for up to <paramref name="sent"/> of a good from another faction's node in goods the buyer's faction can spare, chosen by what the seller
     /// values most against what the buyer gives up; returns how much is paid for (0 when the buyer can't pay or wouldn't gain by its own prices).
     /// </summary>
-    double Barter(int day, string node, string seller, string good, double sent, int relation, Dictionary<string, Dictionary<string, double>> surplus)
+    double Barter(int day, string node, string seller, string good, double sent, Dictionary<string, Dictionary<string, double>> surplus)
     {
         string buyer = Owner(node)!;
         double ask = Price(seller, good);
@@ -1647,12 +1615,12 @@ public sealed class TradeRun
         double paid = payment.Sum(p => p.Units * Price(seller, p.Good));
         double bought = sent * Math.Min(1, paid / owed);
         double cost = payment.Sum(p => p.Units * Price(p.Node, p.Good));
-        if (bought <= 0.5 || cost >= bought * Price(node, good) * Arriving(relation)) return 0;
+        if (bought <= 0.5 || cost >= bought * Price(node, good)) return 0;
 
-        foreach (var p in payment) Pay(day, p.Node, seller, p.Good, p.Units, relation, surplus);
+        foreach (var p in payment) Pay(day, p.Node, seller, p.Good, p.Units, surplus);
         var tally = TallyOf(buyer);
         tally.Gave += cost;
-        tally.Got += bought * Price(node, good) * Arriving(relation);
+        tally.Got += bought * Price(node, good);
         return bought;
     }
 
@@ -1688,13 +1656,13 @@ public sealed class TradeRun
     /// <summary>
     /// Ships one part of a payment to the seller.
     /// </summary>
-    void Pay(int day, string from, string seller, string good, double units, int relation, Dictionary<string, Dictionary<string, double>> surplus)
+    void Pay(int day, string from, string seller, string good, double units, Dictionary<string, Dictionary<string, double>> surplus)
     {
         if (_network.Economy.TakeGoods(from, good, units) != EconomyResult.Done) return;
 
         surplus[from][good] -= units;
-        _transit.Add((day + TravelDays(from, seller, relation), seller, good, units * Arriving(relation), ++_lastTrip));
-        _ledger.Traded(Owner(from)!, Owner(seller)!, good, units, units * Arriving(relation));
+        _transit.Add((day + TravelDays(from, seller), seller, good, units, ++_lastTrip));
+        _ledger.Traded(Owner(from)!, Owner(seller)!, good, units, units);
     }
 
     #endregion
@@ -1742,16 +1710,14 @@ public sealed class TradeRun
 
     /// <summary>
     /// Loads a shipment on today's caravan for <paramref name="to"/> (adding the town to a caravan's round, or sending one out) and counts it for
-    /// the buyer; each stop past the first adds a day, and a caravan the road takes loses all it carries.
+    /// the buyer; each stop past the first adds a day.
     /// </summary>
     void Send(int day, string from, string to, string good, double amount, int relation)
     {
-        double arrives = amount * Arriving(relation);
         if (!_trips.TryGetValue(from, out var trips)) _trips[from] = trips = [];
         if (TripFor(trips, to, relation) is not { } trip)
         {
-            int days = TravelDays(from, to, relation);
-            trip = new Trip { Relation = relation, Id = ++_lastTrip, Lost = _raids?.Lost(day, from, to, "caravan", days) == true };
+            trip = new Trip { Relation = relation, Id = ++_lastTrip };
             trips.Add(trip);
             TallyOf(Owner(from)!).Caravans++;
         }
@@ -1759,17 +1725,15 @@ public sealed class TradeRun
         if (!trip.Stops.Contains(to)) trip.Stops.Add(to);
         trip.Load += amount;
         _flow[(from, to)] = _flow.GetValueOrDefault((from, to)) + amount;
-        if (relation > 0) _ledger.Traded(Owner(from)!, Owner(to)!, good, amount, trip.Lost ? 0 : arrives);
-        if (trip.Lost) return;
+        if (relation > 0) _ledger.Traded(Owner(from)!, Owner(to)!, good, amount, amount);
 
-        int travel = TravelDays(from, to, relation) + trip.Stops.IndexOf(to);
-        _transit.Add((day + travel, to, good, arrives, trip.Id));
-        _raids?.Roads.Dispatch(trip.Id, from, to, relation, day, trip.Stops.IndexOf(to));
+        int travel = TravelDays(from, to) + trip.Stops.IndexOf(to);
+        _transit.Add((day + travel, to, good, amount, trip.Id));
+        _raids?.Roads.Dispatch(trip.Id, from, to, good, day, trip.Stops.IndexOf(to));
         var tally = TallyOf(Owner(to)!);
-        if (relation == 0) tally.Own += arrives;
-        else if (relation == 1) tally.Friendly += arrives;
-        else if (relation == 2) tally.Carried += arrives;
-        else tally.Smuggled += arrives;
+        if (relation == 0) tally.Own += amount;
+        else if (relation == 1) tally.Friendly += amount;
+        else tally.Hostile += amount;
     }
 
     #endregion
@@ -1801,7 +1765,7 @@ public sealed class TradeRun
     /// everyone (nobody marches into the Cannibal Plains; the Cannibal Hunters raid them).
     /// </summary>
     internal bool AtWar(string raider, string target) =>
-        raider != target && (Relation(raider, target) == 2 || _name(raider) == "Cannibals");
+        raider != target && (Hostile(_name(raider), _name(target)) || _name(raider) == "Cannibals");
 
     /// <summary>
     /// Road days between two nodes the run measured (30 when it didn't).
@@ -1859,7 +1823,7 @@ public sealed class TradeRun
         int span = to - from + 1;
         text.AppendLine($"## Day {to} (days {from} to {to})").AppendLine();
         text.AppendLine("| Faction | Fed people | Slots | Facilities (working / building / idle) | Built | Made a day | Food eaten "
-            + "| Received (own / friendly / carried / smuggled) "
+            + "| Received (own / friendly / hostile) "
             + "| Squads raised | Levies (recruit / veteran / elite) | Armed / armoured | Veterans bought | Facilities lacking | Bartered (gave / got, cats) | Caravans a day | Review changes |");
         text.AppendLine("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
         foreach (string faction in _majors) Row(text, faction, span);
@@ -1886,7 +1850,7 @@ public sealed class TradeRun
         int slots = MajorNodes().Where(n => Owner(n) == faction).Sum(_network.Economy.Slots);
         string output = string.Join(", ", made.Select(m => $"{m.g} {N(m.Item2)}"));
         text.AppendLine($"| {_name(faction)} | {N(people)} | {slots} | {working} / {building} / {idle} | {t.Built} | {output} "
-            + $"| {food} | {N(t.Own)} / {N(t.Friendly)} / {N(t.Carried)} / {N(t.Smuggled)} | {t.Squads} | {Tiers(levies)} | {Share(armed, levies.Count)} / "
+            + $"| {food} | {N(t.Own)} / {N(t.Friendly)} / {N(t.Hostile)} | {t.Squads} | {Tiers(levies)} | {Share(armed, levies.Count)} / "
             + $"{Share(armoured, levies.Count)} | {t.Bought} | {MissingText(faction)} | {N(t.Gave)} / {N(t.Got)} | {N((double)t.Caravans / span)} "
             + $"| {_review.TakeChanges(faction)} |");
     }

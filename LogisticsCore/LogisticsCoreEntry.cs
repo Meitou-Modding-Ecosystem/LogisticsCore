@@ -89,13 +89,16 @@ public sealed class LogisticsCoreEntry : IMod, ILogisticsApi, IModDependents
         var vanilla = VanillaNodes.Build(data);
         var restored = VanillaEconomy.Restore(vanilla);
         var seeds = LogisticsNetwork.Vanilla(vanilla, restored).ToList();
-        var catalog = SquadCatalog.Build(VanillaSquads.Types(data.Db), squadRules, log);
         var nodeIds = new HashSet<string>(seeds.Select(s => s.Id), StringComparer.Ordinal);
-        var garrisons = catalog.Garrisons(VanillaSquads.Garrisons(data), squadRules, nodeIds, log);
         var economy = EconomySetup.Build(seeds, EconomyCatalog.Draft18, VanillaEconomy.DepositsByTown, VanillaEconomy.Bans, economyRules, log,
                 VanillaEconomy.SlotsByTown, VanillaEconomy.FoodFactors, VanillaEconomy.RawFactors)
             .WithItems(VanillaEconomy.Items(data.Db), economyRules, log)
             .WithEstates(VanillaEconomy.Estates(vanilla, restored), economyRules, seeds, log);
+        var types = VanillaSquads.Types(data.Db);
+        var (producers, others) = Defences.Factions(seeds, economy);
+        var roles = SquadRoles.Types(producers, others, types.Select(SquadCatalog.FromVanilla));
+        var catalog = SquadCatalog.Build(types, roles, squadRules, log);
+        var garrisons = catalog.Garrisons(Defences.Garrisons(VanillaSquads.Garrisons(data), seeds, economy), squadRules, nodeIds, log);
         return new LogisticsNetwork(seeds, rules, hour, log, catalog, garrisons, economy);
     }
 

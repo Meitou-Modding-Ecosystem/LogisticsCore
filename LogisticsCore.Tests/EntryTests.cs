@@ -151,7 +151,7 @@ public class EntryTests
     static LogisticsNetwork SquadNetwork(LogisticsCoreEntry core)
     {
         var catalog = SquadCatalog.Build([], core.SquadRules, _ => { });
-        var garrisons = catalog.Garrisons([], core.SquadRules, new HashSet<string>([Stack]), _ => { });
+        var garrisons = catalog.Garrisons(Array.Empty<GarrisonSeed>(), core.SquadRules, new HashSet<string>([Stack]), _ => { });
         return new([new NodeSeed(Stack, "Stack", NodeKind.Ownable, "hn-f", ["hn-f", "shek-f"])], core.Rules, 100, _ => { }, catalog, garrisons);
     }
 }
