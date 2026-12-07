@@ -123,8 +123,8 @@ dotnet run --project LogisticsRunner -- economy --trade --stores --raids --playe
   attacked by its source's or its destination's faction (between two hostile factions it is smuggling, still safe). A party that walks
   fights the first hostile caravan it meets; a party that holds a road fights every one. The odds are the sides' squad points, A / (A + D):
   a caravan that loses never arrives; a party that loses dies, except the player.
-- Strengths: caravans by their vanilla template (Traders Guild 8,301, Hive 9,767, Slave Traders 4,598, Holy Nation 6,898), minor raiders by
-  theirs (4,000 when none matches), a band by its levies, the player 75,000, a town's leader and retinue by the strongest squad type in its
+- Strengths: caravans by their vanilla guard template (the Western Hive, Slave Traders and Holy Nation their own, the rest the Traders
+  Guild's), minor raiders by theirs (4,000 when none matches), a band by its levies, the player 75,000, a town's leader and retinue by the strongest squad type in its
   garrison.
 - A won raid also stops the node's deposits for the 3 days its workers are out.
 - `--player NAME`: the player presses on one faction from `--from` (day 11) for `--for` (30) days. `--pressure` picks a set of actions;
@@ -151,17 +151,19 @@ dotnet run --project LogisticsRunner -- economy --trade --stores --raids --playe
 - `--sack`: a won raid stops every working facility in the town for 3 days and carries off half of each stored good, uncapped (default: one
   facility, a quarter of each good up to 50).
 
-Over seeds 0 to 2, with the player from day 11: with no player no town changes hands in 150 days and the Western Hive starves once (seed 0,
-day 136). Each row is 24 runs (8 majors, 3 seeds):
+Over seeds 0 to 2, with the player from day 11: with no player no town changes hands in 150 days and the Western Hive starves once (seed 1,
+day 82). Each row is 24 runs (8 majors, 3 seeds):
 
-| Plan | Starved | Towns lost |
-| --- | --- | --- |
-| `person`, 30 days | 21 | none |
-| `contract`, 30 days | 18 | none |
-| `both`, 30 days | 23 | none |
-| `campaign`, 60 days | 9 | 1 town in 6 runs, 2 in 4, 3 in 3, 4 in 11 |
+| Plan | Starved | Towns lost | Another major starves |
+| --- | --- | --- | --- |
+| `person`, 30 days | 22 | none | 10 |
+| `contract`, 30 days | 18 | none | 2 |
+| `both`, 30 days | 23 | none | 7 |
+| `campaign`, 60 days | 6 | none in 1 run, 1 town in 5, 2 in 2, 3 in 5, 4 in 11 | 3 |
 
-Under `campaign` the Western Hive and the Cannibals lose 4 towns in every seed, the Shek Kingdom 1 (Admag never drops under half fed), the
-Holy Nation 1 to 4 and the United Cities 1 to 2. A major that gains towns can starve after.
+Under `campaign` the Western Hive and the Cannibals lose 4 towns in every seed, the Slave Traders and Tech Hunters 3 or 4, the Holy Nation
+1 to 4, the United Cities 1 to 3, the Swampers 0 to 3 and the Shek Kingdom 1 or 2 (Admag never drops under half fed). The other majors that
+starve are the pressed faction's trade partners (the United Cities, Tech Hunters and Western Hive) and, under `campaign`, a major that
+gains towns (the Shek Kingdom after taking Holy Nation towns).
 
 `LogisticsCore.Tests` (`SaveTests`) checks that a save and load mid-run gives the same hash, and that the same seed gives the same run.
