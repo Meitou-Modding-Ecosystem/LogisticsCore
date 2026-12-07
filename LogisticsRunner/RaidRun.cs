@@ -794,6 +794,14 @@ public sealed class RaidRun
     }
 
     /// <summary>
+    /// A weak caravan outran a party on the road and went on.
+    /// </summary>
+    internal void CaravanEvaded(Roads.Party party, IEnumerable<string> buyers)
+    {
+        foreach (string b in buyers.Where(_run.Majors.Contains)) Of(b).RoadEvaded++;
+    }
+
+    /// <summary>
     /// The points a raid on a town has to beat: its ready city guard and watch (docs/squad-stock.md "Defences"); a raid that wins knocks the
     /// facility's workers out, not the defenders.
     /// </summary>
@@ -1013,6 +1021,11 @@ public sealed class RaidRun
         public int RoadTaken, RoadHeld, StoppedAtRaid;
 
         /// <summary>
+        /// Caravans bound for it that outran a party on the road.
+        /// </summary>
+        public int RoadEvaded;
+
+        /// <summary>
         /// Assassination squads sent at it, and fights with a town's leader.
         /// </summary>
         public int Assassins, LeaderFights, PatrolWon, PatrolLost;
@@ -1107,6 +1120,8 @@ public sealed class RaidRun
         text.AppendLine();
         foreach (string f in _run.Majors.Where(f => Of(f).Salvaged > 0))
             text.AppendLine($"Saboteurs carried off {N(Of(f).Salvaged)} units of salvage from {_run.Name(f)}'s wrecked facilities.").AppendLine();
+        foreach (string f in _run.Majors.Where(f => Of(f).RoadEvaded > 0))
+            text.AppendLine($"{N(Of(f).RoadEvaded)} weak caravans bound for {_run.Name(f)} outran a party on the road.").AppendLine();
     }
 
     /// <summary>

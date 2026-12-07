@@ -45,6 +45,12 @@ public sealed class RoadRisk
     }
 
     /// <summary>
+    /// Caravans intercepted on <paramref name="road"/> over the <see cref="RiskDays"/> days up to <paramref name="day"/>.
+    /// </summary>
+    public int TakenCount((string, string) road, int day) =>
+        _seen.TryGetValue(road, out var seen) ? seen.Count(s => s.Taken && s.Day > day - RiskDays && s.Day <= day) : 0;
+
+    /// <summary>
     /// The share of a shipment that is expected to arrive along <paramref name="path"/> (nodes in order) taking <paramref name="days"/> road days:
     /// it has to get past every road's interceptions and every day's <see cref="DayRisk"/>.
     /// </summary>

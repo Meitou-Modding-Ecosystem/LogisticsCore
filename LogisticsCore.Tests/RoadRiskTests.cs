@@ -44,4 +44,17 @@ public class RoadRiskTests
         risk.Forget(RoadRisk.RiskDays + 1);
         Assert.Equal(0, risk.Of(Ab, 1));
     }
+
+    [Fact]
+    public void A_road_counts_the_caravans_taken_on_it_within_its_window()
+    {
+        var risk = new RoadRisk();
+        risk.Taken(Ab, 1);
+        risk.Taken(Ab, 2);
+        risk.Passed(Ab, 2);
+
+        Assert.Equal(2, risk.TakenCount(Ab, 2));
+        Assert.Equal(1, risk.TakenCount(Ab, RoadRisk.RiskDays + 1));
+        Assert.Equal(0, risk.TakenCount(Bc, 2));
+    }
 }

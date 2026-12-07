@@ -18,9 +18,15 @@ public sealed class TradeRun
     #region Assumptions
 
     /// <summary>
-    /// Road length a caravan covers in a day (world units); the median road edge is about 62,000.
+    /// Road length a weak caravan with a full load covers in a day (world units; <see cref="Movement"/>, about 164,000); the median road edge is
+    /// about 62,000.
     /// </summary>
-    public const double UnitsPerDay = 100_000;
+    public static readonly double UnitsPerDay = Movement.RolePerDay(SquadRole.WeakCaravan, CaravanLoad);
+
+    /// <summary>
+    /// Road length a guarded caravan with a full load covers in a day (<see cref="Movement"/>).
+    /// </summary>
+    public static readonly double GuardedPerDay = Movement.RolePerDay(SquadRole.GuardedCaravan, GuardedLoad);
 
     /// <summary>
     /// Most units of one good one source sends one destination in a day.
@@ -122,6 +128,11 @@ public sealed class TradeRun
     /// </summary>
     readonly Dictionary<(string, string), int> _days = [];
 
+    /// <summary>
+    /// Shortest road lengths between the majors' nodes (world units).
+    /// </summary>
+    readonly Dictionary<(string, string), double> _routeLengths = [];
+
     #region Roads
 
     /// <summary>
@@ -148,6 +159,11 @@ public sealed class TradeRun
     /// Units shipped so far, by sending and receiving node.
     /// </summary>
     readonly Dictionary<(string From, string To), double> _flow = [];
+
+    /// <summary>
+    /// Cats shipped so far (each shipment at the sender's price), by sending and receiving node.
+    /// </summary>
+    readonly Dictionary<(string From, string To), double> _valueFlow = [];
 
     /// <summary>
     /// A road as its two ends in order.
@@ -233,6 +249,24 @@ public sealed class TradeRun
             .OrderByDescending(r => load.GetValueOrDefault(r))
             .ThenBy(r => r.Item1, StringComparer.Ordinal)
             .ThenBy(r => r.Item2, StringComparer.Ordinal)];
+    }
+
+    /// <summary>
+    /// The road touching <paramref name="node"/> an edge patrol should hold: the one where the most caravans were taken over the last
+    /// <see cref="RoadRisk.RiskDays"/> days, else the one the most value travelled on so far (the faction's shipments, at the senders' prices).
+    /// </summary>
+    internal (string, string)? PatrolRoad(string node, int day)
+    {
+        var value = new Dictionary<(string, string), double>();
+        foreach (var f in _valueFlow.Where(f => Owner(f.Key.From) == Owner(node) || Owner(f.Key.To) == Owner(node)))
+            Carry(value, Route(f.Key.From), f.Key.To, f.Value);
+        var roads = RoadsOf(node)
+            .OrderByDescending(r => Risk.TakenCount(r, day))
+            .ThenByDescending(r => value.GetValueOrDefault(r))
+            .ThenBy(r => r.Item1, StringComparer.Ordinal)
+            .ThenBy(r => r.Item2, StringComparer.Ordinal)
+            .ToList();
+        return roads.Count == 0 ? null : roads[0];
     }
 
     /// <summary>
@@ -475,7 +509,10 @@ public sealed class TradeRun
         {
             var cost = Dijkstra(adjacent, from);
             foreach (string to in nodes)
-                _days[(from, to)] = cost.TryGetValue(to, out double c) ? Math.Max(1, (int)Math.Ceiling(c / UnitsPerDay)) : 30;
+            {
+                _routeLengths[(from, to)] = cost.GetValueOrDefault(to, 30 * UnitsPerDay);
+                _days[(from, to)] = Math.Max(1, (int)Math.Ceiling(_routeLengths[(from, to)] / UnitsPerDay));
+            }
         }
     }
 
@@ -582,6 +619,11 @@ public sealed class TradeRun
     /// Days a shipment takes: the road between the nodes.
     /// </summary>
     int TravelDays(string from, string to) => _days[(from, to)];
+
+    /// <summary>
+    /// Days a caravan walking <paramref name="perDay"/> units a day takes between two nodes.
+    /// </summary>
+    int TravelDays(string from, string to, double perDay) => Math.Max(1, (int)Math.Ceiling(_routeLengths[(from, to)] / perDay));
 
     #endregion
 
@@ -1866,12 +1908,14 @@ public sealed class TradeRun
         if (!trip.Stops.Contains(to)) trip.Stops.Add(to);
         trip.Load += amount;
         _flow[(from, to)] = _flow.GetValueOrDefault((from, to)) + amount;
+        _valueFlow[(from, to)] = _valueFlow.GetValueOrDefault((from, to)) + amount * Price(from, good);
         if (relation > 0) _ledger.Traded(Owner(from)!, Owner(to)!, good, amount, amount);
 
-        int travel = TravelDays(from, to) + trip.Stops.IndexOf(to);
+        int travel = TravelDays(from, to, trip.Guarded ? GuardedPerDay : UnitsPerDay) + trip.Stops.IndexOf(to);
         _transit.Add((day + travel, to, good, amount, trip.Id));
         _raids?.Roads.Dispatch(trip.Id, from, to, day, trip.Stops.IndexOf(to));
         Guard(trip, from, to, good, amount, travel, day);
+        if (trip.Guarded) Slow(trip, from, day);
         var tally = TallyOf(Owner(to)!);
         if (relation == 0) tally.Own += amount;
         else if (relation == 1) tally.Friendly += amount;
@@ -1891,7 +1935,19 @@ public sealed class TradeRun
 
         trip.Guarded = true;
         TallyOf(Owner(from)!).Guarded++;
-        _raids?.Roads.Guard(trip.Id);
+        _raids?.Roads.Guard(trip.Id, GuardedPerDay);
+    }
+
+    /// <summary>
+    /// A guarded caravan walks slower: its goods on the road arrive by its own pace, a day later per stop past the first.
+    /// </summary>
+    void Slow(Trip trip, string from, int day)
+    {
+        for (int i = 0; i < _transit.Count; i++)
+        {
+            var t = _transit[i];
+            if (t.Trip == trip.Id) _transit[i] = t with { Day = day + TravelDays(from, t.Node, GuardedPerDay) + trip.Stops.IndexOf(t.Node) };
+        }
     }
 
     /// <summary>

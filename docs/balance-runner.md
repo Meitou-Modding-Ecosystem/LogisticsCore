@@ -141,8 +141,14 @@ dotnet run --project LogisticsRunner -- economy --trade --stores --raids --playe
   facility's workers out for 3 days. Nobody is killed. A node that loses again within 7 days has that facility wrecked (`--ransack`: its
   workers are out 7 days instead). The runner rebuilds wrecks (30 food each), kitchens first, when the node holds the food.
 - Shocks: a deposit fails for 3 to 7 days at 0.3% a day.
-- Roads: every caravan and every raiding party walks its route edge by edge, 100,000 edge cost a day, and a dispatched caravan never
-  changes route. Two parties meet on a road on the same day when one holds it or they walk it in opposite directions. A caravan can't be
+- Roads: every caravan and every raiding party walks its route edge by edge, through the night, and a dispatched caravan never changes
+  route. A road day is a full weak caravan's day.
+- Movement (`Movement`), the game's: a Greenlander runs lerp(70, 120, athletics / 100) units a second; carrying W kg against capacity
+  C = 1.2 strength + 15 slows it to (run - 11) x clamp((C - 0.05 W) / (0.95 W), 0, 1) + 11 (the role kits' run factor is 1); mph = units a
+  second x 0.2237, a game hour is 1,200 / 11 seconds. Each role squad has its own athletics and strength (`SquadRoles`). A full weak caravan
+  walks 14 mph (about 164,000 units a day), which makes a unit of cargo weigh 1.9 kg; a full guarded caravan 12.6 mph (147,000). Parties
+  walk unladen: bands (city raiders) 16.9 mph, bandit raiders 17.0, warlords 18.0, the assassination squad 19.0; the player at a weak
+  caravan's pace. A weak caravan faster than a party it meets outruns it (no fight); a guarded caravan stands. Two parties meet on a road on the same day when one holds it or they walk it in opposite directions. A caravan can't be
   attacked by its source's or its destination's faction (still safe from both when they are hostile to each other). A party that walks
   fights the first hostile caravan it meets; a party that holds a road fights every one. The odds are the sides' squad points, A / (A + D):
   a caravan that loses never arrives; a party that loses dies, except the player.
@@ -150,7 +156,8 @@ dotnet run --project LogisticsRunner -- economy --trade --stores --raids --playe
   (200 units, below); a war band is its faction's city raiders scaled by its levies' tiers; minor raiders and contracted
   raids are bandit raiders, wild raids desperate raiders, saboteurs and blockaders warlords; the player is 20,000; a town's leader is its
   holder's leader retinue; an assassination squad fights at 4.5 times its points.
-- Patrols: each major holds its edge patrol on each node's busiest road for 7 days at a time; it fights every hostile party there, and a
+- Patrols: each major's town holds its edge patrol for 7 days at a time on its road where the most caravans were taken over the last 14
+  days, else the road the most value travelled on (the faction's shipments at the senders' prices); it fights every hostile party there, and a
   beaten patrol is back after 3 days.
 - A won raid also stops the node's deposits for the 3 days its workers are out.
 - `--player NAME`: the player presses on one faction from `--from` (day 11) for `--for` (30) days. `--pressure` picks a set of actions;

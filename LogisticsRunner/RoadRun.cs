@@ -164,6 +164,11 @@ public sealed class Roads
         public List<long> Levies = [];
 
         /// <summary>
+        /// Road length it walks a day (<see cref="Movement"/>).
+        /// </summary>
+        public double PerDay;
+
+        /// <summary>
         /// Whether it is still on the road.
         /// </summary>
         public bool Alive = true;
@@ -203,6 +208,21 @@ public sealed class Roads
         /// The roads it walks, by day, with the way it faces.
         /// </summary>
         public List<(int Day, (string, string) Road, int Way)> Legs = [];
+
+        /// <summary>
+        /// Road length it walks a day: a weak caravan's, or a guarded one's (<see cref="Movement"/>).
+        /// </summary>
+        public double PerDay = TradeRun.UnitsPerDay;
+
+        /// <summary>
+        /// Whether it travels guarded.
+        /// </summary>
+        public bool Guarded;
+
+        /// <summary>
+        /// Each stop's walk: the route and the day it sets out.
+        /// </summary>
+        public List<(List<string> Path, int Start)> Walks = [];
     }
 
     /// <summary>
@@ -255,8 +275,11 @@ public sealed class Roads
     internal Party March(PartyKind kind, string side, double strength, string from, string target, int day, string? against = null)
     {
         var path = _run.Path(from, target);
-        var party = new Party { Id = ++_lastParty, Kind = kind, Side = side, Strength = strength, Target = target, Home = from, Against = against };
-        party.Until = Walk(party.Legs, path, day + 1);
+        var party = new Party
+        {
+            Id = ++_lastParty, Kind = kind, Side = side, Strength = strength, Target = target, Home = from, Against = against, PerDay = PerDay(kind),
+        };
+        party.Until = Walk(party.Legs, path, day + 1, party.PerDay);
         _parties.Add(party);
         return party;
     }
@@ -266,7 +289,10 @@ public sealed class Roads
     /// </summary>
     internal Party Hold(PartyKind kind, string side, double strength, (string, string) road, int day, int days, string against)
     {
-        var party = new Party { Id = ++_lastParty, Kind = kind, Side = side, Strength = strength, Against = against, Home = road.Item1 };
+        var party = new Party
+        {
+            Id = ++_lastParty, Kind = kind, Side = side, Strength = strength, Against = against, Home = road.Item1, PerDay = PerDay(kind),
+        };
         for (int d = day + 1; d <= day + days; d++) party.Legs.Add((d, road, 0));
         party.Until = day + days;
         _parties.Add(party);
@@ -288,36 +314,68 @@ public sealed class Roads
         string buyer = _run.Owner(to)!;
         caravan.Protected.Add(buyer);
         caravan.Buyers.Add(buyer);
-        var path = _run.Path(from, to);
-        var legs = new List<(int Day, (string, string) Road, int Way)>();
-        Walk(legs, path, day + 1 + offset);
-        caravan.Legs.AddRange(legs.Where(l => !caravan.Legs.Contains(l)));
+        caravan.Walks.Add((_run.Path(from, to), day + 1 + offset));
+        Lay(caravan);
     }
 
     /// <summary>
-    /// Sends a caravan guarded: it fights with its sender's guarded caravan squad.
+    /// Lays a caravan's legs from its stops' walks at its pace.
     /// </summary>
-    internal void Guard(long trip)
+    void Lay(Caravan caravan)
     {
-        if (_caravans.TryGetValue(trip, out var caravan)) caravan.Strength = RolePoints(caravan.Source, SquadRole.GuardedCaravan);
+        caravan.Legs.Clear();
+        foreach (var (path, start) in caravan.Walks)
+        {
+            var legs = new List<(int Day, (string, string) Road, int Way)>();
+            Walk(legs, path, start, caravan.PerDay);
+            caravan.Legs.AddRange(legs.Where(l => !caravan.Legs.Contains(l)));
+        }
+    }
+
+    /// <summary>
+    /// Road length a party of a kind walks a day, by its role's stats unladen (<see cref="Movement"/>): a band its faction's city raiders,
+    /// saboteurs and blockaders warlords, an assassination squad its role, a patrol the edge patrol, raiders and contractors bandit raiders;
+    /// the player at a weak caravan's pace.
+    /// </summary>
+    static double PerDay(PartyKind kind) => kind switch
+    {
+        PartyKind.Band => Movement.RolePerDay(SquadRole.CityRaiders),
+        PartyKind.Saboteur or PartyKind.Blockader => Movement.RolePerDay(SquadRole.Warlords),
+        PartyKind.Assassin => Movement.RolePerDay(SquadRole.Assassins),
+        PartyKind.Patrol => Movement.RolePerDay(SquadRole.EdgePatrol),
+        PartyKind.Ambusher => TradeRun.UnitsPerDay,
+        _ => Movement.RolePerDay(SquadRole.BanditRaiders),
+    };
+
+    /// <summary>
+    /// Sends a caravan guarded: it fights with its sender's guarded caravan squad and walks <paramref name="perDay"/> a day.
+    /// </summary>
+    internal void Guard(long trip, double perDay)
+    {
+        if (!_caravans.TryGetValue(trip, out var caravan)) return;
+
+        caravan.Strength = RolePoints(caravan.Source, SquadRole.GuardedCaravan);
+        caravan.Guarded = true;
+        caravan.PerDay = perDay;
+        Lay(caravan);
     }
 
     /// <summary>
     /// Lays a walk along <paramref name="path"/> setting out on <paramref name="start"/> into <paramref name="legs"/>; returns the day it ends.
     /// </summary>
-    int Walk(List<(int Day, (string, string) Road, int Way)> legs, List<string> path, int start)
+    int Walk(List<(int Day, (string, string) Road, int Way)> legs, List<string> path, int start, double perDay)
     {
         double at = 0;
         for (int i = 0; i + 1 < path.Count; i++)
         {
             double length = Math.Max(1, _run.Cost(path[i], path[i + 1]));
-            int first = (int)(at / TradeRun.UnitsPerDay), last = (int)((at + length - 1) / TradeRun.UnitsPerDay);
+            int first = (int)(at / perDay), last = (int)((at + length - 1) / perDay);
             int way = string.CompareOrdinal(path[i], path[i + 1]) < 0 ? 1 : -1;
             for (int d = first; d <= last; d++) legs.Add((start + d, Road(path[i], path[i + 1]), way));
             at += length;
         }
 
-        return start + Math.Max(0, (int)Math.Ceiling(at / TradeRun.UnitsPerDay) - 1);
+        return start + Math.Max(0, (int)Math.Ceiling(at / perDay) - 1);
     }
 
     /// <summary>
@@ -407,6 +465,12 @@ public sealed class Roads
     /// </summary>
     void Fight(Party party, Caravan caravan, (string, string) road, int day)
     {
+        if (Evades(caravan, party))
+        {
+            _raids.CaravanEvaded(party, caravan.Buyers);
+            return;
+        }
+
         bool won = Rng.Float(_raids.Roll($"{party.Id}:{caravan.Trip}", day, 18)) < WinChance(party.Strength, caravan.Strength);
         if (won)
         {
@@ -423,6 +487,11 @@ public sealed class Roads
         party.Alive = false;
         foreach (long levy in party.Levies) _run.LoseLevy(levy);
     }
+
+    /// <summary>
+    /// Whether a weak caravan gets away from a party: it walks faster than the party (a guarded caravan stands and fights).
+    /// </summary>
+    static bool Evades(Caravan caravan, Party party) => !caravan.Guarded && caravan.PerDay > party.PerDay;
 
     /// <summary>
     /// Each caravan still on the road whose walk on a road ends today has passed it (<see cref="TradeRun.Risk"/>).
@@ -458,7 +527,7 @@ public sealed class Roads
     #region Patrols
 
     /// <summary>
-    /// Days an edge patrol holds one road before it takes the town's busiest road again.
+    /// Days an edge patrol holds one road before it picks its road again.
     /// </summary>
     public const int PatrolDays = 7;
 
@@ -468,7 +537,8 @@ public sealed class Roads
     readonly Dictionary<string, int> _patrolBack = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// Every producing faction's town without a patrol out posts one on its busiest road, unless its last one was beaten within the respawn time.
+    /// Every producing faction's town without a patrol out posts one on the road where caravans were taken most lately, else where the most
+    /// value travels (<see cref="TradeRun.PatrolRoad"/>), unless its last one was beaten within the respawn time.
     /// </summary>
     void Patrol(int day)
     {
@@ -476,7 +546,7 @@ public sealed class Roads
         foreach (string node in _run.MajorNodes())
         {
             if (posted.Contains(node) || day < _patrolBack.GetValueOrDefault(node) || _run.Owner(node) is not { } owner) continue;
-            if (_run.BusiestRoads(node) is not [var road, ..]) continue;
+            if (_run.PatrolRoad(node, day) is not { } road) continue;
 
             var patrol = Hold(PartyKind.Patrol, owner, RolePoints(owner, SquadRole.EdgePatrol), road, day - 1, PatrolDays, owner);
             patrol.Against = null;
