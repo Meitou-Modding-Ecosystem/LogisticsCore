@@ -17,15 +17,18 @@ A `SquadType` has its template, faction, `Heads` (expected size), `PointsPerHead
 
 - **Heads**: the game's expected size (`SquadFactory.ExpectedSize`: the leader, `squad`, `squad2`, `animals`, `animals2`) plus the mean of the
   `num random chars` picks. A squad stocks `round(Heads)` people (at least 1). 69 base templates have no members (shops, buildings) and stock nobody.
-- **Measured**: the 16 vanilla patrols SquadArena rated against Dust Bandits (`LogisticsSeed/vanilla-squad-points.json`, from SquadArena
-  `results/point-values.md`). A measurement applies only while the loaded template's size is within 10% of the size it was measured at; a mod list
-  that changes the roster turns it back into an estimate. A squad that beat the whole 60-Dust-Bandit ladder has only a floor, which the estimate
-  may raise.
+- **Measured**: 35 base-game templates SquadArena rated (`LogisticsSeed/vanilla-squad-points.json`, from SquadArena `results/lcv-values`,
+  Meitou 0.26.3): 55% of the base game's stocked people. Per head = the squad's points over its mean fighters per roll. A measurement applies only
+  while the loaded template's expected size is within 10% of its size on the base game; a mod list that changes the roster turns it back into an
+  estimate. The Anti-Slavers' `base attack weak` (18,600 a head, 20 times the next) is left out: it carries crossbows and the melee arena favours
+  ranged squads. A squad that beat its whole ladder has only a floor, which the estimate may raise.
 - **Estimated**: each member's `combat stats` on SquadArena's tier ladder (30 = 270 points, 50 = 670, 70 = 1,350; log-linear between, along the
-  nearest segment beyond), weighted by how many of it the template makes, times the calibration: the geometric mean of measured over estimated
-  across the uncapped measurements that apply (1.42 on the base game). Gear and race are not in the estimate, so small elite squads (Drifters,
-  Kral's Chosen) come out at half their measured worth or less. A template with no member found gets a recruit's 270. The points formula from
-  stats, gear and race (plan stage 2) replaces this.
+  nearest segment beyond) times its race's factor (its first `race` link, none counting as Greenlander: Skeleton 3.24, Soldierbot 2.65, South
+  Hive soldier 1.25, Shek 1.19, Hive soldier 1.07, Greenlander 1, Cannibal 0.95, Scorchlander 0.93, Hive prince 0.89, Hive worker 0.82, Fogman
+  0.55; other races 1), weighted by how many of it the template makes, times the calibration: the geometric mean of measured over estimated
+  across the uncapped measurements that apply (1.32 on the base game). Weapon makers and clothing lists say what a character may wear, not what
+  it wears, so SquadArena found they barely improve on stats and race (spread x1.56 against x1.67). A template with no member found gets a
+  recruit's 270.
 - **Base tier**: the ladder tier nearest the value by ratio.
 - **A dependent's value** (`SetSquadValue`) overwrites any type, vanilla ones included; the last mod wins, and overwriting another mod's value is
   logged.
@@ -34,8 +37,8 @@ A `SquadType` has its template, faction, `Heads` (expected size), `PointsPerHead
 
 ## Tiers and prices
 
-Prices follow the plan's "Prices in cats" (WarOrchestration #42): the vanilla Mercenary patrol (6 heads, 2,774 points) costs about 2,000 cats,
-so **1 Dust Bandit = 70 cats** (`SquadPrices`).
+Prices follow the plan's "Prices in cats" (WarOrchestration #42): the vanilla Mercenary patrol costs about 2,000 cats. It rates 21.4 Dust
+Bandits on Meitou 0.26.3 (6 heads, 357 a head), so **1 Dust Bandit = 93 cats** (`SquadPrices`).
 
 | Tier | Combat stats | Factor | Maintenance (cats a week) |
 | --- | --- | --- | --- |
@@ -43,8 +46,8 @@ so **1 Dust Bandit = 70 cats** (`SquadPrices`).
 | `Veteran` | 50 | 2.5 | 150 (1 drink) |
 | `Elite` | 70 | 5 | 300 (2 drink) |
 
-- A person's worth is their type's points per head scaled by their tier's factor over the type's base tier's: a Holy Army Patrol veteran
-  (573) promoted to elite is worth 1,146. Hire price = worth x 0.7 cats.
+- A person's worth is their type's points per head scaled by their tier's factor over the type's base tier's: a Mercenary (357, a recruit by
+  the ladder) promoted to veteran is worth 893. Hire price = worth x 0.93 cats.
 - Maintenance is reported per node (`StockSummary.MaintenanceCatsPerWeek`) before the faction factor; Logistics Core charges nothing. Drink and
   food upkeep by heads are not charged yet either: goods exist ([economy.md](economy.md)) but people don't eat them before Logistics Core 0.3.
 

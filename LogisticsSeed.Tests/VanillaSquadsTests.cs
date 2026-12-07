@@ -71,8 +71,8 @@ public class VanillaSquadsTests
 
     static readonly Dictionary<string, MeasuredSquad> Measured = new(StringComparer.Ordinal)
     {
-        ["patrol"] = new("patrol", "Holy Army Patrol", 2850, 5, Capped: false),
-        ["guards"] = new("guards", "Holy Guards", 4000, 8, Capped: false),    // measured at 8: the loaded template has 4, so it no longer applies
+        ["patrol"] = new("patrol", "Holy Army Patrol", 2850, 5, 5, Capped: false),
+        ["guards"] = new("guards", "Holy Guards", 4000, 8, 8, Capped: false), // measured at size 8: the loaded template has 4, so it no longer applies
     };
 
     [Fact]
@@ -120,14 +120,46 @@ public class VanillaSquadsTests
     }
 
     [Fact]
-    public void The_embedded_measurements_hold_the_mercenary_baseline()
+    public void The_embedded_measurements_hold_the_mercenary_baseline_and_leave_the_crossbow_outlier_out()
     {
         var merc = VanillaSquads.Measured["2671-gamedata.base"];
 
-        Assert.Equal(2774, merc.Points);
+        Assert.Equal(2140, merc.Points);
         Assert.Equal(6, merc.Heads);
+        Assert.Equal(357, merc.PointsPerHead, 0);
         Assert.False(merc.Capped);
-        Assert.Equal(16, VanillaSquads.Measured.Count);
+        Assert.Equal(35, VanillaSquads.Measured.Count);
+        Assert.Equal(["64397-Dialogue.mod"], VanillaSquads.Excluded.Keys);
+        Assert.False(VanillaSquads.Measured.ContainsKey("64397-Dialogue.mod"));
+    }
+
+    [Fact]
+    public void A_members_race_multiplies_its_stats_worth_and_an_unlisted_race_counts_one()
+    {
+        var db = Db(out var file);
+        var races = new Dictionary<string, double>(StringComparer.Ordinal) { ["skeleton-r"] = 3, [VanillaSquads.Greenlander] = 1 };
+        var bot = file.Records.Single(r => r.StringId == "veteran");
+        bot.References["race"] = [Ref("skeleton-r")];
+        var other = file.Records.Single(r => r.StringId == "recruit");
+        other.References["race"] = [Ref("unknown-r")];
+        db = new GameDatabase();
+        db.Apply(file, "test.mod");
+
+        var guards = SquadTemplate.From(db.Find("guards")!);
+
+        Assert.Equal("skeleton-r", VanillaSquads.RaceOf(db.Find("veteran")!));
+        Assert.Equal(VanillaSquads.Greenlander, VanillaSquads.RaceOf(db.Find("elite")!));
+        Assert.Equal((3 * 670 + 3 * 270) / 4.0, VanillaSquads.EstimatePointsPerHead(db, guards, races)!.Value, 6);
+    }
+
+    [Fact]
+    public void The_embedded_race_factors_put_skeletons_above_and_fogmen_below_the_greenlander()
+    {
+        var races = VanillaSquads.RaceFactors;
+
+        Assert.Equal(1, races[VanillaSquads.Greenlander]);
+        Assert.Equal(3.236, races["17946-stick_people.mod"]);
+        Assert.Equal(0.553, races["42027-rebirth.mod"]);
     }
 
     [Theory]

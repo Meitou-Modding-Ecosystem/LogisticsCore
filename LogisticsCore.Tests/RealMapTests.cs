@@ -22,7 +22,7 @@ public class RealMapTests
         var merc = catalog.Find("vanilla:2671-gamedata.base")!;
         Assert.Equal(ValueSource.Measured, merc.Source);
         Assert.InRange(SquadPrices.Cats(merc.SquadWorth), 1800, 2200);
-        Assert.Equal(16, catalog.All.Count(t => t.Source == ValueSource.Measured));
+        Assert.Equal(35, catalog.All.Count(t => t.Source == ValueSource.Measured));
         Assert.True(catalog.All.Count > 900);
 
         var holy = map.Network.Nodes().Where(n => n.Owner is { } o && map.Db.Find(o)?.Name == "The Holy Nation" && n.Kind == NodeKind.Ownable).ToList();
