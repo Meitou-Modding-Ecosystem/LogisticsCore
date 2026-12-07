@@ -1,0 +1,433 @@
+using Logistics.Core;
+using Meitou.Simulation;
+
+namespace Logistics.Runner;
+
+/// <summary>
+/// Each major's levy squads (docs/balance-runner.md "Squads"): <see cref="FreeSquads"/> free squads that cost nothing and come back
+/// <see cref="FreeBackDays"/> days after they are wiped out, and paid squads raised at any of the faction's towns that can pay for them. The
+/// k-th paid squad costs k weapons and k armour a week, each paid head 1 food a week and drink by tier; a squad whose week goes unpaid drops a
+/// tier, and a squad of recruits that goes unpaid disbands.
+/// </summary>
+public sealed class LevySquads
+{
+    #region Rules
+
+    /// <summary>
+    /// Free squads per faction.
+    /// </summary>
+    public const int FreeSquads = 4;
+
+    /// <summary>
+    /// Days a wiped-out free squad takes to come back.
+    /// </summary>
+    public const int FreeBackDays = 7;
+
+    /// <summary>
+    /// Days between upkeep payments.
+    /// </summary>
+    public const int UpkeepEvery = 7;
+
+    /// <summary>
+    /// Food a paid head costs a week, on top of what it eats as a stocked person.
+    /// </summary>
+    public const double FoodPerHeadWeek = 1;
+
+    /// <summary>
+    /// Food, weapons and armour each head of a new paid squad costs to raise.
+    /// </summary>
+    public const double RaiseFood = 5, RaiseWeapons = 1, RaiseArmour = 1;
+
+    /// <summary>
+    /// A faction raises no paid squad while it ate under this share of its food over the last week.
+    /// </summary>
+    public const double FedFloor = 0.6;
+
+    /// <summary>
+    /// Drink a paid head costs a week, by tier (recruit, veteran, elite).
+    /// </summary>
+    public static double DrinkPerWeek(Tier tier) => tier switch
+    {
+        Tier.Veteran => 1,
+        Tier.Elite => 2,
+        _ => 0,
+    };
+
+    /// <summary>
+    /// Weapons, and armour, the <paramref name="k"/>-th paid squad of a faction costs a week: k of each.
+    /// </summary>
+    public static int WeekGear(int k) => k;
+
+    /// <summary>
+    /// Weapons, and armour, a faction's <paramref name="paid"/> paid squads cost a week in all: 1 + 2 + ... + paid.
+    /// </summary>
+    public static int WeekGearAll(int paid) => Enumerable.Range(1, Math.Max(0, paid)).Sum(WeekGear);
+
+    #endregion
+
+    #region State
+
+    /// <summary>
+    /// The run whose stock and goods the squads use.
+    /// </summary>
+    readonly TradeRun _run;
+
+    /// <summary>
+    /// Every squad, in the order raised.
+    /// </summary>
+    readonly List<Squad> _squads = [];
+
+    /// <summary>
+    /// The squad each levy belongs to.
+    /// </summary>
+    readonly Dictionary<long, Squad> _of = [];
+
+    /// <summary>
+    /// What each faction needed and ate over the last week, by day.
+    /// </summary>
+    readonly Dictionary<string, Dictionary<int, (double Need, double Eaten)>> _food = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The next squad id.
+    /// </summary>
+    int _nextId = 1;
+
+    /// <summary>
+    /// One squad: free or paid, the node it lives at, its levies, and for a wiped-out free squad the day it comes back.
+    /// </summary>
+    sealed class Squad
+    {
+        public required int Id { get; init; }
+        public required string Faction { get; init; }
+        public required bool Free { get; init; }
+        public required string Node { get; set; }
+        public List<long> People { get; } = [];
+        public int? BackOn { get; set; }
+    }
+
+    /// <summary>
+    /// Counts for the report since the last snapshot, by faction: paid squads raised, free squads back, weeks unpaid, squads disbanded.
+    /// </summary>
+    public sealed class Counts
+    {
+        public int Raised, FreeBack, Missed, Disbanded;
+    }
+
+    /// <summary>
+    /// The counts of each faction.
+    /// </summary>
+    readonly Dictionary<string, Counts> _counts = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Creates the squads of <paramref name="run"/>.
+    /// </summary>
+    public LevySquads(TradeRun run) => _run = run;
+
+    #endregion
+
+    #region Day
+
+    /// <summary>
+    /// The day's squad work: free squads come back, upkeep is paid each week, and every <see cref="TradeRun.MusterEvery"/> days each faction
+    /// raises a paid squad at the town best able to pay for it.
+    /// </summary>
+    public void Day(int day)
+    {
+        foreach (string faction in _run.Majors) FreeBack(faction, day);
+        if (day % UpkeepEvery == 0)
+        {
+            foreach (string faction in _run.Majors) PayUpkeep(faction);
+        }
+
+        if (day % TradeRun.MusterEvery != 0) return;
+
+        foreach (string faction in _run.Majors) RaisePaid(faction, day);
+    }
+
+    /// <summary>
+    /// Records a faction's day of eating.
+    /// </summary>
+    public void Ate(string faction, int day, double need, double eaten)
+    {
+        if (!_food.TryGetValue(faction, out var days)) _food[faction] = days = [];
+        var (n, e) = days.GetValueOrDefault(day);
+        days[day] = (n + need, e + eaten);
+        days.Remove(day - UpkeepEvery);
+    }
+
+    /// <summary>
+    /// Share of its food a faction ate over the last week (all of it with no record).
+    /// </summary>
+    public double Fed(string faction)
+    {
+        if (!_food.TryGetValue(faction, out var days)) return 1;
+
+        double need = days.Values.Sum(d => d.Need);
+        return need > 0 ? days.Values.Sum(d => d.Eaten) / need : 1;
+    }
+
+    /// <summary>
+    /// Fills a faction's free squads: on the first day all of them, then each wiped-out one when its day comes. A free squad lives at one of
+    /// the faction's towns, towns first and the most people first, one per town in turn.
+    /// </summary>
+    void FreeBack(string faction, int day)
+    {
+        var free = _squads.Where(s => s.Faction == faction && s.Free).ToList();
+        var homes = Homes(faction);
+        if (homes.Count == 0) return;
+
+        for (int i = free.Count; i < FreeSquads; i++)
+        {
+            var squad = NewSquad(faction, true, homes[i % homes.Count]);
+            Fill(squad, day, true);
+        }
+
+        foreach (var squad in free.Where(s => s.BackOn is { } on && on <= day))
+        {
+            if (_run.Owner(squad.Node) != faction) squad.Node = homes[0];
+            Fill(squad, day, true);
+            Of(faction).FreeBack++;
+        }
+    }
+
+    /// <summary>
+    /// A faction's stock nodes where squads live, best first.
+    /// </summary>
+    List<string> Homes(string faction) => [.. _run.StockNodes()
+        .Where(n => _run.Owner(n) == faction)
+        .OrderBy(_run.Preference)
+        .ThenByDescending(n => _run.Network.Squads.People(n).Count)
+        .ThenBy(n => n, StringComparer.Ordinal)];
+
+    /// <summary>
+    /// Pays each of a faction's paid squads its week, oldest first: the k-th costs k weapons and k armour, and its heads food and drink. A squad
+    /// whose node can't pay all of it pays nothing and drops a tier; a squad of recruits disbands.
+    /// </summary>
+    void PayUpkeep(string faction)
+    {
+        var paid = _squads.Where(s => s.Faction == faction && !s.Free && s.People.Count > 0).ToList();
+        for (int k = 1; k <= paid.Count; k++)
+        {
+            var squad = paid[k - 1];
+            var bill = Upkeep(squad, k);
+            if (CanPay(squad.Node, bill))
+            {
+                foreach (var (good, amount) in bill) _run.Network.Economy.TakeGoods(squad.Node, good, amount);
+                continue;
+            }
+
+            Of(faction).Missed++;
+            Unpaid(squad);
+        }
+    }
+
+    /// <summary>
+    /// A paid squad's week when it is the <paramref name="k"/>-th of its faction.
+    /// </summary>
+    List<(string Good, double Amount)> Upkeep(Squad squad, int k)
+    {
+        var people = Members(squad);
+        double drink = people.Sum(p => DrinkPerWeek(p.Tier));
+        var bill = new List<(string, double)>
+        {
+            (EconomyCatalog.Id("weapons"), WeekGear(k)),
+            (EconomyCatalog.Id("armour"), WeekGear(k)),
+            (EconomyCatalog.Food, people.Count * FoodPerHeadWeek),
+        };
+        if (drink > 0) bill.Add((EconomyCatalog.Id("drink"), drink));
+        return bill;
+    }
+
+    /// <summary>
+    /// Whether a node holds every good of a bill.
+    /// </summary>
+    bool CanPay(string node, List<(string Good, double Amount)> bill) =>
+        bill.All(b => _run.Network.Economy.Amount(node, b.Good) >= b.Amount - 1e-9);
+
+    /// <summary>
+    /// An unpaid squad: each member drops a tier; a squad of recruits disbands, and its gear goes back to its node's stock.
+    /// </summary>
+    void Unpaid(Squad squad)
+    {
+        var people = Members(squad);
+        if (people.All(p => p.Tier == Tier.Recruit))
+        {
+            Disband(squad);
+            return;
+        }
+
+        foreach (var p in people.Where(p => p.Tier > Tier.Recruit)) _run.Network.Squads.SetTier(p.Id, p.Tier - 1);
+    }
+
+    /// <summary>
+    /// Sends a paid squad's people home: they leave the stock, and their weapons and armour go back to the node.
+    /// </summary>
+    void Disband(Squad squad)
+    {
+        foreach (long id in squad.People.ToList())
+        {
+            _run.ReturnGear(id, squad.Node);
+            _run.Network.Squads.Kill(id);
+            _of.Remove(id);
+        }
+
+        squad.People.Clear();
+        _squads.Remove(squad);
+        Of(squad.Faction).Disbanded++;
+    }
+
+    /// <summary>
+    /// Raises one paid squad at the faction's town best able to pay for it, while the faction ate at least <see cref="FedFloor"/> of its food
+    /// over the last week: the town needs the raise cost above three days of its people's food, plus the first week's weapons and armour.
+    /// </summary>
+    void RaisePaid(string faction, int day)
+    {
+        if (Fed(faction) < FedFloor) return;
+
+        int k = _squads.Count(s => s.Faction == faction && !s.Free && s.People.Count > 0) + 1;
+        string? town = Homes(faction)
+            .Where(n => CanRaise(n, k))
+            .OrderByDescending(n => _run.Network.Economy.Amount(n, EconomyCatalog.Food) - _run.DailyFood(n) * 3)
+            .ThenBy(n => n, StringComparer.Ordinal)
+            .FirstOrDefault();
+        if (town is null) return;
+
+        foreach (var (good, amount) in RaiseCost()) _run.Network.Economy.TakeGoods(town, good, amount);
+        Fill(NewSquad(faction, false, town), day, false);
+        Of(faction).Raised++;
+    }
+
+    /// <summary>
+    /// The goods one paid squad costs to raise.
+    /// </summary>
+    static List<(string Good, double Amount)> RaiseCost() =>
+    [
+        (EconomyCatalog.Food, RaiseFood * TradeRun.SquadSize),
+        (EconomyCatalog.Id("weapons"), RaiseWeapons * TradeRun.SquadSize),
+        (EconomyCatalog.Id("armour"), RaiseArmour * TradeRun.SquadSize),
+    ];
+
+    /// <summary>
+    /// Whether a town can raise the faction's <paramref name="k"/>-th paid squad.
+    /// </summary>
+    bool CanRaise(string node, int k)
+    {
+        var eco = _run.Network.Economy;
+        double food = eco.Amount(node, EconomyCatalog.Food) - _run.DailyFood(node) * 3;
+        return food >= RaiseFood * TradeRun.SquadSize + TradeRun.SquadSize * FoodPerHeadWeek
+            && eco.Amount(node, EconomyCatalog.Id("weapons")) >= RaiseWeapons * TradeRun.SquadSize + k
+            && eco.Amount(node, EconomyCatalog.Id("armour")) >= RaiseArmour * TradeRun.SquadSize + k;
+    }
+
+    /// <summary>
+    /// A new, empty squad.
+    /// </summary>
+    Squad NewSquad(string faction, bool free, string node)
+    {
+        var squad = new Squad { Id = _nextId++, Faction = faction, Free = free, Node = node };
+        _squads.Add(squad);
+        return squad;
+    }
+
+    /// <summary>
+    /// Stocks a squad's recruits at its node, armed and armoured.
+    /// </summary>
+    void Fill(Squad squad, int day, bool free)
+    {
+        long first = _run.Network.Squads.NextId;
+        _run.Network.Squads.Add(squad.Node, TradeRun.Levy, TradeRun.SquadSize, Tier.Recruit, squad.Faction);
+        for (long id = first; id < _run.Network.Squads.NextId; id++)
+        {
+            squad.People.Add(id);
+            _of[id] = squad;
+            _run.Armed(id);
+        }
+
+        squad.BackOn = null;
+        _run.Mustered(squad.Faction, day, free);
+    }
+
+    #endregion
+
+    #region Bands and losses
+
+    /// <summary>
+    /// The faction's squad to send on a war band: every member ready, the highest mean tier first; null when none.
+    /// </summary>
+    internal (string Node, List<StockedPerson> People)? Band(string faction)
+    {
+        var best = _squads
+            .Where(s => s.Faction == faction && s.People.Count == TradeRun.SquadSize)
+            .Select(s => (Squad: s, People: Members(s)))
+            .Where(s => s.People.Count == TradeRun.SquadSize && s.People.All(p => p.State == PersonState.Ready && p.NodeId == s.Squad.Node))
+            .OrderByDescending(s => s.People.Average(p => (int)p.Tier))
+            .ThenBy(s => s.Squad.Id)
+            .FirstOrDefault();
+        return best.Squad is null ? null : (best.Squad.Node, best.People);
+    }
+
+    /// <summary>
+    /// A levy died: it leaves its squad. A free squad left empty comes back <see cref="FreeBackDays"/> days later; an empty paid squad is gone.
+    /// </summary>
+    public void Lost(long id, int day)
+    {
+        if (!_of.Remove(id, out var squad)) return;
+
+        squad.People.Remove(id);
+        if (squad.People.Count > 0) return;
+
+        if (squad.Free) squad.BackOn = day + FreeBackDays;
+        else _squads.Remove(squad);
+    }
+
+    /// <summary>
+    /// A squad's living members.
+    /// </summary>
+    List<StockedPerson> Members(Squad squad) => [.. squad.People.Select(_run.Network.Squads.Find).OfType<StockedPerson>()];
+
+    #endregion
+
+    #region Wants and report
+
+    /// <summary>
+    /// What a node wants for its squads: next week's upkeep for the paid squads there (tier 5) and the cost of the faction's next paid squad at
+    /// its best town (tier 6).
+    /// </summary>
+    public void Wants(string node, string faction, List<(string Good, double Amount, double Tier)> parts)
+    {
+        var paid = _squads.Where(s => s.Faction == faction && !s.Free && s.People.Count > 0).ToList();
+        for (int k = 1; k <= paid.Count; k++)
+        {
+            if (paid[k - 1].Node != node) continue;
+
+            foreach (var (good, amount) in Upkeep(paid[k - 1], k)) parts.Add((good, amount, 5));
+        }
+
+        if (Homes(faction).FirstOrDefault() != node) return;
+
+        foreach (var (good, amount) in RaiseCost()) parts.Add((good, amount + (good == EconomyCatalog.Food ? 0 : paid.Count + 1), 6));
+    }
+
+    /// <summary>
+    /// A faction's squads now: free (standing), paid.
+    /// </summary>
+    public (int Free, int Paid) Standing(string faction) => (
+        _squads.Count(s => s.Faction == faction && s.Free && s.People.Count > 0),
+        _squads.Count(s => s.Faction == faction && !s.Free && s.People.Count > 0));
+
+    /// <summary>
+    /// A faction's counts since the last snapshot.
+    /// </summary>
+    public Counts Of(string faction)
+    {
+        if (!_counts.TryGetValue(faction, out var c)) _counts[faction] = c = new Counts();
+        return c;
+    }
+
+    /// <summary>
+    /// Starts the next snapshot's counts.
+    /// </summary>
+    public void Reset() => _counts.Clear();
+
+    #endregion
+}

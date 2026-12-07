@@ -448,7 +448,8 @@ public class RealMapTests
         string report = new TradeRun(StockReport.Load(install!, mods: false, _ => { }, TradeRun.Rules()), calibrate: false, stores: true).Run(1, [1]);
 
         string[] majors = ["The Holy Nation", "United Cities", "Slave Traders", "Shek Kingdom", "Tech Hunters", "Western Hive", "Swampers", "Cannibals"];
-        Assert.All(majors, m => Assert.Contains($"| {m} | {TradeRun.PeoplePerMajor} |", report));
+        double people = TradeRun.PeoplePerMajor + LevySquads.FreeSquads * TradeRun.SquadSize; // residents plus the free squads
+        Assert.All(majors, m => Assert.Contains($"| {m} | {people} |", report));
     }
 
     [Fact]

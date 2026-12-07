@@ -335,6 +335,7 @@ public sealed class TradeRun
     public TradeRun(StockReport.RealMap map, bool calibrate, bool stores, bool raids, PlayerPlan? player, RepeatHit repeats, ulong seed)
     {
         _network = map.Network;
+        Levies = new LevySquads(this);
         _name = id => map.Db.Find(id)?.Name is { Length: > 0 } n ? n : id;
 
         _majors = [.. _network.Nodes()
@@ -655,6 +656,11 @@ public sealed class TradeRun
     readonly Dictionary<long, (bool Weapon, bool Armour)> _gear = [];
 
     /// <summary>
+    /// Each major's free and paid levy squads.
+    /// </summary>
+    internal LevySquads Levies { get; }
+
+    /// <summary>
     /// What each faction did since the last snapshot.
     /// </summary>
     readonly Dictionary<string, Tally> _tally = new(StringComparer.Ordinal);
@@ -785,8 +791,7 @@ public sealed class TradeRun
         Build();
         _review.Review(day);
         Eat();
-        Muster(day);
-        Equip();
+        Levies.Day(day);
         Train(day);
         _raids?.Raids(day);
         Risk.Forget(day);
@@ -1142,7 +1147,7 @@ public sealed class TradeRun
     /// <summary>
     /// Where building goes first: towns, then military bases, then the rest.
     /// </summary>
-    int Preference(string nodeId) => _network.TryGet(nodeId, out var n) ? n.Seed.Site switch
+    internal int Preference(string nodeId) => _network.TryGet(nodeId, out var n) ? n.Seed.Site switch
     {
         TownType.Town => 0,
         TownType.Military => 1,
@@ -1209,6 +1214,7 @@ public sealed class TradeRun
             tally.FoodNeeded += need;
             tally.FoodEaten += eaten;
             _raids?.Ate(Owner(node)!, _today, need, eaten);
+            Levies.Ate(Owner(node)!, _today, need, eaten);
             _raids?.NodeAte(node, _today, need, eaten);
         }
     }
@@ -1224,42 +1230,6 @@ public sealed class TradeRun
         .ThenByDescending(n => _network.Squads.People(n).Count)
         .ThenBy(n => n, StringComparer.Ordinal)
         .FirstOrDefault();
-
-    /// <summary>
-    /// Every <see cref="MusterEvery"/> days each major raises a basic squad at its muster when it has the food: recruits, no gear yet.
-    /// </summary>
-    void Muster(int day)
-    {
-        if (day % MusterEvery != 0) return;
-
-        foreach (string faction in _majors)
-        {
-            if (_muster[faction] is not { } node || _network.Economy.TakeGoods(node, EconomyCatalog.Food, SquadFood) != EconomyResult.Done)
-                continue;
-
-            long first = _network.Squads.NextId;
-            _network.Squads.Add(node, Levy, SquadSize, Tier.Recruit, faction);
-            for (long id = first; id < _network.Squads.NextId; id++) _gear[id] = (false, false);
-            TallyOf(faction).Squads++;
-            _raids?.Mustered(faction, day);
-        }
-    }
-
-    /// <summary>
-    /// Levies take a weapon and armour from their node's stock as far as it has them: they fight with the gear their faction can afford.
-    /// </summary>
-    void Equip()
-    {
-        foreach (long id in _gear.Keys.ToList())
-        {
-            if (_network.Squads.Find(id) is not { } p) continue;
-
-            var (weapon, armour) = _gear[id];
-            weapon = weapon || _network.Economy.TakeGoods(p.NodeId, EconomyCatalog.Id("weapons"), 1) == EconomyResult.Done;
-            armour = armour || _network.Economy.TakeGoods(p.NodeId, EconomyCatalog.Id("armour"), 1) == EconomyResult.Done;
-            _gear[id] = (weapon, armour);
-        }
-    }
 
     /// <summary>
     /// Levies drill: recruits may become veterans and veterans elites each day. Drink buys one recruit up to veteran a day at each muster.
@@ -1278,14 +1248,17 @@ public sealed class TradeRun
     }
 
     /// <summary>
-    /// Spends drink at the faction's muster on one recruit levy.
+    /// Spends drink at one of the faction's towns on one recruit levy there.
     /// </summary>
     void BuyVeteran(string faction)
     {
-        if (_muster[faction] is not { } node) return;
-
-        var recruit = _network.Squads.People(node).FirstOrDefault(p => p.SquadType == Levy && p.Tier == Tier.Recruit);
-        if (recruit is null || _network.Economy.TakeGoods(node, EconomyCatalog.Id("drink"), VeteranDrink) != EconomyResult.Done) return;
+        var recruit = StockNodes()
+            .Where(n => Owner(n) == faction && _network.Economy.Amount(n, EconomyCatalog.Id("drink")) >= VeteranDrink)
+            .SelectMany(n => _network.Squads.People(n))
+            .Where(p => p.SquadType == Levy && p.Tier == Tier.Recruit)
+            .OrderBy(p => p.Id)
+            .FirstOrDefault();
+        if (recruit is null || _network.Economy.TakeGoods(recruit.NodeId, EconomyCatalog.Id("drink"), VeteranDrink) != EconomyResult.Done) return;
 
         _network.Squads.SetTier(recruit.Id, Tier.Veteran);
         TallyOf(faction).Bought++;
@@ -1380,9 +1353,9 @@ public sealed class TradeRun
             foreach (var (good, amount) in cost.Goods()) parts.Add((good, amount + BuildMargin, tier));
         }
 
+        if (Owner(node) is { } squadOwner && _majors.Contains(squadOwner)) Levies.Wants(node, squadOwner, parts);
         if (Owner(node) is { } owner && _muster.GetValueOrDefault(owner) == node)
         {
-            Muster(parts);
             Reserve(owner, parts);
         }
 
@@ -1420,17 +1393,6 @@ public sealed class TradeRun
     /// </summary>
     bool Obtainable(string node, string good) =>
         _network.Economy.Amount(node, good) + Inbound(node, good) > 0.5 || Made(good);
-
-    /// <summary>
-    /// What a muster wants on top: food for the next squad and gear (tier 6), and drink (tier 7).
-    /// </summary>
-    static void Muster(List<(string Good, double Amount, double Tier)> parts)
-    {
-        parts.Add((EconomyCatalog.Food, SquadFood, 6));
-        parts.Add((EconomyCatalog.Id("weapons"), SquadSize * 2, 6));
-        parts.Add((EconomyCatalog.Id("armour"), SquadSize * 2, 6));
-        parts.Add((EconomyCatalog.Id("drink"), VeteranDrink * 5, 7));
-    }
 
     /// <summary>
     /// The tier of a muster's reserve: kept from other factions, not from its own.
@@ -1868,7 +1830,40 @@ public sealed class TradeRun
     {
         _network.Squads.Kill(id);
         _gear.Remove(id);
+        Levies.Lost(id, _today);
     }
+
+    /// <summary>
+    /// A new levy carries a weapon and armour.
+    /// </summary>
+    internal void Armed(long id) => _gear[id] = (true, true);
+
+    /// <summary>
+    /// A disbanding levy's weapon and armour go back to <paramref name="node"/>'s stock.
+    /// </summary>
+    internal void ReturnGear(long id, string node)
+    {
+        if (!_gear.Remove(id, out var gear)) return;
+
+        if (gear.Weapon) _network.Economy.AddGoods(node, EconomyCatalog.Id("weapons"), 1);
+        if (gear.Armour) _network.Economy.AddGoods(node, EconomyCatalog.Id("armour"), 1);
+    }
+
+    /// <summary>
+    /// A squad was stocked: a paid one counts as raised and as a muster for the collapse rule; a free one costs nothing and counts as neither.
+    /// </summary>
+    internal void Mustered(string faction, int day, bool free)
+    {
+        if (free) return;
+
+        TallyOf(faction).Squads++;
+        _raids?.Mustered(faction, day);
+    }
+
+    /// <summary>
+    /// Food a node's stocked people eat a day.
+    /// </summary>
+    internal double DailyFood(string node) => Feeds(node) * FoodPerHead;
 
     /// <summary>
     /// Takes the caravan on the road to <paramref name="faction"/>'s nodes whose goods <paramref name="score"/> rates highest in all (none when
@@ -1913,11 +1908,12 @@ public sealed class TradeRun
         text.AppendLine($"## Day {to} (days {from} to {to})").AppendLine();
         text.AppendLine("| Faction | Fed people | Slots | Facilities (working / building / idle) | Built | Made a day | Food eaten "
             + "| Received (own / friendly / hostile) "
-            + "| Squads raised | Levies (recruit / veteran / elite) | Armed / armoured | Veterans bought | Facilities lacking | Bartered (gave / got, cats) | Caravans a day | Review changes |");
+            + "| Squads raised | Levies (recruit / veteran / elite) | Squads (free / paid; weeks unpaid / disbanded) | Veterans bought | Facilities lacking | Bartered (gave / got, cats) | Caravans a day | Review changes |");
         text.AppendLine("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
         foreach (string faction in _majors) Row(text, faction, span);
         text.AppendLine();
         _tally.Clear();
+        Levies.Reset();
     }
 
     /// <summary>
@@ -1932,15 +1928,16 @@ public sealed class TradeRun
         int idle = facilities.Count(f => f.State == FacilityState.Working && f.MadeToday <= 0);
         var made = Shown.Select(g => (g, t.Made.GetValueOrDefault(EconomyCatalog.Id(g)) / span)).Where(m => m.Item2 >= 0.05);
         var levies = _gear.Keys.Select(id => _network.Squads.Find(id)).OfType<StockedPerson>().Where(p => p.Faction == faction).ToList();
-        int armed = levies.Count(p => _gear[p.Id].Weapon), armoured = levies.Count(p => _gear[p.Id].Armour);
+        var standing = Levies.Standing(faction);
+        var counts = Levies.Of(faction);
         string food = t.FoodNeeded > 0 ? Pct(t.FoodEaten / t.FoodNeeded) : "";
 
         double people = MajorNodes().Where(n => Owner(n) == faction).Sum(Heads);
         int slots = MajorNodes().Where(n => Owner(n) == faction).Sum(_network.Economy.Slots);
         string output = string.Join(", ", made.Select(m => $"{m.g} {N(m.Item2)}"));
         text.AppendLine($"| {_name(faction)} | {N(people)} | {slots} | {working} / {building} / {idle} | {t.Built} | {output} "
-            + $"| {food} | {N(t.Own)} / {N(t.Friendly)} / {N(t.Hostile)} | {t.Squads} | {Tiers(levies)} | {Share(armed, levies.Count)} / "
-            + $"{Share(armoured, levies.Count)} | {t.Bought} | {MissingText(faction)} | {N(t.Gave)} / {N(t.Got)} | {N((double)t.Caravans / span)} "
+            + $"| {food} | {N(t.Own)} / {N(t.Friendly)} / {N(t.Hostile)} | {t.Squads} | {Tiers(levies)} | {standing.Free} / {standing.Paid}; "
+            + $"{counts.Missed} / {counts.Disbanded} | {t.Bought} | {MissingText(faction)} | {N(t.Gave)} / {N(t.Got)} | {N((double)t.Caravans / span)} "
             + $"| {_review.TakeChanges(faction)} |");
     }
 

@@ -60,9 +60,9 @@ public sealed class Roads
     #region Strengths
 
     /// <summary>
-    /// Points of the player's own squad in the sim (a real player's squad may be worth anything).
+    /// Points of the player's own squad in the sim: 20,000 (well-built characters reach about 4,000 each; a player only assaults a town they expect to beat).
     /// </summary>
-    public const double PlayerStrength = 10_000;
+    public const double PlayerStrength = 20_000;
 
     /// <summary>
     /// How much an assassination squad's points count against a leader and retinue: it strikes a starving, beaten town, so it wins about 60%.

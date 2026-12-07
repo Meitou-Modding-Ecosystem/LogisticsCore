@@ -90,9 +90,17 @@ the runner's assumptions, not Logistics Core's rules.
 - **Review:** a node whose facility made under half of what it could on 8 of the days since nothing was built or changed there, for 15 days,
   changes one: when another node offers the missing input (the node couldn't pay), it builds or converts to the facility that turns its spare
   stock into the dearest good; when nobody offers it, it makes it; failing both, its most starved facility becomes one that eats its spare stock.
-- **Squads:** every 3 days a producing faction raises a basic squad of 5 recruits for 25 food. Levies take a weapon and armour when the muster
-  has them, drill up (1% a day to veteran, 0.5% to elite) and are bought up to veteran for 2 drink. No raids or captures unless `--raids`
-  (below).
+- **Squads** (`LevySquads`), squads of 5 levies, armed and armoured:
+  - **Free:** 4 per faction, stocked on day 1 at its towns (towns first, most people first, one per town in turn); free squads cost nothing to
+    raise or keep, and one wiped out comes back 7 days later (at its town, or the faction's best town if that one was lost).
+  - **Paid:** every 3 days each faction may raise one at the town best able to pay: 5 food, 1 weapon and 1 armour a head, with three days of
+    the town's food, a week's food for the squad and the first week's gear left over, and only while the faction ate at least 60% of its food
+    over the last week. Recruiting is spread across towns: whichever town can pay raises the squad, and it lives there.
+  - **Upkeep**, every 7 days from the paid squad's town, oldest squad first: the k-th paid squad costs k weapons and k armour, each head 1
+    food on top of eating, and drink by tier (veteran 1, elite 2 a head). A squad whose town can't pay all of it pays nothing and each member
+    drops a tier; a squad of recruits disbands and its gear goes back to the town.
+  - Levies drill up (1% a day to veteran, 0.5% to elite), and a town with 2 drink buys one recruit up to veteran a day. A war band is the
+    faction's best squad with every member ready. No raids or captures unless `--raids` (below).
 
 | Option | Meaning |
 | --- | --- |
@@ -133,7 +141,7 @@ dotnet run --project LogisticsRunner -- economy --trade --stores --raids --playe
   a caravan that loses never arrives; a party that loses dies, except the player.
 - Strengths, from the role squads ([squad-stock.md](squad-stock.md) "Roles"): a caravan is a weak caravan, or a guarded caravan once it
   carries food or a processed good; a war band is its faction's city raiders scaled by its levies' tiers; minor raiders and contracted
-  raids are bandit raiders, wild raids desperate raiders, saboteurs and blockaders warlords; the player is 10,000; a town's leader is its
+  raids are bandit raiders, wild raids desperate raiders, saboteurs and blockaders warlords; the player is 20,000; a town's leader is its
   holder's leader retinue; an assassination squad fights at 4.5 times its points.
 - Patrols: each major holds its edge patrol on each node's busiest road for 7 days at a time; it fights every hostile party there, and a
   beaten patrol is back after 3 days.

@@ -494,22 +494,17 @@ public sealed class RaidRun
     #region Raids
 
     /// <summary>
-    /// A major at war sends its best five ready levies against a hostile major's node in range when its band day comes.
+    /// A major at war sends its best ready squad against a hostile major's node in range when its band day comes.
     /// </summary>
     void WarBand(string faction, int day)
     {
         if (day < _nextBand[faction]) return;
 
         _nextBand[faction] = day + BandEveryMin + Rng.Int(Roll(faction, day, 5), BandEveryMax - BandEveryMin + 1);
-        if (_run.MusterOf(faction) is not { } muster) return;
+        if (_run.Levies.Band(faction) is not { } squad) return;
 
-        var band = _run.Network.Squads.People(muster)
-            .Where(p => p.SquadType == TradeRun.Levy && p.State == PersonState.Ready)
-            .OrderByDescending(p => p.Tier)
-            .ThenBy(p => p.Id)
-            .Take(TradeRun.SquadSize)
-            .ToList();
-        if (band.Count < TradeRun.SquadSize || BandTarget(faction, muster, day) is not { } target) return;
+        var (muster, band) = squad;
+        if (BandTarget(faction, muster, day) is not { } target) return;
 
         _run.TakeCaravan(muster);
         double strength = Roads.BandStrength(faction, [.. band.Select(p => p.Tier)]);
