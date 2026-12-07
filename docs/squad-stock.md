@@ -30,6 +30,7 @@ A `SquadType` has its template, faction, `Heads` (expected size), `PointsPerHead
   it wears, so SquadArena found they barely improve on stats and race (spread x1.56 against x1.67). A template with no member found gets a
   recruit's 270.
 - **Base tier**: the ladder tier nearest the value by ratio.
+- **Pricing a new squad**: [point-buy.md](point-buy.md) gives the formula, factor tables and the SquadArena runs behind them.
 - **A dependent's value** (`SetSquadValue`) overwrites any type, vanilla ones included; the last mod wins, and overwriting another mod's value is
   logged.
 
