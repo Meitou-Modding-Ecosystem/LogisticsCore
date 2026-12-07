@@ -57,20 +57,25 @@ Squads are balanced on SquadArena points, not on vanilla templates (`SquadRoles`
 type per town role, every other faction holding a node one per bandit role, id `role:<faction>:<Role>`, source `Role`, points per head =
 points / heads. Its template is the faction's strongest vanilla template by points per head (the weakest for workers).
 
-| Role | Points | Heads |
-| --- | --- | --- |
-| `GuardedCaravan` | 2,000 | 8 |
-| `WeakCaravan` | 800 | 3 |
-| `CityGuard` | 2,000 | 8 |
-| `LeaderRetinue` | 3,000 | 6 |
-| `CityWatch` | 1,500 | 12 |
-| `EdgePatrol` | 1,200 | 5 |
-| `CityRaiders` | 1,000 | 6 |
-| `Assassins` | 1,000 | 3 |
-| `Workers` | 200 | 2 |
-| `BanditRaiders` | 1,200 | 8 |
-| `DesperateRaiders` | 800 | 8 |
-| `Warlords` | 1,800 | 6 |
+Each role also has the stats (every combat stat, athletics and strength) and kit that make a squad of Greenlanders worth its points on the
+SquadArena fit (SquadArena results/lcv-values: per head in a 5-man squad stats 10 177, 20 270, 30 507, 50 1,158, 70 2,233; value grows as
+heads^1.30; at stats 10 to 20 light armour x0.85 and no armour with Rusted Junk x0.67 against medium). Roles cheaper than any ladder squad
+are the vanilla Dust Bandit fighter (stats 15, junk blades, rags), measured at 121 points a head in its squad of 10.7.
+
+| Role | Points | Heads | Stats | Kit |
+| --- | --- | --- | --- | --- |
+| `GuardedCaravan` | 2,000 | 8 | 15 | medium |
+| `WeakCaravan` | 800 | 3 | 26 | light |
+| `CityGuard` | 2,000 | 8 | 15 | medium |
+| `LeaderRetinue` | 3,000 | 6 | 29 | medium |
+| `CityWatch` | 1,500 | 12 | 15 | Dust Bandit |
+| `EdgePatrol` | 1,200 | 5 | 17 | medium |
+| `CityRaiders` | 1,000 | 6 | 11 | light |
+| `Assassins` | 1,000 | 3 | 30 | light |
+| `Workers` | 200 | 2 | 15 | Dust Bandit |
+| `BanditRaiders` | 1,200 | 8 | 12 | no armour, Rusted Junk |
+| `DesperateRaiders` | 800 | 8 | 15 | Dust Bandit |
+| `Warlords` | 1,800 | 6 | 21 | medium |
 
 ## Garrisons
 
