@@ -118,29 +118,50 @@ dotnet run --project LogisticsRunner -- economy --trade --stores --raids --playe
   facility's workers out for 3 days. Nobody is killed. A node that loses again within 7 days has that facility wrecked (`--ransack`: its
   workers are out 7 days instead). The runner rebuilds wrecks (30 food each), kitchens first, when the node holds the food.
 - Shocks: a deposit fails for 3 to 7 days at 0.3% a day; a shipment of 3 road days or more is lost at 2%.
-- `--player NAME`: the player presses on one faction from `--from` (day 11) for `--for` (30) days. `--pressure person` raids a facility every 2 days and
-  ambushes the biggest caravan bound for the faction on the days between (food counts double), winning at 90%; `contract` buys `--contracts` minor raids a day (default 1), each winning at 70%; `both` (the default) does both.
-  The player hits the node whose facility carries the largest share of its faction's output of that good (kitchens count double), preferring a
-  node that lost within 7 days.
-- Trade denial: the player closes roads on the plan's first day and opens them on its last; caravans take the shortest open road, and a pair
-  with none doesn't trade. `isolate` cuts every road of the faction's busiest node (most units sent and received so far); `blockade` holds the
-  one road that carried most of the faction's shipments; `siege` is the strategy the mod recommends: the contracted minors (`--contracts` a
-  day, 70%) assault only the busiest node and hold its busiest road while the player's squad holds the next one. The report names the roads
-  and the cut-off node's worst week of eating.
+- Roads: every caravan and every raiding party walks its route edge by edge, 100,000 edge cost a day, and a dispatched caravan never
+  changes route. Two parties meet on a road on the same day when one holds it or they walk it in opposite directions. A caravan can't be
+  attacked by its source's or its destination's faction (between two hostile factions it is smuggling, still safe). A party that walks
+  fights the first hostile caravan it meets; a party that holds a road fights every one. The odds are the sides' squad points, A / (A + D):
+  a caravan that loses never arrives; a party that loses dies, except the player.
+- Strengths: caravans by their vanilla template (Traders Guild 8,301, Hive 9,767, Slave Traders 4,598, Holy Nation 6,898), minor raiders by
+  theirs (4,000 when none matches), a band by its levies, the player 75,000, a town's leader and retinue by the strongest squad type in its
+  garrison.
+- A won raid also stops the node's deposits for the 3 days its workers are out.
+- `--player NAME`: the player presses on one faction from `--from` (day 11) for `--for` (30) days. `--pressure` picks a set of actions;
+  `--actions` names them directly (comma separated):
+
+  | Action | What happens |
+  | --- | --- |
+  | `raid` | the player raids a facility in person every 2 days, winning at 90%; caravans reaching or passing that town that day are lost |
+  | `ambush` | on the days between, the player ambushes the biggest caravan bound for the faction (food counts double) |
+  | `contract` | `--contracts` minor raids a day (default 1) walk from the nearest raider camp (one that preys on the faction first), take the first hostile caravan they meet and raid the town at 70% |
+  | `sabotage` | every 3 days a hired party wrecks the town's best facility (kitchens first) at 70%; stores are untouched, it keeps the building goods as salvage |
+  | `hold` | the player holds the target town's busiest road |
+  | `blockade` | a hired party holds its second busiest road for 4 days, renewed |
+  | `assassinate` | once the town is flippable, a hired assassination squad fights its leader and retinue; a win flips the town |
+
+  `person` = raid + ambush, `contract` = contract, `both` (default) = all three, `campaign` = contract + hold + blockade + assassinate on the
+  town that imports the most food, moving to the next once it flips, up to `--towns` (4) towns. The player otherwise hits the node whose
+  facility carries the largest share of its faction's output of that good (kitchens count double), preferring a node that lost within 7 days.
+- A node is starving under half fed over 7 days. It is flippable while starving and within 3 days of losing a raid (its respawn cooldown).
+  A flipped town goes to the side that took it when it may hold it, else to an enemy major at war that may, else another faction that may,
+  else to the player. Its estates follow it; an estate whose road to its parent is held keeps its own stock until the road opens.
+- A faction collapses when it has lost 2 towns; it keeps fighting while it holds one. The Starved column is the food rule: ate under half
+  its food over 7 days and raised no squad in 9. Runs without `--stores` starve in the first week while trade starts.
 - `--sack`: a won raid stops every working facility in the town for 3 days and carries off half of each stored good, uncapped (default: one
   facility, a quarter of each good up to 50).
-- A faction has collapsed when it ate under half its food over 7 days and raised no squad in 9. Runs without `--stores` starve in the first
-  week while trade starts, so judge collapse with stores.
 
-The food and raw factors ([economy.md](economy.md), "Deposits") are tuned on these runs at 2 caravans a day over seeds 0 to 2: with raids and
-stores no major collapses alone in 150 days, and `--pressure person` from day 11 for 30 days collapses 18 of the 24 faction runs (every major in
-at least one seed; the Holy Nation and United Cities hold in two, Slave Traders and Cannibals in one), and all 18 recover to half fed or more
-by day 110.
+Over seeds 0 to 2, with the player from day 11: with no player no town changes hands in 150 days and the Western Hive starves once (seed 0,
+day 136). Each row is 24 runs (8 majors, 3 seeds):
 
-Trade denial over the same seeds (player days 11 to 40): `blockade` collapses none of the 24 (trade reroutes), `isolate` 5 and `siege` 7,
-against 19 for `contract` alone. A cut-off node itself starves: with every road cut, a node without its own food eats 0 to 21% in its worst
-week within 10 to 15 days; under `siege` (2 roads held) most fall to 14 to 40%. The faction rarely collapses because its other towns still eat:
-isolating a city takes that city, and collapsing a faction takes its food producers. `--sack` brings `person` to 19 of 24, collapsing sooner
-(Tech Hunters by day 24 in every seed), but the Western Hive then collapses alone once (seed 1, day 90).
+| Plan | Starved | Towns lost |
+| --- | --- | --- |
+| `person`, 30 days | 21 | none |
+| `contract`, 30 days | 18 | none |
+| `both`, 30 days | 23 | none |
+| `campaign`, 60 days | 9 | 1 town in 6 runs, 2 in 4, 3 in 3, 4 in 11 |
+
+Under `campaign` the Western Hive and the Cannibals lose 4 towns in every seed, the Shek Kingdom 1 (Admag never drops under half fed), the
+Holy Nation 1 to 4 and the United Cities 1 to 2. A major that gains towns can starve after.
 
 `LogisticsCore.Tests` (`SaveTests`) checks that a save and load mid-run gives the same hash, and that the same seed gives the same run.

@@ -6,7 +6,7 @@ using Meitou.Simulation;
 namespace Logistics.Runner;
 
 /// <summary>
-/// Who presses on one faction in a raid run: the player in person, by contracts with minor factions, or both.
+/// How the player presses on one faction: presets of <see cref="PlayerActions"/>.
 /// </summary>
 public enum Pressure
 {
@@ -31,26 +31,83 @@ public enum Pressure
     Both,
 
     /// <summary>
-    /// The player cuts off the faction's busiest node: no caravan reaches it, leaves it or passes through it.
+    /// The strategy the mod recommends, town by town from the faction's busiest: paid minors raid the town, the player's squad holds its
+    /// busiest road, another paid minor holds the next, and once the town starves an assassination squad kills its leader and flips it.
     /// </summary>
-    Isolate,
-
-    /// <summary>
-    /// The player holds the one road the faction's trade uses most: caravans take the next road round, or don't go when there is none.
-    /// </summary>
-    Blockade,
-
-    /// <summary>
-    /// The player isolates the faction's busiest node: minor factions it pays assault the node from one road (their raids hit only that node)
-    /// while its own squad holds the next road, so caravans on both roads stop.
-    /// </summary>
-    Siege,
+    Campaign,
 }
 
 /// <summary>
-/// The player in a raid run: who it presses on, how, from which day and for how many days.
+/// What the player does while a plan runs; any can run together.
 /// </summary>
-public sealed record PlayerPlan(string Faction, Pressure Pressure, int From, int Days, int ContractsPerDay = 1);
+[Flags]
+public enum PlayerActions
+{
+    /// <summary>
+    /// Nothing.
+    /// </summary>
+    None = 0,
+
+    /// <summary>
+    /// Its own squad raids a facility every <see cref="RaidRun.PersonEvery"/> days (the town takes in no caravan that day).
+    /// </summary>
+    Raid = 1,
+
+    /// <summary>
+    /// Its own squad ambushes the biggest caravan bound for the faction on the days it doesn't raid.
+    /// </summary>
+    Ambush = 2,
+
+    /// <summary>
+    /// It pays <see cref="PlayerPlan.ContractsPerDay"/> minor raids a day; each walks to its target and fights the caravans it meets.
+    /// </summary>
+    Contract = 4,
+
+    /// <summary>
+    /// It pays a minor to wreck the target's best facility every <see cref="RaidRun.SabotageEvery"/> days; the stores are untouched.
+    /// </summary>
+    Sabotage = 8,
+
+    /// <summary>
+    /// It pays a minor to walk the target town's second busiest road for <see cref="RaidRun.BlockadeDays"/> days at a time.
+    /// </summary>
+    Blockade = 16,
+
+    /// <summary>
+    /// Its own squad holds the target town's busiest road (every caravan of the faction on it has to fight).
+    /// </summary>
+    Hold = 32,
+
+    /// <summary>
+    /// Once the target town is starving and still recovering from a raid, it pays an assassination squad to kill the leader and flip it.
+    /// </summary>
+    Assassinate = 64,
+}
+
+/// <summary>
+/// The player in a raid run: who it presses on, how, from which day and for how many days, how many contracted raids a day, and how many towns
+/// a campaign goes after.
+/// </summary>
+public sealed record PlayerPlan(string Faction, Pressure Pressure, int From, int Days, int ContractsPerDay = 1, int Towns = 4,
+    PlayerActions? Only = null)
+{
+    /// <summary>
+    /// What the player does: <see cref="Only"/> when given, else the preset's actions.
+    /// </summary>
+    public PlayerActions Actions => Only ?? Pressure switch
+    {
+        Pressure.Person => PlayerActions.Raid | PlayerActions.Ambush,
+        Pressure.Contract => PlayerActions.Contract,
+        Pressure.Both => PlayerActions.Raid | PlayerActions.Ambush | PlayerActions.Contract,
+        Pressure.Campaign => PlayerActions.Contract | PlayerActions.Hold | PlayerActions.Blockade | PlayerActions.Assassinate,
+        _ => PlayerActions.None,
+    };
+
+    /// <summary>
+    /// Whether the player does <paramref name="action"/>.
+    /// </summary>
+    public bool Does(PlayerActions action) => (Actions & action) != 0;
+}
 
 /// <summary>
 /// What a node's second lost raid within <see cref="RaidRun.RepeatDays"/> does to the facility hit.
@@ -183,15 +240,36 @@ public sealed class RaidRun
     public const double CaravanLoss = 0.02;
 
     /// <summary>
-    /// A faction has collapsed when it ate less than this share of its food over <see cref="CollapseDays"/> days and raised no squad in
+    /// A faction has starved when it ate less than this share of its food over <see cref="CollapseDays"/> days and raised no squad in
     /// <see cref="CollapseMusterDays"/> days.
     /// </summary>
     public const double CollapseFed = 0.5;
 
     /// <summary>
-    /// The window collapse is judged over.
+    /// The window starving is judged over.
     /// </summary>
     public const int CollapseDays = 7, CollapseMusterDays = 9;
+
+    /// <summary>
+    /// Days between two sabotage contracts, and the days a contracted blockade walks its road.
+    /// </summary>
+    public const int SabotageEvery = 3, BlockadeDays = 4;
+
+    /// <summary>
+    /// A town is starving under this share fed over <see cref="CollapseDays"/> days; starving and within <see cref="RespawnDays"/> of a lost raid
+    /// (its people still recovering) it can be flipped by killing its leader.
+    /// </summary>
+    public const double StarvingFed = 0.5;
+
+    /// <summary>
+    /// Days a raided town's people take to come back (<see cref="KnockOutHours"/>).
+    /// </summary>
+    public const int RespawnDays = (int)(KnockOutHours / 24);
+
+    /// <summary>
+    /// Towns a faction loses before it has collapsed; it keeps fighting from what it holds.
+    /// </summary>
+    public const int CollapseTowns = 2;
 
     /// <summary>
     /// Minor raider factions by name and the majors they raid (their hostile relations in the base game).
@@ -232,6 +310,11 @@ public sealed class RaidRun
     public RepeatHit Repeats { get; }
 
     /// <summary>
+    /// The roads the raiders, contractors and caravans walk.
+    /// </summary>
+    public Roads Roads { get; }
+
+    /// <summary>
     /// Each major's next war band day.
     /// </summary>
     readonly Dictionary<string, int> _nextBand = new(StringComparer.Ordinal);
@@ -270,6 +353,7 @@ public sealed class RaidRun
         _seed = seed;
         Player = player;
         Repeats = repeats;
+        Roads = new Roads(run, this);
         _raiderNodes = [.. RaiderNodes(run).Select(n => (n, Raiders[run.Name(run.Network.Node(n)!.Owner!)]))];
         foreach (string f in run.Majors)
         {
@@ -313,6 +397,31 @@ public sealed class RaidRun
     }
 
     /// <summary>
+    /// The day on the road, before goods arrive: parties walk, meet caravans and reach their targets; the player's own raid today marks its town.
+    /// </summary>
+    public void Move(int day)
+    {
+        _personTarget = null;
+        if (Player is { } plan && Running(plan, day) && plan.Does(PlayerActions.Raid) && (day - plan.From) % PersonEvery == 0)
+        {
+            _personTarget = PlayerTarget(plan.Faction, day, null);
+            if (_personTarget is not null) Roads.MarkRaided(_personTarget, day);
+        }
+
+        Roads.Move(day);
+    }
+
+    /// <summary>
+    /// The town the player raids in person today.
+    /// </summary>
+    string? _personTarget;
+
+    /// <summary>
+    /// Whether the plan runs on <paramref name="day"/>.
+    /// </summary>
+    static bool Running(PlayerPlan plan, int day) => day >= plan.From && day < plan.From + plan.Days;
+
+    /// <summary>
     /// The day's raids, after musters: war bands, minor raiders, wild raids and the player.
     /// </summary>
     public void Raids(int day)
@@ -347,30 +456,29 @@ public sealed class RaidRun
     }
 
     /// <summary>
-    /// What the besieged city needed and ate each day.
+    /// What each node needed and ate, by day.
     /// </summary>
-    readonly Dictionary<int, (double Need, double Eaten)> _city = [];
+    readonly Dictionary<string, Dictionary<int, (double Need, double Eaten)>> _nodeFood = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// Records the besieged city's day of eating.
+    /// Records a node's day of eating.
     /// </summary>
-    public void CityAte(int day, double need, double eaten) => _city[day] = (need, eaten);
-
-    /// <summary>
-    /// The besieged city's lowest share fed over <see cref="CollapseDays"/> days, with the day it ended.
-    /// </summary>
-    (double Fed, int Day)? CityLowest()
+    public void NodeAte(string node, int day, double need, double eaten)
     {
-        (double Fed, int Day)? lowest = null;
-        foreach (int day in _city.Keys.Where(d => _city.ContainsKey(d - CollapseDays + 1)).Order())
-        {
-            var week = Enumerable.Range(day - CollapseDays + 1, CollapseDays).Select(d => _city.GetValueOrDefault(d)).ToList();
-            double need = week.Sum(w => w.Need);
-            double fed = need > 0 ? week.Sum(w => w.Eaten) / need : 1;
-            if (lowest is null || fed < lowest.Value.Fed) lowest = (fed, day);
-        }
+        if (!_nodeFood.TryGetValue(node, out var days)) _nodeFood[node] = days = [];
+        days[day] = (need, eaten);
+    }
 
-        return lowest;
+    /// <summary>
+    /// Share of its food a node ate over the <see cref="CollapseDays"/> days up to <paramref name="day"/> (all of it with no record).
+    /// </summary>
+    public double NodeFed(string node, int day)
+    {
+        if (!_nodeFood.TryGetValue(node, out var days)) return 1;
+
+        var week = Enumerable.Range(day - CollapseDays + 1, CollapseDays).Select(d => days.GetValueOrDefault(d)).ToList();
+        double need = week.Sum(w => w.Need);
+        return need > 0 ? week.Sum(w => w.Eaten) / need : 1;
     }
 
     /// <summary>
@@ -393,7 +501,7 @@ public sealed class RaidRun
                 t.LowestDay = day;
             }
 
-            if (t.CollapsedAt is null && day >= CollapseDays && fed < CollapseFed && day - t.LastMuster >= CollapseMusterDays) t.CollapsedAt = day;
+            if (t.StarvedAt is null && day >= CollapseDays && fed < CollapseFed && day - t.LastMuster >= CollapseMusterDays) t.StarvedAt = day;
         }
     }
 
@@ -435,18 +543,31 @@ public sealed class RaidRun
         if (band.Count < TradeRun.SquadSize || BandTarget(faction, muster, day) is not { } target) return;
 
         _run.TakeCaravan(muster);
-        double skill = band.Sum(p => (int)p.Tier) / (2.0 * band.Count);
-        var hit = Of(_run.Owner(target)!);
-        hit.Bands++;
-        if (Rng.Float(Roll(target, day, 6)) < BandWin + BandWinElite * skill)
+        double strength = band.Sum(p => _run.Network.Squads.Catalog.Find(p.SquadType)?.Worth(p.Tier) ?? 0);
+        var party = Roads.March(PartyKind.Band, faction, strength, muster, target, day);
+        party.Levies.AddRange(band.Select(p => p.Id));
+        Of(_run.Owner(target)!).Bands++;
+    }
+
+    /// <summary>
+    /// A war band reaches its target: it wins at <see cref="BandWin"/> plus up to <see cref="BandWinElite"/> for elites, carrying the spoils
+    /// home; a lost band dies.
+    /// </summary>
+    void BandArrives(Roads.Party band, int day)
+    {
+        string? owner = _run.Owner(band.Target!);
+        var levies = band.Levies.Select(_run.Network.Squads.Find).OfType<StockedPerson>().ToList();
+        if (owner is null || !_run.Majors.Contains(owner) || levies.Count == 0) return;
+
+        double skill = levies.Sum(p => (int)p.Tier) / (2.0 * levies.Count);
+        if (Rng.Float(Roll(band.Target!, day, 6)) < BandWin + BandWinElite * skill)
         {
-            double spoils = Win(target, day, hit, muster);
-            Of(faction).SpoilsTaken += spoils;
+            Of(band.Side).SpoilsTaken += Win(band.Target!, day, Of(owner), band.Home);
             return;
         }
 
-        foreach (var p in band) _run.LoseLevy(p.Id);
-        Of(faction).BandsLost++;
+        foreach (var p in levies) _run.LoseLevy(p.Id);
+        Of(band.Side).BandsLost++;
     }
 
     /// <summary>
@@ -480,10 +601,16 @@ public sealed class RaidRun
             .ToList();
         if (Pick(options, Roll(raider, day, 9)) is not { } target) return;
 
-        var hit = Of(_run.Owner(target)!);
-        hit.Minors++;
-        if (Rng.Float(Roll(raider + target, day, 10)) < MinorWin) Win(target, day, hit, null);
+        string side = _run.Network.Node(raider)!.Owner!;
+        Roads.March(PartyKind.Raider, side, Roads.RaidStrength(side), raider, target, day);
+        Of(_run.Owner(target)!).Minors++;
     }
+
+    /// <summary>
+    /// Whether a minor faction preys on a major (it raids its towns and caravans).
+    /// </summary>
+    internal bool Preys(string minor, string major) =>
+        Raiders.TryGetValue(_run.Name(minor), out var victims) && victims.Contains(_run.Name(major));
 
     /// <summary>
     /// Wild beasts or roaming bandits may raid a working node.
@@ -498,50 +625,218 @@ public sealed class RaidRun
     }
 
     /// <summary>
-    /// The player's raids on its target faction while the plan runs: in person every <see cref="PersonEvery"/> days, contracts every
-    /// <see cref="ContractEvery"/> days on a node no contract hit in <see cref="ContractCooldown"/> days.
+    /// The player's day while the plan runs: its own raid on the town it marked this morning (or an ambush on the other days), the minor raids,
+    /// sabotage, road holds and assassinations it pays for.
     /// </summary>
     void PlayerRaids(int day)
     {
-        if (Player is not { } plan || day < plan.From || day >= plan.From + plan.Days) return;
+        if (Player is not { } plan || !Running(plan, day)) return;
 
-        int since = day - plan.From;
         var hit = Of(plan.Faction);
-        bool person = plan.Pressure is Pressure.Person or Pressure.Both;
-        if (person && since % PersonEvery == 0 && PlayerTarget(plan.Faction, day, null) is { } node)
+        if (_personTarget is { } node)
         {
             hit.Player++;
             if (Rng.Float(Roll(node, day, 13)) < PersonWin) Win(node, day, hit, null, focus: true);
         }
-        else if (person) Ambush(plan.Faction, day, hit);
+        else if (plan.Does(PlayerActions.Ambush)) Ambush(plan.Faction, day, hit);
 
-        if (plan.Pressure is not (Pressure.Contract or Pressure.Both or Pressure.Siege) || since % ContractEvery != 0) return;
+        string? town = plan.Pressure == Pressure.Campaign ? CampaignTown(plan) : null;
+        if (plan.Pressure == Pressure.Campaign && town is null) return;
 
-        for (int i = 0; i < plan.ContractsPerDay; i++)
+        if (plan.Does(PlayerActions.Hold)) HoldRoad(plan, town ?? Busiest(plan), day, 0, PartyKind.Ambusher);
+        if (plan.Does(PlayerActions.Blockade)) HoldRoad(plan, town ?? Busiest(plan), day, 1, PartyKind.Blockader);
+        if (plan.Does(PlayerActions.Contract)) Contracts(plan, town, day);
+        if (plan.Does(PlayerActions.Sabotage) && (day - plan.From) % SabotageEvery == 0) Hire(plan, PartyKind.Saboteur, town, day);
+        if (plan.Does(PlayerActions.Assassinate)) Assassinate(plan, town, day);
+    }
+
+    /// <summary>
+    /// The town a campaign goes after: the one that imports the most food, kept until it flips, while fewer than <see cref="PlayerPlan.Towns"/> have.
+    /// </summary>
+    string? CampaignTown(PlayerPlan plan)
+    {
+        if (_campaignTown is { } town && _run.Owner(town) == plan.Faction) return town;
+        if (Of(plan.Faction).TownsLost >= plan.Towns) return null;
+
+        return _campaignTown = _run.HungriestNode(plan.Faction);
+    }
+
+    /// <summary>
+    /// The town the campaign is on.
+    /// </summary>
+    string? _campaignTown;
+
+    /// <summary>
+    /// The faction's busiest town.
+    /// </summary>
+    string? Busiest(PlayerPlan plan) => _run.BusiestNode(plan.Faction);
+
+    /// <summary>
+    /// Keeps a party on one of the town's roads, busiest first (<paramref name="rank"/> 0 the busiest): the player's own squad, renewed daily, or a
+    /// paid minor for <see cref="BlockadeDays"/> days, hired again once it is gone.
+    /// </summary>
+    void HoldRoad(PlayerPlan plan, string? town, int day, int rank, PartyKind kind)
+    {
+        if (town is null || Roads.Parties.Any(p => p.Kind == kind && p.Until > day)) return;
+
+        var roads = _run.BusiestRoads(town);
+        if (roads.Count <= rank) return;
+
+        if (kind == PartyKind.Ambusher)
         {
-            var contracted = PlayerTarget(plan.Faction, day, n => Contractable(plan, n, day));
-            if (contracted is null) return;
+            Roads.Hold(kind, TradeRun.PlayerSide, Roads.PlayerStrength, roads[rank], day, 1, plan.Faction);
+            return;
+        }
 
-            _contractAt[contracted] = day;
-            hit.Contracts++;
-            if (Rng.Float(Roll(contracted, day, 14 + (ulong)i * 31)) < ContractWin) Win(contracted, day, hit, null, focus: true);
+        if (HireNode(plan.Faction, town) is not { } camp) return;
+
+        string side = _run.Network.Node(camp)!.Owner!;
+        Roads.Hold(kind, side, Roads.RaidStrength(side), roads[rank], day, BlockadeDays, plan.Faction);
+        Of(plan.Faction).Contracts++;
+    }
+
+    /// <summary>
+    /// Sends the day's paid minor raids: at the campaign's town, else each at the player's pick of the faction's towns.
+    /// </summary>
+    void Contracts(PlayerPlan plan, string? town, int day)
+    {
+        if ((day - plan.From) % ContractEvery != 0) return;
+
+        for (int i = 0; i < plan.ContractsPerDay; i++) Hire(plan, PartyKind.Contractor, town, day);
+    }
+
+    /// <summary>
+    /// Hires the minor raider nearest the target (one that preys on the faction first) and sends it walking there.
+    /// </summary>
+    void Hire(PlayerPlan plan, PartyKind kind, string? town, int day)
+    {
+        string? target = town ?? PlayerTarget(plan.Faction, day, null);
+        if (target is null || HireNode(plan.Faction, target) is not { } camp) return;
+
+        string side = _run.Network.Node(camp)!.Owner!;
+        double strength = kind == PartyKind.Assassin ? Roads.BestSquad(side) : Roads.RaidStrength(side);
+        Roads.March(kind, side, strength, camp, target, day, plan.Faction);
+        if (kind == PartyKind.Assassin) Of(plan.Faction).Assassins++;
+        else Of(plan.Faction).Contracts++;
+    }
+
+    /// <summary>
+    /// The minor raider town nearest <paramref name="target"/>, preferring one that preys on <paramref name="faction"/>.
+    /// </summary>
+    string? HireNode(string faction, string target) => _raiderNodes
+        .OrderBy(r => r.Victims.Contains(_run.Name(faction)) ? 0 : 1)
+        .ThenBy(r => _run.Days(r.Node, target))
+        .ThenBy(r => r.Node, StringComparer.Ordinal)
+        .Select(r => r.Node)
+        .FirstOrDefault();
+
+    /// <summary>
+    /// Hires an assassination squad once the target town can be flipped and none is on its way.
+    /// </summary>
+    void Assassinate(PlayerPlan plan, string? town, int day)
+    {
+        if (town is null || !Flippable(town, day) || Roads.Parties.Any(p => p.Kind == PartyKind.Assassin)) return;
+
+        Hire(plan, PartyKind.Assassin, town, day);
+    }
+
+    /// <summary>
+    /// Whether a town can be flipped: starving (under <see cref="StarvingFed"/> over <see cref="CollapseDays"/> days) and still recovering from a
+    /// raid it lost within <see cref="RespawnDays"/> days (<paramref name="grace"/> more for a squad already on its way).
+    /// </summary>
+    bool Flippable(string town, int day, int grace = 0) =>
+        NodeFed(town, day - 1) < StarvingFed && _lostAt.TryGetValue(town, out int at) && day - at <= RespawnDays + grace;
+
+    /// <summary>
+    /// A party reaches its target.
+    /// </summary>
+    internal void Arrived(Roads.Party party, int day)
+    {
+        if (_run.Owner(party.Target!) is not { } owner || !_run.Majors.Contains(owner)) return;
+
+        switch (party.Kind)
+        {
+            case PartyKind.Band:
+                BandArrives(party, day);
+                break;
+            case PartyKind.Raider:
+                if (Rng.Float(Roll(party.Side + party.Target, day, 10)) < MinorWin) Win(party.Target!, day, Of(owner), null);
+                break;
+            case PartyKind.Contractor:
+                if (Rng.Float(Roll(party.Target!, day, 14 + (ulong)party.Id * 31)) < ContractWin) Win(party.Target!, day, Of(owner), null, focus: true);
+                break;
+            case PartyKind.Saboteur:
+                Sabotage(party, owner, day);
+                break;
+            case PartyKind.Assassin:
+                Assassin(party, owner, day);
+                break;
         }
     }
 
     /// <summary>
-    /// The besieged city's lowest week of eating, for the report.
+    /// A paid saboteur wins at <see cref="ContractWin"/> and wrecks the town's best facility (kitchens first); the stores are untouched and it
+    /// keeps the facility's building goods as salvage.
     /// </summary>
-    string CityNote() => CityLowest() is { } low && _run.Besieged is { } city
-        ? $" {_run.Network.Node(city)?.Name ?? city} ate {Pct(low.Fed)} of its food in its worst week (to day {low.Day})."
-        : "";
+    void Sabotage(Roads.Party party, string owner, int day)
+    {
+        var hit = Of(owner);
+        if (Rng.Float(Roll(party.Target!, day, 19 + (ulong)party.Id * 31)) >= ContractWin) return;
+
+        var facility = Working(party.Target!).OrderByDescending(f => Output(f) == EconomyCatalog.Food ? 2 : 1).ThenBy(f => f.Id).FirstOrDefault();
+        hit.Won++;
+        _lostAt[party.Target!] = day;
+        if (facility is null) return;
+
+        _run.Network.Economy.WreckFacility(facility.Id);
+        hit.Wrecked++;
+        var cost = _run.Network.Economy.Catalog.BuildFor(facility.Type);
+        hit.Salvaged += cost.Bmat + cost.Plating + cost.Food + cost.Electronics + (cost.Others ?? []).Sum(g => g.Amount);
+    }
 
     /// <summary>
-    /// Whether a contract may hit a node: one no contract hit in <see cref="ContractCooldown"/> days, and in a siege only the besieged node.
+    /// An assassination squad fights the town's leader and retinue (who always put up a fight) when the town can still be flipped; a win flips
+    /// the town to the squad's side when it may hold it, else to an enemy that may.
     /// </summary>
-    bool Contractable(PlayerPlan plan, string node, int day)
+    void Assassin(Roads.Party party, string owner, int day)
     {
-        if (plan.Pressure == Pressure.Siege && node != _run.Besieged) return false;
-        return day - _contractAt.GetValueOrDefault(node, int.MinValue / 2) >= ContractCooldown;
+        string town = party.Target!;
+        if (!Flippable(town, day, grace: party.Until - party.Legs.FirstOrDefault().Day + 1)) return;
+
+        var hit = Of(owner);
+        hit.LeaderFights++;
+        if (Rng.Float(Roll(town, day, 20)) >= Roads.WinChance(party.Strength, Roads.LeaderStrength(town))) return;
+
+        if (_run.Flip(town, party.Side) is not { } taker) return;
+
+        hit.Flipped.Add((day, _run.NodeName(town), taker));
+        if (hit.TownsLost >= CollapseTowns && hit.CollapsedAt is null) hit.CollapsedAt = day;
+    }
+
+    /// <summary>
+    /// A party on the road took a caravan: the buyers count it lost on the road, the sender counts the goods lost.
+    /// </summary>
+    internal void CaravanTaken(Roads.Party party, string source, IEnumerable<string> buyers, double units)
+    {
+        foreach (string b in buyers.Where(_run.Majors.Contains)) Of(b).RoadTaken++;
+        if (_run.Majors.Contains(source)) Of(source).SpoilsLost += units;
+        if (party.Kind == PartyKind.Ambusher) Of(Player!.Faction).Ambushed++;
+    }
+
+    /// <summary>
+    /// A caravan beat off a party on the road and went on.
+    /// </summary>
+    internal void CaravanHeld(Roads.Party party, string source, IEnumerable<string> buyers)
+    {
+        foreach (string b in buyers.Where(_run.Majors.Contains)) Of(b).RoadHeld++;
+    }
+
+    /// <summary>
+    /// A caravan reached a town being raided and was lost there.
+    /// </summary>
+    internal void CaravanStopped(string node, IEnumerable<string> buyers, double units)
+    {
+        foreach (string b in buyers.Where(_run.Majors.Contains)) Of(b).StoppedAtRaid++;
     }
 
     /// <summary>
@@ -584,8 +879,9 @@ public sealed class RaidRun
 
     /// <summary>
     /// A won raid on <paramref name="node"/>: spoils from its stores (to <paramref name="home"/>'s stores when a major's band took them) and the
-    /// workers of one working facility knocked out, or that facility wrecked when the node lost within <see cref="RepeatDays"/>. A focused raid
-    /// hits the facility that carries the most; others pick one by chance. Returns the spoils.
+    /// workers of one working facility knocked out, or that facility wrecked when the node lost within <see cref="RepeatDays"/>, and its deposits
+    /// dig nothing for <see cref="RespawnDays"/> days (the diggers are knocked out too). A focused raid hits the facility that carries the most;
+    /// others pick one by chance. Returns the spoils.
     /// </summary>
     double Win(string node, int day, Tally hit, string? home, bool focus = false)
     {
@@ -616,6 +912,8 @@ public sealed class RaidRun
             if (Sack) KnockOut(working.Where(f => f.Id != facility.Id));
         }
 
+        foreach (var d in _run.Network.Economy.Deposits(node))
+            _failed[(node, d.Good)] = Math.Max(_failed.GetValueOrDefault((node, d.Good)), day + RespawnDays);
         _lostAt[node] = day;
         return spoils;
     }
@@ -694,7 +992,7 @@ public sealed class RaidRun
     /// <summary>
     /// A roll for an entity on a day for one purpose.
     /// </summary>
-    ulong Roll(string entity, int day, ulong purpose) =>
+    internal ulong Roll(string entity, int day, ulong purpose) =>
         Rng.Hash(Rng.StableHash(entity), purpose, RngPurpose.Test, (ulong)day + _seed * SeedStride);
 
     /// <summary>
@@ -722,7 +1020,7 @@ public sealed class RaidRun
         public int Bands, Minors, Wild, Player, Contracts;
 
         /// <summary>
-        /// Raids on it won, facilities wrecked (or ransacked), deposit failures and caravans lost.
+        /// Raids on it won, facilities wrecked (or ransacked), deposit failures (not counting raided ones) and caravans lost.
         /// </summary>
         public int Won, Wrecked, DepositsFailed, CaravansLost;
 
@@ -732,9 +1030,34 @@ public sealed class RaidRun
         public int BandsLost, Ambushed;
 
         /// <summary>
-        /// Units of goods raiders took from it, and units its bands took.
+        /// Units of goods raiders took from it, units its bands took, and building goods saboteurs salvaged from its wrecks.
         /// </summary>
-        public double SpoilsLost, SpoilsTaken;
+        public double SpoilsLost, SpoilsTaken, Salvaged;
+
+        /// <summary>
+        /// Caravans bound for it taken on the road, caravans bound for it that beat off an attack, and caravans lost at a town being raided.
+        /// </summary>
+        public int RoadTaken, RoadHeld, StoppedAtRaid;
+
+        /// <summary>
+        /// Assassination squads sent at it, and fights with a town's leader.
+        /// </summary>
+        public int Assassins, LeaderFights;
+
+        /// <summary>
+        /// Its towns flipped: the day, the town and who took it.
+        /// </summary>
+        public List<(int Day, string Town, string Taker)> Flipped { get; } = [];
+
+        /// <summary>
+        /// Towns it lost.
+        /// </summary>
+        public int TownsLost => Flipped.Count;
+
+        /// <summary>
+        /// The day it starved (the food rule), if it did.
+        /// </summary>
+        public int? StarvedAt;
 
         /// <summary>
         /// Food needed by day.
@@ -762,7 +1085,7 @@ public sealed class RaidRun
         public int LowestDay;
 
         /// <summary>
-        /// The day it collapsed, if it did.
+        /// The day it lost its <see cref="CollapseTowns"/>th town, if it did.
         /// </summary>
         public int? CollapsedAt;
     }
@@ -793,21 +1116,31 @@ public sealed class RaidRun
     {
         text.AppendLine("## Raids and shocks").AppendLine();
         if (Player is { } p)
-            text.AppendLine($"The player presses on {_run.Name(p.Faction)} ({p.Pressure.ToString().ToLowerInvariant()}) from day {p.From} for {p.Days} days."
-                + (_run.SiegeNote is { } note ? $" {note}" : "") + CityNote()).AppendLine();
+            text.AppendLine($"The player presses on {_run.Name(p.Faction)} ({p.Pressure.ToString().ToLowerInvariant()}: {p.Actions.ToString().ToLowerInvariant()}) "
+                + $"from day {p.From} for {p.Days} days.").AppendLine();
         text.AppendLine("| Faction | Raids on it (bands / minors / wild / player / contracts) | Won | Wrecked | Deposits failed | Caravans lost "
-            + "| Spoils lost / taken | Bands lost | Caravans ambushed | Lowest fed (7 days) | Fed at the end | Collapsed |");
-        text.AppendLine("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
+            + "| Spoils lost / taken | Bands lost | Caravans ambushed | Lowest fed (7 days) | Fed at the end | Collapsed "
+            + "| Caravans taken on the road / beat off / lost at a raid | Leader fights | Towns lost | Starved |");
+        text.AppendLine("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
         foreach (string f in _run.Majors)
         {
             var t = Of(f);
             text.AppendLine($"| {_run.Name(f)} | {t.Bands} / {t.Minors} / {t.Wild} / {t.Player} / {t.Contracts} | {t.Won} | {t.Wrecked} "
                 + $"| {t.DepositsFailed} | {t.CaravansLost} | {N(t.SpoilsLost)} / {N(t.SpoilsTaken)} | {t.BandsLost} | {t.Ambushed} "
-                + $"| {Pct(t.LowestFed)} (day {t.LowestDay}) | {Pct(FedAt(f, days))} | {(t.CollapsedAt is { } c ? $"day {c}" : "no")} |");
+                + $"| {Pct(t.LowestFed)} (day {t.LowestDay}) | {Pct(FedAt(f, days))} | {(t.CollapsedAt is { } c ? $"day {c}" : "no")} "
+                + $"| {t.RoadTaken} / {t.RoadHeld} / {t.StoppedAtRaid} | {t.LeaderFights} | {Towns(t)} | {(t.StarvedAt is { } s ? $"day {s}" : "no")} |");
         }
 
         text.AppendLine();
+        foreach (string f in _run.Majors.Where(f => Of(f).Salvaged > 0))
+            text.AppendLine($"Saboteurs carried off {N(Of(f).Salvaged)} units of salvage from {_run.Name(f)}'s wrecked facilities.").AppendLine();
     }
+
+    /// <summary>
+    /// The towns a faction lost, for the report.
+    /// </summary>
+    static string Towns(Tally t) => t.TownsLost == 0 ? "0"
+        : $"{t.TownsLost}: " + string.Join(", ", t.Flipped.Select(f => $"{f.Town} day {f.Day}"));
 
     /// <summary>
     /// A fraction as a whole percentage.

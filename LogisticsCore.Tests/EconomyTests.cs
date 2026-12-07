@@ -517,6 +517,27 @@ public class EconomyTests
     }
 
     [Fact]
+    public void An_estate_cut_off_from_its_parent_keeps_what_it_digs_until_the_road_opens()
+    {
+        var network = EstateNetwork();
+        network.AdvanceTo(264);
+        double fibre = network.Economy.Amount(Fort, G("fibre"));
+
+        network.Economy.CutOff(Farm, true);
+        network.AdvanceTo(288);
+
+        Assert.True(network.Economy.IsCutOff(Farm));
+        Assert.Equal(Farm, network.Economy.Home(Farm));
+        Assert.Equal(fibre, network.Economy.Amount(Fort, G("fibre")));
+        Assert.Equal(EconomyCatalog.FarmYield, network.Economy.Amount(Farm, G("fibre")));
+
+        network.Economy.CutOff(Farm, false);
+
+        Assert.Equal(Fort, network.Economy.Home(Farm));
+        Assert.Equal(fibre + EconomyCatalog.FarmYield, network.Economy.Amount(Fort, G("fibre")));
+    }
+
+    [Fact]
     public void An_estate_taken_on_its_own_keeps_its_own_stock_until_its_parent_follows()
     {
         var network = EstateNetwork();

@@ -153,42 +153,53 @@ public class RealMapTests
     }
 
     [Fact]
-    public void A_player_who_raids_the_Shek_every_other_day_for_thirty_days_collapses_them_and_they_recover()
+    public void Without_a_player_caravans_meet_raiders_on_the_road_some_are_taken_some_win_and_no_town_changes_hands()
     {
-        var install = GameInstall.Locate();
-        Assert.SkipWhen(install is null, "No Kenshi install.");
+        string report = ShekRun(null, days: 90);
 
-        var map = StockReport.Load(install!, mods: false, _ => { }, TradeRun.Rules());
-        string shek = map.Network.Nodes().Select(n => n.Owner).OfType<string>().First(o => map.Db.Find(o)?.Name == "Shek Kingdom");
-        string report = new TradeRun(map, calibrate: false, stores: true, raids: true, new PlayerPlan(shek, Pressure.Person, 11, 30),
-            RepeatHit.Wreck).Run(90, [90]);
+        var rows = Regex.Matches(report, @"\| (\d+) / (\d+) / (\d+) \| \d+ \| (\d+) \| (?:day \d+|no) \|\r?\n");
+        Assert.Equal(8, rows.Count);
+        Assert.True(rows.Sum(r => int.Parse(r.Groups[1].Value)) > 0, report);
+        Assert.True(rows.Sum(r => int.Parse(r.Groups[2].Value)) > 0, report);
+        Assert.All(rows, r => Assert.Equal("0", r.Groups[3].Value));
+        Assert.All(rows, r => Assert.Equal("0", r.Groups[4].Value));
+    }
 
-        var row = Regex.Match(report, @"\| Shek Kingdom \| \d+ / \d+ / \d+ / 15 / 0 \|[^\n]*\| (\d+)% \| day \d+ \|");
+    [Fact]
+    public void A_player_who_raids_the_Shek_every_other_day_for_thirty_days_starves_them_and_they_recover()
+    {
+        string report = ShekRun(new PlayerPlan(ShekKingdom, Pressure.Person, 11, 30), days: 90);
+
+        var row = Regex.Match(report, @"\| Shek Kingdom \| \d+ / \d+ / \d+ / 15 / 0 \|[^\n]*\| (\d+)% \| (?:day \d+|no) \| \d+ / \d+ / (\d+) \| 0 \| 0 \| day \d+ \|");
         Assert.True(row.Success, report);
         Assert.True(int.Parse(row.Groups[1].Value) >= 50, row.Value);
-        Assert.Single(Regex.Matches(report, @"\| day \d+ \|\r?\n"));
+        Assert.True(int.Parse(row.Groups[2].Value) > 0, row.Value);
     }
 
     [Fact]
-    public void Cutting_off_the_Sheks_busiest_city_starves_that_city_but_not_the_kingdom()
+    public void A_campaign_on_the_Shek_holds_their_roads_takes_caravans_and_flips_a_town_after_fighting_its_leader()
     {
-        string report = ShekRun(Pressure.Isolate, sack: false, days: 50);
+        string report = ShekRun(new PlayerPlan(ShekKingdom, Pressure.Campaign, 11, 60), days: 90);
 
-        var city = Regex.Match(report, @"It cuts off Admag \(all 9 roads\)\. Admag ate (\d+)% of its food in its worst week");
-        Assert.True(city.Success, report);
-        Assert.True(int.Parse(city.Groups[1].Value) < 25, city.Value);
-        Assert.Matches(@"\| Shek Kingdom \|[^\n]*\| no \|", report);
-    }
-
-    [Fact]
-    public void A_siege_sends_every_contract_at_the_besieged_city_and_holds_two_of_its_roads()
-    {
-        string report = ShekRun(Pressure.Siege, sack: false, days: 50);
-
-        Assert.Matches(@"It cuts off Admag on the roads to [^.]+ \(2 of 9\)\. Admag ate \d+% of its food", report);
-        var row = Regex.Match(report, @"\| Shek Kingdom \| \d+ / \d+ / \d+ / 0 / (\d+) \|[^\n]*\| day \d+ \|");
+        Assert.Contains("(campaign: contract, blockade, hold, assassinate)", report);
+        var row = Regex.Match(report, @"\| Shek Kingdom \| [^\n]*\| (\d+) / \d+ / \d+ \| (\d+) \| (\d+): [^|]+ day \d+ \| (?:day \d+|no) \|");
         Assert.True(row.Success, report);
-        Assert.True(int.Parse(row.Groups[1].Value) >= 15, row.Value);
+        Assert.True(int.Parse(row.Groups[1].Value) > 0, row.Value);
+        Assert.True(int.Parse(row.Groups[2].Value) >= int.Parse(row.Groups[3].Value), row.Value);
+        Assert.True(int.Parse(row.Groups[3].Value) >= 1, row.Value);
+    }
+
+    [Fact]
+    public void Hired_saboteurs_wreck_facilities_and_keep_the_salvage_without_taking_stores()
+    {
+        string report = ShekRun(new PlayerPlan(ShekKingdom, Pressure.Contract, 11, 30, Only: PlayerActions.Sabotage), days: 45);
+
+        Assert.Contains("(contract: sabotage)", report);
+        Assert.Matches(@"Saboteurs carried off [\d,]+ units of salvage from Shek Kingdom's wrecked facilities\.", report);
+        var row = Regex.Match(report, @"\| Shek Kingdom \| \d+ / \d+ / \d+ / 0 / (\d+) \| \d+ \| (\d+) \|");
+        Assert.True(row.Success, report);
+        Assert.True(int.Parse(row.Groups[1].Value) > 0, row.Value);
+        Assert.True(int.Parse(row.Groups[2].Value) > 0, row.Value);
     }
 
     [Fact]
@@ -196,7 +207,8 @@ public class RealMapTests
     {
         double Spoils(bool sack)
         {
-            var row = Regex.Match(ShekRun(Pressure.Person, sack, days: 30), @"\| Shek Kingdom \| [\d /]+ \| \d+ \| \d+ \| \d+ \| \d+ \| ([\d,]+) / ");
+            var row = Regex.Match(ShekRun(new PlayerPlan(ShekKingdom, Pressure.Person, 11, 30), days: 30, sack),
+                @"\| Shek Kingdom \| [\d /]+ \| \d+ \| \d+ \| \d+ \| \d+ \| ([\d,]+) / ");
             Assert.True(row.Success);
             return double.Parse(row.Groups[1].Value, NumberStyles.AllowThousands, CultureInfo.InvariantCulture);
         }
@@ -205,16 +217,21 @@ public class RealMapTests
     }
 
     /// <summary>
-    /// A raid run with the player pressing on the Shek from day 11 for 30 days.
+    /// Stands in for the Shek Kingdom's faction id in a <see cref="PlayerPlan"/>; <see cref="ShekRun"/> swaps in the real one.
     /// </summary>
-    static string ShekRun(Pressure pressure, bool sack, int days)
+    const string ShekKingdom = "Shek Kingdom";
+
+    /// <summary>
+    /// A raid run on the base game, with the player following <paramref name="plan"/> (its faction named <see cref="ShekKingdom"/>) or no player.
+    /// </summary>
+    static string ShekRun(PlayerPlan? plan, int days, bool sack = false)
     {
         var install = GameInstall.Locate();
         Assert.SkipWhen(install is null, "No Kenshi install.");
 
         var map = StockReport.Load(install!, mods: false, _ => { }, TradeRun.Rules());
-        string shek = map.Network.Nodes().Select(n => n.Owner).OfType<string>().First(o => map.Db.Find(o)?.Name == "Shek Kingdom");
-        return new TradeRun(map, calibrate: false, stores: true, raids: true, new PlayerPlan(shek, pressure, 11, 30), RepeatHit.Wreck)
+        string shek = map.Network.Nodes().Select(n => n.Owner).OfType<string>().First(o => map.Db.Find(o)?.Name == ShekKingdom);
+        return new TradeRun(map, calibrate: false, stores: true, raids: true, plan is null ? null : plan with { Faction = shek }, RepeatHit.Wreck)
         {
             Sack = sack,
         }.Run(days, [days]);

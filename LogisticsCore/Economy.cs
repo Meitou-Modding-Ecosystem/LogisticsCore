@@ -68,6 +68,11 @@ public sealed class Economy
     readonly SortedDictionary<string, SortedDictionary<string, double>> _stock = new(StringComparer.Ordinal);
 
     /// <summary>
+    /// Estates whose road to their parent is held by an enemy: they keep their own stock until it opens.
+    /// </summary>
+    readonly HashSet<string> _cutOff = new(StringComparer.Ordinal);
+
+    /// <summary>
     /// The node's stock, by good id; empty for a node with none or no such node.
     /// </summary>
     public IReadOnlyDictionary<string, double> Goods(string nodeId)
@@ -82,12 +87,12 @@ public sealed class Economy
     public double Amount(string nodeId, string good) => _stock.TryGetValue(Home(nodeId), out var goods) ? goods.GetValueOrDefault(good) : 0;
 
     /// <summary>
-    /// The node whose stock <paramref name="nodeId"/> works on: an estate's parent while both have the same holder (docs/economy.md "Estates"),
-    /// else the node itself.
+    /// The node whose stock <paramref name="nodeId"/> works on: an estate's parent while both have the same holder and the road between them
+    /// is open (docs/economy.md "Estates"), else the node itself.
     /// </summary>
     public string Home(string nodeId)
     {
-        if (Setup.ParentOf(nodeId) is not { } parent) return nodeId;
+        if (Setup.ParentOf(nodeId) is not { } parent || _cutOff.Contains(nodeId)) return nodeId;
         return _network.Node(parent)?.Owner is { } owner && owner == _network.Node(nodeId)?.Owner ? parent : nodeId;
     }
 
@@ -151,6 +156,26 @@ public sealed class Economy
         if (!_stock.TryGetValue(key, out var goods)) _stock[key] = goods = new SortedDictionary<string, double>(StringComparer.Ordinal);
         goods[good] = goods.GetValueOrDefault(good) + amount;
     }
+
+    /// <summary>
+    /// Cuts an estate off from its parent while an enemy holds the road between them (it keeps what it digs and makes), or joins it again (its
+    /// stock moves into the parent's). Not saved: whoever holds the road sets it again each day.
+    /// </summary>
+    public void CutOff(string nodeId, bool cut)
+    {
+        if (cut)
+        {
+            _cutOff.Add(nodeId);
+            return;
+        }
+
+        if (_cutOff.Remove(nodeId)) Rehome();
+    }
+
+    /// <summary>
+    /// Whether an estate is cut off from its parent.
+    /// </summary>
+    public bool IsCutOff(string nodeId) => _cutOff.Contains(nodeId);
 
     /// <summary>
     /// Moves each estate's own stock into its parent's once they share a holder again (after a capture or a load).

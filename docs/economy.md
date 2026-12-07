@@ -138,6 +138,9 @@ An estate is a farm or mine that works for a town: its deposits dig into the tow
 `Goods`, `AddGoods` and `TakeGoods` at an estate act on its parent's. It changes hands with its parent (a capture of the parent takes the
 estates that shared its holder) and digs nothing while it is cleared or ruined, or it or its parent is under the refused-flip penalty. An estate
 taken on its own keeps a stock of its own until its parent's holder takes it back; the save writes each stock once, under the node that keeps it.
+`Economy.CutOff(nodeId, true)` does the same while an enemy holds the road between an estate and its parent (it keeps what it digs and makes;
+caravans can still carry it out), and `CutOff(nodeId, false)` moves that stock into the parent's again. It is not saved: whoever holds the road
+sets it each day.
 
 The vanilla estates (`VanillaEconomy.EstateTowns`, by TOWN record id) are every Holy Farm, Holy Mines and the Farming Village, each under the
 nearest town or base of its holder that is no estate and no ruin (a restored ruin counts); the Slave Traders' farms and stone camps are towns of

@@ -188,6 +188,18 @@ public sealed class LogisticsNetwork
     }
 
     /// <summary>
+    /// Hands a node to a faction whether or not it may hold it, with its estates (the balance runner's stand-in for a flip a dependent
+    /// allows); false for an unknown, unownable or ruined node.
+    /// </summary>
+    internal bool Hand(string nodeId, string faction)
+    {
+        if (!_nodes.TryGetValue(nodeId, out var node) || Judge(node, faction) is CaptureResult.NotOwnable or CaptureResult.AlreadyOwner) return false;
+
+        Capture(node, faction);
+        return true;
+    }
+
+    /// <summary>
     /// What a capture of <paramref name="node"/> by <paramref name="faction"/> comes to.
     /// </summary>
     static CaptureResult Judge(NodeRecord node, string faction)
