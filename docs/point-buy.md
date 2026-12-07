@@ -1,6 +1,6 @@
 # Squad point buy
 
-How to cost a squad for Logistics Core from SquadArena's measurements (SquadArena `results/lcv-values`, 2,035 fights, Meitou
+How to cost a squad for Logistics Core from SquadArena's measurements (SquadArena `results/lcv-values`, 2,059 fights, Meitou
 0.26.3-nightly.20261206, base game). 100 points = 1 Dust Bandit; 1 point = 0.93 cats.
 
 ## Costing a unit and a squad
@@ -38,7 +38,8 @@ v̄ = (560 + 5 x 292) / 6 = 337; 5 x 337 x (6 / 5)^1.30 = 2,135 points, about 1,
 (randomised by up to 7), a Naginata from Metal Purity (level 20), Leather Shirt, Conscript Leather Armour, Samurai Clothpants and Flared Helmet
 (armour grade 1; a Bandana 20% of the time), races from the United Cities' weights (Greenlander 150, Scorchlander 150, Shek 50, Hive kinds 30,
 Skeleton 1). Costed as 2 Greenlanders, 2 Scorchlanders and 1 Shek in the medium kit: P5(28) = 447, weapon 0.74 (blended), v = 332 / 308 /
-395, v̄ = 335, 5 x 335 = 1,676 points (about 1,560 cats). The Naginata and this armour set are outside what was measured.
+395, v̄ = 335, 5 x 335 = 1,676 points (about 1,560 cats). Measured (`vanilla-lcv-conscripts`, 24 fights): 17.6 Dust Bandits,
+1,760 points, 352 a head (90% 306-405), so the formula is about 5% low despite the Naginata and armour set being unmeasured.
 
 ## Factor tables
 
@@ -132,7 +133,7 @@ vanilla Dust Bandit fighter (combat stats 15, junk blades, rags), measured at 12
 
 ## Testing behind the figures
 
-2,035 fights on base-game data, Meitou v0.26.3-nightly.20261206, SquadArena commit 5078678, one joint fit.
+2,059 fights on base-game data, Meitou v0.26.3-nightly.20261206, SquadArena commit 5078678, one joint fit.
 
 - **Arena**: the SquadArena mod spawns two squads 40 apart in the arena save and logs the winner (`fights.jsonl`).
 - **Yardstick**: each squad fights groups of Dust Bandits that grow x1.6 after every win until the first loss, 24 fights. A squad that beats
@@ -145,6 +146,7 @@ vanilla Dust Bandit fighter (combat stats 15, junk blades, rags), measured at 12
 | `vanilla-lcv-01` to `-10`, `vanilla-lcv-patrols` | armour ladder at stats 30 and 50, weapon grade ladder at 30, 50 and 70, race ladder (11 races) at 50, 36 vanilla templates, the 16 faction patrols | 1,603 |
 | `vanilla-lcv-cap`, `-cap2`, `-cap3` | squads that beat 60 Dust Bandits, against 5 veterans | 240 |
 | `low-a`, `low-b` | stats 10 and 20: medium, light, no armour, Rusted Junk with no armour | 192 |
+| `vanilla-lcv-conscripts` | Vanilla Samurai Conscripts Benchmark, 5 conscripts as spawned | 24 |
 
 5-man squads carry the ladders at stats 10 to 50; stats 70 uses 2-man squads (5 elites beat the whole ladder), and a 2-man stats 50 squad
 measures size.
