@@ -34,6 +34,12 @@ One unit on its own is n = 1: 0.62 x v. Its share of a squad is squad points / n
 
 v̄ = (560 + 5 x 292) / 6 = 337; 5 x 337 x (6 / 5)^1.30 = 2,135 points, about 1,990 cats. Measured: 2,140 (21.4 Dust Bandits).
 
+**Vanilla Samurai Conscripts Benchmark**: 5 Samurai Conscripts (`54292-rebirth.mod`) as the base game makes them: combat stats 28
+(randomised by up to 7), a Naginata from Metal Purity (level 20), Leather Shirt, Conscript Leather Armour, Samurai Clothpants and Flared Helmet
+(armour grade 1; a Bandana 20% of the time), races from the United Cities' weights (Greenlander 150, Scorchlander 150, Shek 50, Hive kinds 30,
+Skeleton 1). Costed as 2 Greenlanders, 2 Scorchlanders and 1 Shek in the medium kit: P5(28) = 447, weapon 0.74 (blended), v = 332 / 308 /
+395, v̄ = 335, 5 x 335 = 1,676 points (about 1,560 cats). The Naginata and this armour set are outside what was measured.
+
 ## Factor tables
 
 Against the baseline fighter: a Greenlander in medium armour (Chain Shirt, Mercenary Leather Armour, reinforced Cargopants, quality 50) with a
