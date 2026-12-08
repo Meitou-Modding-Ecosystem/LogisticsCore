@@ -415,6 +415,11 @@ public sealed class TradeRun
     readonly RaidRun? _raids;
 
     /// <summary>
+    /// The raids, when the run has them.
+    /// </summary>
+    internal RaidRun? Raids => _raids;
+
+    /// <summary>
     /// Whether the run starts with stores: two weeks of food at every major's node, and at each major's muster the building materials and metal
     /// plating for every chain link it lacks and kitchen it wants, and the electronics for those kitchens.
     /// </summary>

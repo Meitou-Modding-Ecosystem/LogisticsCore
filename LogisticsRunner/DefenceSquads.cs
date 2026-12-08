@@ -7,7 +7,8 @@ namespace Logistics.Runner;
 /// retinue stay out of it), always at full strength (they heal in the town's beds between raids). A raid that wins beats every defender
 /// there: they heal and stand again, free, once the town has recovered (its workers are back); before that the town can raise them back
 /// sooner, a whole squad at a time, once it can pay <see cref="LevySquads.RaiseFood"/> food, <see cref="LevySquads.RaiseWeapons"/> weapons and
-/// <see cref="LevySquads.RaiseArmour"/> armour a head and keep three days of its people's food.
+/// <see cref="LevySquads.RaiseArmour"/> armour a head and keep three days of its people's food. A paid defence squad's people
+/// (<see cref="LevySquads"/>) are knocked out until the town recovers instead.
 /// </summary>
 public sealed class DefenceSquads
 {
@@ -92,10 +93,16 @@ public sealed class DefenceSquads
         {
             if (RoleOf(person.SquadType) is not { } role || person.Faction is not { } faction) continue;
 
+            Of(faction).Beaten++;
+            if (_run.Levies.Owns(person.Id))
+            {
+                _run.Network.Squads.KnockOut(person.Id, RaidRun.KnockOutHours);
+                continue;
+            }
+
             _run.Network.Squads.Kill(person.Id);
             var (owedFaction, heads) = _owed.GetValueOrDefault((node, role), (faction, 0));
             _owed[(node, role)] = (owedFaction, heads + 1);
-            Of(faction).Beaten++;
         }
     }
 

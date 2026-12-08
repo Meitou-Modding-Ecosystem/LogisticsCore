@@ -300,6 +300,16 @@ public sealed class RaidRun
     readonly Dictionary<string, int> _lostAt = new(StringComparer.Ordinal);
 
     /// <summary>
+    /// Days a node remembers the raids on it when judging its defence.
+    /// </summary>
+    public const int RaidMemoryDays = 14;
+
+    /// <summary>
+    /// The raids on each node over the last <see cref="RaidMemoryDays"/> days: the day and the raiders' points.
+    /// </summary>
+    readonly Dictionary<string, List<(int Day, double Points)>> _raidLog = new(StringComparer.Ordinal);
+
+    /// <summary>
     /// Towns recovering from a lost raid: the day their workers are back, and what of each good later raids can still take.
     /// </summary>
     readonly Dictionary<string, (int Until, Dictionary<string, double> Left)> _recovering = new(StringComparer.Ordinal);
@@ -522,7 +532,7 @@ public sealed class RaidRun
         var levies = band.Levies.Select(_run.Network.Squads.Find).OfType<StockedPerson>().ToList();
         if (owner is null || !_run.Majors.Contains(owner) || levies.Count == 0) return;
 
-        if (Beats(band.Strength, band.Target!, Roll(band.Target!, day, 6)))
+        if (Beats(band.Strength, band.Target!, day, Roll(band.Target!, day, 6)))
         {
             Of(band.Side).SpoilsTaken += Win(band.Target!, day, Of(owner), band.Home);
             return;
@@ -600,7 +610,7 @@ public sealed class RaidRun
 
         var hit = Of(_run.Owner(node)!);
         hit.Wild++;
-        if (Beats(SquadRoles.Spec(SquadRole.DesperateRaiders).Points, node, Roll(node, day, 12))) Win(node, day, hit, null);
+        if (Beats(SquadRoles.Spec(SquadRole.DesperateRaiders).Points, node, day, Roll(node, day, 12))) Win(node, day, hit, null);
     }
 
     /// <summary>
@@ -615,7 +625,7 @@ public sealed class RaidRun
         if (_personTarget is { } node)
         {
             hit.Player++;
-            if (Beats(Roads.PlayerStrength, node, Roll(node, day, 13))) Win(node, day, hit, null, focus: true);
+            if (Beats(Roads.PlayerStrength, node, day, Roll(node, day, 13))) Win(node, day, hit, null, focus: true);
         }
         else if (plan.Does(PlayerActions.Ambush)) Ambush(plan.Faction, day, hit);
 
@@ -738,10 +748,10 @@ public sealed class RaidRun
                 BandArrives(party, day);
                 break;
             case PartyKind.Raider:
-                if (Beats(party.Strength, party.Target!, Roll(party.Side + party.Target, day, 10))) Win(party.Target!, day, Of(owner), null);
+                if (Beats(party.Strength, party.Target!, day, Roll(party.Side + party.Target, day, 10))) Win(party.Target!, day, Of(owner), null);
                 break;
             case PartyKind.Contractor:
-                if (Beats(party.Strength, party.Target!, Roll(party.Target!, day, 14 + (ulong)party.Id * 31)))
+                if (Beats(party.Strength, party.Target!, day, Roll(party.Target!, day, 14 + (ulong)party.Id * 31)))
                     Win(party.Target!, day, Of(owner), null, focus: true);
                 break;
             case PartyKind.Saboteur:
@@ -761,7 +771,7 @@ public sealed class RaidRun
     void Sabotage(Roads.Party party, string owner, int day)
     {
         var hit = Of(owner);
-        if (!Beats(party.Strength, party.Target!, Roll(party.Target!, day, 19 + (ulong)party.Id * 31))) return;
+        if (!Beats(party.Strength, party.Target!, day, Roll(party.Target!, day, 19 + (ulong)party.Id * 31))) return;
 
         var facility = Working(party.Target!).OrderByDescending(f => Output(f) == EconomyCatalog.Food ? 2 : 1).ThenBy(f => f.Id).FirstOrDefault();
         hit.Won++;
@@ -828,7 +838,35 @@ public sealed class RaidRun
     /// <summary>
     /// Whether <paramref name="attack"/> points beat a town's defence on the dice <paramref name="roll"/>: by points, A / (A + D).
     /// </summary>
-    bool Beats(double attack, string node, ulong roll) => Rng.Float(roll) < Roads.WinChance(attack, Defence(node));
+    bool Beats(double attack, string node, int day, ulong roll)
+    {
+        if (!_raidLog.TryGetValue(node, out var log)) _raidLog[node] = log = [];
+        log.Add((day, attack));
+        log.RemoveAll(r => r.Day <= day - RaidMemoryDays);
+        return Rng.Float(roll) < Roads.WinChance(attack, Defence(node));
+    }
+
+    /// <summary>
+    /// The raids on a node over the last <see cref="RaidMemoryDays"/> days: the day and the raiders' points.
+    /// </summary>
+    internal IReadOnlyList<(int Day, double Points)> RaidsOn(string node, int day) =>
+        _raidLog.TryGetValue(node, out var log) ? [.. log.Where(r => r.Day > day - RaidMemoryDays)] : [];
+
+    /// <summary>
+    /// A node's expected loss to raids over a week with <paramref name="defence"/> points of defenders, at its own prices: the raids on it over
+    /// the last <see cref="RaidMemoryDays"/> days, scaled to a week, times the chance each would win against that defence, times what a lost
+    /// raid costs in workers' lost days (one working facility's output, by the mean, for <see cref="RespawnDays"/> days).
+    /// </summary>
+    internal double WeekLoss(string node, int day, double defence)
+    {
+        var raids = RaidsOn(node, day);
+        var working = Working(node).ToList();
+        if (raids.Count == 0 || working.Count == 0) return 0;
+
+        double lose = raids.Average(r => Roads.WinChance(r.Points, defence));
+        double perLoss = working.Average(f => f.MadeToday * _run.Price(node, Output(f))) * RespawnDays;
+        return raids.Count * 7.0 / RaidMemoryDays * lose * perLoss;
+    }
 
     /// <summary>
     /// A faction's edge patrol fought a hostile party on its road: <paramref name="held"/> when it won.
@@ -1170,6 +1208,8 @@ public sealed class RaidRun
         foreach (string f in _run.Majors.Where(f => Of(f).RecoveringWon > 0))
             text.AppendLine($"{N(Of(f).RecoveringWon)} won raids hit {_run.Name(f)}'s towns while they recovered and took {N(Of(f).RecoveringLost)} units.")
                 .AppendLine();
+        foreach (string f in _run.Majors.Where(f => _run.Levies.DefenceOf(f) > 0))
+            text.AppendLine($"{_run.Name(f)} keeps {_run.Levies.DefenceOf(f)} paid defence squads.").AppendLine();
         foreach (string f in _run.Majors.Where(f => _run.Defenders.Of(f).Beaten > 0))
         {
             var d = _run.Defenders.Of(f);
