@@ -666,20 +666,33 @@ public sealed class RaidRun
     }
 
     /// <summary>
-    /// A minor raider town on its raid day raids the node of a major it preys on within <see cref="MinorRange"/> days that pays best
-    /// (<see cref="BestLoot"/>, its goods at catalogue price).
+    /// A minor raider town on its raid day raids what pays best (<see cref="BestLoot"/>, goods at catalogue price) within
+    /// <see cref="MinorRange"/> days: a node of a major it preys on or, with treasuries, another minor's capital. With treasuries a raid is
+    /// hired only when it promises more than its hire's food is worth.
     /// </summary>
     void MinorRaid(string raider, string[] victims, int day)
     {
         string side = _run.Network.Node(raider)!.Owner!;
         double strength = Roads.HiredStrength(side, PartyKind.Raider);
-        var targets = _run.MajorNodes().Where(n => victims.Contains(_run.Name(_run.Owner(n)!)) && _run.RoadDays(raider, n) <= MinorRange);
+        var majors = _run.MajorNodes().Where(n => victims.Contains(_run.Name(_run.Owner(n)!)));
+        var targets = majors.Concat(MinorPrey(side)).Where(n => _run.RoadDays(raider, n) <= MinorRange);
         if (BestLoot(targets, strength, CataloguePrice, Roll(raider, day, 9)) is not { } target) return;
-        if (_run.Minors is { } minors && !minors.HireRaid(side)) return;
+
+        if (_run.Minors is { } minors)
+        {
+            double gain = Roads.WinChance(strength, Defence(target)) * Loot(target, CataloguePrice);
+            if (gain <= MinorFactions.HireCost * CataloguePrice(EconomyCatalog.Food) || !minors.HireRaid(side)) return;
+            if (minors.At(target) is not null) minors.Of(side)!.AtMinors++;
+        }
 
         Roads.March(PartyKind.Raider, side, strength, raider, target, day);
         Of(_run.Owner(target)!).Minors++;
     }
+
+    /// <summary>
+    /// The capitals of the other minors a minor may raid (with treasuries; a minor raids another only when its loot pays best).
+    /// </summary>
+    IEnumerable<string> MinorPrey(string side) => _run.Minors?.All.Where(m => m.Id != side).Select(m => m.Capital) ?? [];
 
     /// <summary>
     /// The target that pays best: what a won raid would carry off (<see cref="Loot"/>) at <paramref name="price"/> plus its
@@ -871,6 +884,12 @@ public sealed class RaidRun
             return;
         }
 
+        if (party.Kind == PartyKind.Raider && _run.Minors?.At(party.Target!) is not null)
+        {
+            if (Beats(party.Strength, party.Target!, day, Roll(party.Side + party.Target, day, 10))) MinorWin(party, owner, day);
+            return;
+        }
+
         if (!_run.Majors.Contains(owner)) return;
 
         switch (party.Kind)
@@ -892,13 +911,13 @@ public sealed class RaidRun
     }
 
     /// <summary>
-    /// A minor's raiders won: the spoils go to the minor's capital (with treasuries; else they are lost) and the major remembers what it lost.
+    /// A minor's raiders won: the spoils go to the minor's capital (with treasuries; else they are lost) and a major remembers what it lost.
     /// </summary>
     void MinorWin(Roads.Party party, string owner, int day)
     {
         string? home = _run.Minors?.Capital(party.Side);
         Win(party.Target!, day, Of(owner), home);
-        _run.Minors?.Caused(party.Side, owner, _spoilsCats, day);
+        if (_run.Majors.Contains(owner)) _run.Minors?.Caused(party.Side, owner, _spoilsCats, day);
     }
 
     /// <summary>

@@ -205,15 +205,25 @@ public static class SignatureCatalog
     public const int RebuildFloorDays = 3;
 
     /// <summary>
-    /// The points factor of +20 dodge on a node's raiders (ninja instructors). Not measured yet: SquadArena reports it; until then the effect
-    /// is worth nothing and is never used.
+    /// The points factor of +20 dodge on a node's raiders (ninja instructors): SquadArena's city raiders (6, stats 11, light) measured x1.05
+    /// (90% range 0.87 to 1.28; SquadArena #47 "Skill goods").
     /// </summary>
-    public const double DodgeFactor = 1;
+    public const double DodgeFactor = 1.05;
 
     /// <summary>
-    /// The points factor of +20 melee attack on a node's defenders (dread). Not measured yet, as <see cref="DodgeFactor"/>.
+    /// The points factor of +20 melee attack on a city guard (8, stats 15, medium): measured x1.57 (1.30 to 1.89; SquadArena #47 "Skill goods").
     /// </summary>
-    public const double AttackFactor = 1;
+    public const double GuardAttackFactor = 1.57;
+
+    /// <summary>
+    /// The points factor of +20 melee attack on a city watch (12 Dust Bandits, stats 15): measured x1.79 (1.49 to 2.15).
+    /// </summary>
+    public const double WatchAttackFactor = 1.79;
+
+    /// <summary>
+    /// The points factor of +20 melee attack (dread) on a defending role.
+    /// </summary>
+    public static double AttackFactor(SquadRole role) => role == SquadRole.CityWatch ? WatchAttackFactor : GuardAttackFactor;
 
     /// <summary>
     /// Holy steel: one gear grade up, Catun to Edgewalker (SquadArena lcv-values grade factors 1 and 1.34).
@@ -271,7 +281,7 @@ public static class SignatureCatalog
         new("iron-ore", "Skeleton Bandits", "Iron ore", SignatureEffect.TempDeposit, 30, 4) { Good = EconomyCatalog.Id("iron") },
         new("ai-cores", "Skeleton Legion", "AI cores", SignatureEffect.OutputBoost, 14, 0.5) { Facilities = [EconomyCatalog.Id("workshop")] },
         new("skeleton-labour", "Skeletons", "Skeleton labour", SignatureEffect.Labour, 30, 2 * TradeRun.FoodPerHead),
-        new("dread", "Skin Bandits", "Dread", SignatureEffect.DefenderSkill, 14, AttackFactor),
+        new("dread", "Skin Bandits", "Dread", SignatureEffect.DefenderSkill, 14, GuardAttackFactor),
         new("soldier-drones", "Southern Hive", "Soldier drones", SignatureEffect.HiredBand, 10, BandPoints(5, Tier.Veteran, 1.25)) { Band = true, Refused = ["Western Hive"] },
         new("riceweed", "Stone Rats", "Riceweed", SignatureEffect.OutputBoost, 14, 0.5) { Facilities = [EconomyCatalog.Id("brewery")] },
         new("guild-caravans", "Traders Guild", "Guild caravans", SignatureEffect.BigCaravans, 14, 1.5) { Group = "load" },

@@ -155,12 +155,24 @@ public sealed class SignatureTests
         Assert.Equal(0, eco.Dead(facility.Id));
     }
 
+    [Fact]
+    public void Dread_lifts_a_towns_defenders_by_the_measured_guard_and_watch_factors()
+    {
+        var run = Run(raids: true);
+        Assert.SkipWhen(run is null, "No Kenshi install.");
+
+        var (_, node) = Town(run!, "United Cities");
+        double factor = run!.Defenders.AttackFactor(node);
+        Assert.InRange(factor, SignatureCatalog.GuardAttackFactor, SignatureCatalog.WatchAttackFactor);
+        Assert.True(run.Defenders.Points(node) > 0);
+    }
+
     #endregion
 
     #region Minors
 
     [Fact]
-    public void A_minor_turns_a_fifth_of_its_treasury_into_food_only_while_short()
+    public void A_minor_earns_daily_food_and_turns_a_fifth_of_its_treasury_into_food_every_three_days_only_while_short()
     {
         var run = Run(raids: false);
         Assert.SkipWhen(run is null, "No Kenshi install.");
@@ -169,15 +181,21 @@ public sealed class SignatureTests
         var m = minors.Of(Minor(run, "Fisher"))!;
         var eco = run.Network.Economy;
         string plating = EconomyCatalog.Plating;
+        string food = EconomyCatalog.Food;
         eco.AddGoods(m.Capital, plating, 10);
-        minors.Day(1);
+        minors.Day(MinorFactions.ConvertEvery);
         Assert.Equal(10, eco.Amount(m.Capital, plating), 6);
+        Assert.Equal(MinorFactions.Need + MinorFactions.DailyFood, eco.Amount(m.Capital, food), 6);
 
-        eco.TakeGoods(m.Capital, EconomyCatalog.Food, eco.Amount(m.Capital, EconomyCatalog.Food));
-        minors.Day(2);
+        eco.TakeGoods(m.Capital, food, eco.Amount(m.Capital, food));
+        minors.Day(MinorFactions.ConvertEvery + 1);
+        Assert.Equal(10, eco.Amount(m.Capital, plating), 6);
+        Assert.Equal(MinorFactions.DailyFood, eco.Amount(m.Capital, food), 6);
+
+        minors.Day(2 * MinorFactions.ConvertEvery);
         Assert.Equal(10 * (1 - MinorFactions.ConvertShare), eco.Amount(m.Capital, plating), 6);
-        double cats = minors.Price(m, plating) / minors.Price(m, EconomyCatalog.Food);
-        Assert.Equal(10 * MinorFactions.ConvertShare * cats, eco.Amount(m.Capital, EconomyCatalog.Food), 6);
+        double cats = minors.Price(m, plating) / minors.Price(m, food);
+        Assert.Equal(2 * MinorFactions.DailyFood + 10 * MinorFactions.ConvertShare * cats, eco.Amount(m.Capital, food), 6);
     }
 
     [Fact]
@@ -225,6 +243,30 @@ public sealed class SignatureTests
         Assert.Equal(food - MinorFactions.HireCost, eco.Amount(capital, EconomyCatalog.Food), 6);
         eco.TakeGoods(capital, EconomyCatalog.Food, eco.Amount(capital, EconomyCatalog.Food));
         Assert.False(minors.HireRaid(reavers));
+    }
+
+    [Fact]
+    public void A_raider_minor_raids_another_minors_capital_when_it_is_a_fat_target()
+    {
+        var run = Run(raids: true);
+        Assert.SkipWhen(run is null, "No Kenshi install.");
+
+        var minors = run!.Minors!;
+        var prey = RaidRun.RaiderNodes(run)
+            .SelectMany(n => minors.All.Where(m => m.Id != run.Owner(n) && run.RoadDays(n, m.Capital) <= RaidRun.MinorRange))
+            .Select(m => m.Capital)
+            .Distinct()
+            .ToList();
+        Assert.NotEmpty(prey);
+
+        var eco = run.Network.Economy;
+        foreach (string capital in prey)
+        {
+            foreach (var good in eco.Catalog.Goods) eco.AddGoods(capital, good.Id, 1000);
+        }
+
+        for (int day = 0; day < RaidRun.RaidEvery; day++) run.Raids!.Raids(day);
+        Assert.True(minors.All.Sum(m => m.AtMinors) > 0);
     }
 
     #endregion

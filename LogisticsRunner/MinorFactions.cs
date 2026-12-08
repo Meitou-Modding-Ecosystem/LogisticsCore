@@ -14,9 +14,19 @@ public sealed class MinorFactions
     #region Rules
 
     /// <summary>
-    /// Share of its treasury's value a minor turns into food a day while it lacks food.
+    /// Share of its treasury's value a minor turns into food every <see cref="ConvertEvery"/> days while it lacks food.
     /// </summary>
     public const double ConvertShare = 0.2;
+
+    /// <summary>
+    /// Days between a minor's conversions of treasury into food.
+    /// </summary>
+    public const int ConvertEvery = 3;
+
+    /// <summary>
+    /// Food every minor's capital gets a day, beside what it converts and takes in raids.
+    /// </summary>
+    public const double DailyFood = 5;
 
     /// <summary>
     /// Days a dead member of the weak squad takes to come back, free.
@@ -139,14 +149,14 @@ public sealed class MinorFactions
         public List<(int Day, string Major, double Value)> Caused { get; } = [];
 
         /// <summary>
-        /// Food it made from its treasury, strong squads bought and disbanded, raids hired and raids it could not pay for.
+        /// Food it made from its treasury, and food it got as its daily income.
         /// </summary>
-        public double Converted;
+        public double Converted, Income;
 
         /// <summary>
         /// Counts for the report.
         /// </summary>
-        public int StrongBought, StrongDisbanded, Hired, Unpaid, Defended, Lost;
+        public int StrongBought, StrongDisbanded, Hired, Unpaid, Defended, Lost, AtMinors;
     }
 
     /// <summary>
@@ -201,19 +211,30 @@ public sealed class MinorFactions
     #region Day
 
     /// <summary>
-    /// The day: the weak squad's dead come back; each week the strong squad is paid or disbands; the strong squad's dead are replaced; a minor
-    /// short of food turns treasury into food; a wealthy one buys its strong squad.
+    /// The day: each capital gets its daily food; the weak squad's dead come back; each week the strong squad is paid or disbands; the strong
+    /// squad's dead are replaced; every <see cref="ConvertEvery"/> days a minor short of food turns treasury into food; a wealthy one buys its
+    /// strong squad.
     /// </summary>
     public void Day(int day)
     {
         foreach (var m in _minors.Values)
         {
+            Earn(m);
             WeakBack(m, day);
             if (day % LevySquads.UpkeepEvery == 0) Upkeep(m);
             Replace(m);
-            Convert(m);
+            if (day % ConvertEvery == 0) Convert(m);
             BuyStrong(m);
         }
+    }
+
+    /// <summary>
+    /// A minor's daily food income (<see cref="DailyFood"/>) at its capital.
+    /// </summary>
+    void Earn(Minor m)
+    {
+        _run.Network.Economy.AddGoods(m.Capital, EconomyCatalog.Food, DailyFood);
+        m.Income += DailyFood;
     }
 
     /// <summary>
@@ -249,8 +270,7 @@ public sealed class MinorFactions
     }
 
     /// <summary>
-    /// While a minor holds less food than it wants (<see cref="Need"/>), it turns <see cref="ConvertShare"/> of its treasury's value a day into
-    /// food, no more than it lacks: an even share of every good, at local prices.
+    /// While a minor holds less food than it wants (<see cref="Need"/>), it turns <see cref="ConvertShare"/> of its treasury's value into food, no more than it lacks: an even share of every good, at local prices.
     /// </summary>
     void Convert(Minor m)
     {
@@ -389,16 +409,16 @@ public sealed class MinorFactions
     public void Report(StringBuilder text)
     {
         text.AppendLine("## Minor factions").AppendLine();
-        text.AppendLine("Each minor keeps its goods at its capital, turns 20% of that treasury a day into food while it holds less than "
-            + $"{N(Need)} food, keeps a free weak squad, buys a strong squad when its treasury is worth "
+        text.AppendLine($"Each minor keeps its goods at its capital, gets {N(DailyFood)} food a day, turns 20% of that treasury into food every "
+            + $"{ConvertEvery} days while it holds less than {N(Need)} food, keeps a free weak squad, buys a strong squad when its treasury is worth "
             + $"{N(StrongRaise + ReserveWeeks * StrongHeads * UpkeepFood)} food and hires bandit raiders for {N(HireCost)} food a raid.").AppendLine();
-        text.AppendLine("| Minor | Food | Treasury (cats) | Food made | Weak | Strong | Strong bought / disbanded | Raids hired / unpaid | Defended / lost |");
-        text.AppendLine("| --- | ---: | ---: | ---: | ---: | ---: | --- | --- | --- |");
+        text.AppendLine("| Minor | Food | Treasury (cats) | Food made / earned | Weak | Strong | Strong bought / disbanded | Raids hired / unpaid | Raids on minors | Defended / lost |");
+        text.AppendLine("| --- | ---: | ---: | ---: | ---: | ---: | --- | --- | ---: | --- |");
         foreach (var m in _minors.Values.OrderBy(m => m.Name, StringComparer.Ordinal))
         {
             double food = _run.Network.Economy.Amount(m.Capital, EconomyCatalog.Food);
-            text.AppendLine($"| {m.Name} | {N(food)} | {N(Treasury(m))} | {N(m.Converted)} | {m.Weak} | {m.Strong} | {m.StrongBought} / {m.StrongDisbanded} | "
-                + $"{m.Hired} / {m.Unpaid} | {m.Defended} / {m.Lost} |");
+            text.AppendLine($"| {m.Name} | {N(food)} | {N(Treasury(m))} | {N(m.Converted)} / {N(m.Income)} | {m.Weak} | {m.Strong} | {m.StrongBought} / {m.StrongDisbanded} | "
+                + $"{m.Hired} / {m.Unpaid} | {m.AtMinors} | {m.Defended} / {m.Lost} |");
         }
 
         text.AppendLine();

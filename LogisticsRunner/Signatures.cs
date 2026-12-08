@@ -416,7 +416,7 @@ public sealed class Signatures
     /// </summary>
     public double DefenceFactor(string node) => At(node)
         .Where(a => a.Good.Effect is SignatureEffect.GearGrade or SignatureEffect.Walls or SignatureEffect.DefenderSkill)
-        .Aggregate(1.0, (f, a) => f * a.Good.Amount);
+        .Aggregate(1.0, (f, a) => f * (a.Good.Effect == SignatureEffect.DefenderSkill ? _run.Defenders.AttackFactor(node) : a.Good.Amount));
 
     /// <summary>
     /// Hired bands' points fighting at a node.
@@ -548,7 +548,8 @@ public sealed class Signatures
             SignatureEffect.Refining or SignatureEffect.OutputBoost or SignatureEffect.ExtraWeapons or SignatureEffect.BoneArms
                 or SignatureEffect.ShellArmour => Extra(good, node).Sum(x => x.Amount * Price(node, x.Good)) * days,
             SignatureEffect.GearGrade => Defending(node, day, good.Amount, 0, days) + Raiding(node, day, good.Amount, 0, days / RaidRun.RaidEvery),
-            SignatureEffect.Walls or SignatureEffect.DefenderSkill => Defending(node, day, good.Amount, 0, days),
+            SignatureEffect.Walls => Defending(node, day, good.Amount, 0, days),
+            SignatureEffect.DefenderSkill => Defending(node, day, _run.Defenders.AttackFactor(node), 0, days),
             SignatureEffect.RaiderSkill => Raiding(node, day, good.Amount, 0, days / RaidRun.RaidEvery),
             SignatureEffect.HiredBand => Defending(node, day, 1, good.Amount, days) + Raiding(node, day, 1, good.Amount, days / RaidRun.RaidEvery),
             SignatureEffect.Warband => Raiding(node, day, 1, good.Amount, 1),

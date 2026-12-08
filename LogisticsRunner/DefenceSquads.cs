@@ -78,6 +78,23 @@ public sealed class DefenceSquads
     }
 
     /// <summary>
+    /// The factor +20 melee attack (dread) gives a town's ready defenders together: each role's measured factor
+    /// (<see cref="SignatureCatalog.AttackFactor"/>), weighed by its points.
+    /// </summary>
+    public double AttackFactor(string node)
+    {
+        var catalog = _run.Network.Squads.Catalog;
+        var points = _run.Network.Squads.People(node)
+            .Where(p => p.State == PersonState.Ready && RoleOf(p.SquadType) is not null)
+            .Select(p => (Role: RoleOf(p.SquadType)!.Value, Points: catalog.Find(p.SquadType)?.Worth(p.Tier) ?? 0))
+            .ToList();
+        double total = points.Sum(p => p.Points);
+        if (total <= 0) return SignatureCatalog.GuardAttackFactor;
+
+        return points.Sum(p => p.Points * SignatureCatalog.AttackFactor(p.Role)) / total;
+    }
+
+    /// <summary>
     /// A raid fought the town: each ready defender dies on its <paramref name="roll"/> below <paramref name="dead"/> and must be replaced (a
     /// paid defence squad's member is gone from it); when the town lost, the rest are knocked out and up again for the next fight.
     /// </summary>

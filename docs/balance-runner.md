@@ -133,7 +133,7 @@ dotnet run --project LogisticsRunner -- economy --trade --stores --raids --playe
   and the Shek, both ways, and the Cannibals against everyone) sends its best squad living there with every member ready, when it holds the
   squad's food for the round trip (0.1 a head a day) above what it wants; the food is spent. A minor raider town (Reavers, Crab Raiders, Skin
   Bandits, Skeleton Bandits, Rebel Farmers, Berserkers, Holy Nation Outlaws, Flotsam Ninjas, Anti-Slavers, Southern Hive, Cannibal Hunters,
-  United Heroes League) hires bandit raiders (food, Minor treasuries below) against a major it is hostile to; the spoils go to its capital. Each goes for the node that pays best: what a won raid would
+  United Heroes League) hires bandit raiders (food, Minor treasuries below) against a major it is hostile to or another minor; the spoils go to its capital. Each goes for the node that pays best: what a won raid would
   carry off (below), valued at the raider's prices (a minor's at catalogue prices; a town still recovering at a tenth), times the chance to
   win by points, within 2.5 road days for a major and 1.5 for a minor (unrounded); no raid when nothing pays. A lost band dies.
 - Wild beasts and roaming bandits raid a working node at 1% a day.
@@ -240,20 +240,22 @@ long (14 days unless it says). `Signatures` runs them:
   road passes within its range, valuing it at the price paid, markup included, times its win and the caravan not getting away.
 - Goods of one kind, and the rebuild group (copper alloy, Bastion engineers, imperial engineering, protection), the load group (Garru packs,
   guild caravans) and the drill group (drillmasters, champions' tourney) don't stack at one node.
-- Ninja instructors (+20 dodge for the node's raiders) and dread (+20 melee attack for its defenders) wait on SquadArena's factor: until
-  then they are worth nothing and are only sold.
+- Ninja instructors (+20 dodge) multiply the node's raiders by 1.05; dread (+20 melee attack) multiplies its city guard by 1.57 and its
+  city watch by 1.79 (SquadArena #47 "Skill goods", 24 fights each).
 
 ### Minor treasuries
 
 `MinorFactions` keeps each minor's goods at its capital. Food is the only thing its squads cost.
 
 - It wants 116 food: a week of its strong squad's upkeep (6), its raise (30) and two raids' hire (80); it starts with that.
-- While it holds less, it turns a fifth of its treasury (its other goods, at the prices of the major's town nearest by road) into food a
-  day, no more than it lacks, so a minor with food lets its treasury pile up. The squads and treasury sit at its capital (its holding with the
+- Every minor's capital gets 5 food a day. While it holds less than it wants, every 3 days it turns a fifth of its treasury (its other
+  goods, at the prices of the major's town nearest by road) into food, no more than it lacks, so a minor with food lets its treasury pile up. The squads and treasury sit at its capital (its holding with the
   most people), the only holding raids can rob.
 - Weak squad: desperate raiders (8 heads), free; its dead come back after 7 days, so a minor never stays without defenders. Strong squad:
   warlords (6 heads), bought once its treasury is worth its raise and 4 weeks of upkeep (54 food), 1 food a head a week or it disbands;
-  its dead are replaced for 5 food a head. Raids: 8 bandit raiders hired for 5 food a head a raid; no food, no raid.
+  its dead are replaced for 5 food a head. Raids: 8 bandit raiders hired for 5 food a head a raid; no food, no raid, and no raid that
+  promises less (chance to win times loot, at catalogue prices) than its hire's food is worth. A raider minor may raid another minor's
+  capital in its range as well as its majors' towns, when that pays best.
 - Raids on a minor's capital fight both squads; a won raid takes spoils and the signature goods it holds. A major's band may raid the
   capital of a minor hostile to it within its range, for the loot, what the minor took from it over the last 14 days and the goods it holds.
 
