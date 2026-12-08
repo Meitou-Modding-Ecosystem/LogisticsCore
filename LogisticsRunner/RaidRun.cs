@@ -888,7 +888,8 @@ public sealed class RaidRun
     /// <summary>
     /// A node's expected loss to raids over a week with <paramref name="defence"/> points of defenders, at its own prices: the raids on it over
     /// the last <see cref="RaidMemoryDays"/> days, scaled to a week, times the chance each would win against that defence, times what a lost
-    /// raid costs in workers' lost days (one working facility's output, by the mean, for <see cref="RespawnDays"/> days).
+    /// raid costs: the workers' lost days (one working facility's output, by the mean, for <see cref="RespawnDays"/> days) and the spoils it
+    /// would carry off now.
     /// </summary>
     internal double WeekLoss(string node, int day, double defence)
     {
@@ -897,7 +898,9 @@ public sealed class RaidRun
         if (raids.Count == 0 || working.Count == 0) return 0;
 
         double lose = raids.Average(r => Roads.WinChance(r.Points, defence));
-        double perLoss = working.Average(f => f.MadeToday * _run.Price(node, Output(f))) * RespawnDays;
+        double lostDays = working.Average(f => f.MadeToday * _run.Price(node, Output(f))) * RespawnDays;
+        double spoils = _run.Home(node) != node ? 0 : _run.Network.Economy.Goods(node).Sum(g => Take(node, g.Key, g.Value) * _run.Price(node, g.Key));
+        double perLoss = lostDays + spoils;
         return raids.Count * 7.0 / RaidMemoryDays * lose * perLoss;
     }
 

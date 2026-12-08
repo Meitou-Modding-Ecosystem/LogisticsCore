@@ -151,7 +151,7 @@ dotnet run --project LogisticsRunner -- economy --trade --stores --raids --playe
   each), kitchens first, when the node holds the food.
 - Defence squads: on each muster day a faction adds one paid defence squad (counted with its paid squads, so the k-th costs k weapons and
   k armour a week) at the town where it pays best: the defending role with the most points for its upkeep, when the week's loss to raids it
-  saves (the raids on the town over the last 14 days, scaled to a week, times the chance each wins, times one facility's output for 3 days)
+  saves (the raids on the town over the last 14 days, scaled to a week, times the chance each wins, times one facility's output for 3 days plus the spoils a won raid would take now)
   is more than its week's upkeep at the town's prices.
 - Shocks: a deposit fails for 3 to 7 days at 0.3% a day.
 - Roads: every caravan and every raiding party walks its route edge by edge, through the night, and a dispatched caravan never changes
