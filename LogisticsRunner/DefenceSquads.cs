@@ -23,6 +23,16 @@ public sealed class DefenceSquads
     readonly Dictionary<(string Node, SquadRole Role), (string Faction, int Heads)> _owed = [];
 
     /// <summary>
+    /// The day each town's beaten defenders are healed and stand again free (PROBE).
+    /// </summary>
+    readonly Dictionary<string, int> _healOn = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// PROBE: heal beaten defenders free after the town recovers.
+    /// </summary>
+    public static readonly bool Heal = Environment.GetEnvironmentVariable("LC_HEAL") == "1";
+
+    /// <summary>
     /// Counts for the report over the whole run, by faction: defenders beaten, defenders raised back.
     /// </summary>
     public sealed class Counts
@@ -78,8 +88,9 @@ public sealed class DefenceSquads
     /// <summary>
     /// A raid beat the town: every ready defender there is beaten and owed.
     /// </summary>
-    public void Beaten(string node)
+    public void Beaten(string node, int healOn = int.MaxValue)
     {
+        if (!_healOn.ContainsKey(node) || _owed.Keys.All(k => k.Node != node)) _healOn[node] = healOn;
         foreach (var person in _run.Network.Squads.People(node).Where(p => p.State == PersonState.Ready))
         {
             if (RoleOf(person.SquadType) is not { } role || person.Faction is not { } faction) continue;
@@ -99,12 +110,19 @@ public sealed class DefenceSquads
     /// Each town raises back what it can pay for of its beaten defenders, a whole squad at a time (the last squad may be short); a town that
     /// changed hands owes its old holder's defenders no more.
     /// </summary>
-    public void Day()
+    public void Day(int day = 0)
     {
         foreach (var ((node, role), (faction, heads)) in _owed.OrderBy(o => o.Key.Node, StringComparer.Ordinal).ThenBy(o => o.Key.Role).ToList())
         {
             if (_run.Owner(node) != faction)
             {
+                _owed.Remove((node, role));
+                continue;
+            }
+
+            if (Heal && _healOn.GetValueOrDefault(node, int.MaxValue) <= day)
+            {
+                _run.Network.Squads.Add(node, SquadRoles.TypeId(faction, role), heads, faction: faction);
                 _owed.Remove((node, role));
                 continue;
             }

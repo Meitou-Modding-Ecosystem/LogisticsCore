@@ -143,14 +143,24 @@ public sealed class RaidRun
     public const int RaidEvery = 3;
 
     /// <summary>
-    /// Road days a war band travels to a target at most.
+    /// Road days (at a weak caravan's pace) a war band travels to a target at most.
     /// </summary>
-    public const int BandRange = 5;
+    public const double BandRange = 2.5;
 
     /// <summary>
-    /// Road days a minor raider reaches.
+    /// Road days (at a weak caravan's pace) a minor raider reaches.
     /// </summary>
-    public const int MinorRange = 3;
+    public const double MinorRange = 1.5;
+
+    /// <summary>
+    /// What a town still recovering from a lost raid is worth to raiders, as a share of what it would be worth.
+    /// </summary>
+    public const double RecoveringValue = 0.1;
+
+    /// <summary>
+    /// The share of each good a town held when it lost a raid that later raids can take until it has recovered.
+    /// </summary>
+    public const double RecoveringLoss = 0.1;
 
     /// <summary>
     /// Daily chance wild beasts or roaming bandits raid one of a major's working nodes.
@@ -290,6 +300,11 @@ public sealed class RaidRun
     readonly Dictionary<string, int> _lostAt = new(StringComparer.Ordinal);
 
     /// <summary>
+    /// Towns recovering from a lost raid: the day their workers are back, and what of each good later raids can still take.
+    /// </summary>
+    readonly Dictionary<string, (int Until, Dictionary<string, double> Left)> _recovering = new(StringComparer.Ordinal);
+
+    /// <summary>
     /// The last day each node was hit by a contract.
     /// </summary>
     readonly Dictionary<string, int> _contractAt = new(StringComparer.Ordinal);
@@ -356,6 +371,7 @@ public sealed class RaidRun
     /// </summary>
     public void Move(int day)
     {
+        foreach (string town in _recovering.Where(r => r.Value.Until <= day).Select(r => r.Key).ToList()) _recovering.Remove(town);
         _personTarget = null;
         if (Player is { } plan && Running(plan, day) && plan.Does(PlayerActions.Raid) && (day - plan.From) % PersonEvery == 0)
         {
@@ -486,7 +502,7 @@ public sealed class RaidRun
         if (_run.Owner(town) is not { } faction || !_run.Majors.Contains(faction) || _run.Levies.BandAt(town) is not { } band) return;
 
         double strength = Roads.BandStrength(faction, [.. band.Select(p => p.Tier)]);
-        var targets = _run.MajorNodes().Where(n => _run.AtWar(faction, _run.Owner(n)!) && _run.Days(town, n) <= BandRange);
+        var targets = _run.MajorNodes().Where(n => _run.AtWar(faction, _run.Owner(n)!) && _run.RoadDays(town, n) <= BandRange);
         if (BestLoot(targets, strength, g => _run.Price(town, g), Roll(town, day, 7)) is not { } target) return;
         if (!_run.Provision(town, band.Count * TradeRun.FoodPerHead * 2 * _run.Days(town, target))) return;
 
@@ -524,7 +540,7 @@ public sealed class RaidRun
     {
         string side = _run.Network.Node(raider)!.Owner!;
         double strength = Roads.HiredStrength(side, PartyKind.Raider);
-        var targets = _run.MajorNodes().Where(n => victims.Contains(_run.Name(_run.Owner(n)!)) && _run.Days(raider, n) <= MinorRange);
+        var targets = _run.MajorNodes().Where(n => victims.Contains(_run.Name(_run.Owner(n)!)) && _run.RoadDays(raider, n) <= MinorRange);
         if (BestLoot(targets, strength, CataloguePrice, Roll(raider, day, 9)) is not { } target) return;
 
         Roads.March(PartyKind.Raider, side, strength, raider, target, day);
@@ -553,13 +569,15 @@ public sealed class RaidRun
     }
 
     /// <summary>
-    /// What a won raid on a node would carry off (<see cref="Spoils"/>'s shares), valued at <paramref name="price"/>; an estate keeps no stores.
+    /// What a won raid on a node would carry off (<see cref="Spoils"/>'s shares), valued at <paramref name="price"/>, a town still recovering
+    /// at <see cref="RecoveringValue"/> of that; an estate keeps no stores.
     /// </summary>
     double Loot(string node, Func<string, double> price)
     {
         if (_run.Home(node) != node) return 0;
 
-        return _run.Network.Economy.Goods(node).Sum(g => (Sack ? g.Value * SackShare : Math.Min(g.Value * SpoilsShare, SpoilsCap)) * price(g.Key));
+        double loot = _run.Network.Economy.Goods(node).Sum(g => Take(node, g.Key, g.Value) * price(g.Key));
+        return _recovering.ContainsKey(node) ? loot * RecoveringValue : loot;
     }
 
     /// <summary>
@@ -870,7 +888,7 @@ public sealed class RaidRun
     static double Share(FacilityInfo f, (double Total, int Count) made) => made.Total > 0 ? f.MadeToday / made.Total : 1.0 / made.Count;
 
     /// <summary>
-    /// A won raid on <paramref name="node"/>: its defenders beaten (<see cref="DefenceSquads.Beaten"/>), spoils from its stores (to <paramref name="home"/>'s stores when a major's band took them) and the
+    /// A won raid on <paramref name="node"/> (on a town still recovering from one, only what it may still lose is taken): its defenders beaten (<see cref="DefenceSquads.Beaten"/>), spoils from its stores (to <paramref name="home"/>'s stores when a major's band took them) and the
     /// workers of one working facility knocked out, or that facility wrecked when the node lost within <see cref="RepeatDays"/>, and its deposits
     /// dig nothing for <see cref="RespawnDays"/> days (the diggers are knocked out too). A focused raid hits the facility that carries the most;
     /// others pick one by chance. Returns the spoils.
@@ -878,9 +896,10 @@ public sealed class RaidRun
     double Win(string node, int day, Tally hit, string? home, bool focus = false)
     {
         hit.Won++;
-        _run.Defenders.Beaten(node);
+        _run.Defenders.Beaten(node, day + RespawnDays);
         double spoils = Spoils(node, day, home);
         hit.SpoilsLost += spoils;
+        if (_recovering.ContainsKey(node)) return spoils;
 
         var working = Working(node).ToList();
         if (working.Count > 0)
@@ -908,7 +927,18 @@ public sealed class RaidRun
         foreach (var d in _run.Network.Economy.Deposits(node))
             _failed[(node, d.Good)] = Math.Max(_failed.GetValueOrDefault((node, d.Good)), day + RespawnDays);
         _lostAt[node] = day;
+        Recover(node, day);
         return spoils;
+    }
+
+    /// <summary>
+    /// A town that lost a raid recovers until its workers are back (<see cref="RespawnDays"/>): later raids can take only
+    /// <see cref="RecoveringLoss"/> of each good it holds now.
+    /// </summary>
+    void Recover(string node, int day)
+    {
+        var left = _run.Network.Economy.Goods(node).ToDictionary(g => g.Key, g => g.Value * RecoveringLoss, StringComparer.Ordinal);
+        _recovering[node] = (day + RespawnDays, left);
     }
 
     /// <summary>
@@ -928,14 +958,25 @@ public sealed class RaidRun
         if (_run.Home(node) != node) return 0; // an estate keeps no stores of its own
         foreach (var (good, amount) in _run.Network.Economy.Goods(node).ToList())
         {
-            double take = Sack ? amount * SackShare : Math.Min(amount * SpoilsShare, SpoilsCap);
+            double take = Take(node, good, amount);
             if (take <= 0.01 || _run.Network.Economy.TakeGoods(node, good, take) != EconomyResult.Done) continue;
 
+            if (_recovering.TryGetValue(node, out var recovering)) recovering.Left[good] -= take;
             total += take;
             if (home is not null) _run.Deliver(day + _run.Days(node, home), home, good, take);
         }
 
         return total;
+    }
+
+    /// <summary>
+    /// What a won raid takes of a good a node holds: <see cref="SpoilsShare"/> up to <see cref="SpoilsCap"/> (a sack <see cref="SackShare"/>),
+    /// no more than a recovering town may still lose.
+    /// </summary>
+    double Take(string node, string good, double amount)
+    {
+        double take = Sack ? amount * SackShare : Math.Min(amount * SpoilsShare, SpoilsCap);
+        return _recovering.TryGetValue(node, out var r) ? Math.Min(take, Math.Max(0, r.Left.GetValueOrDefault(good))) : take;
     }
 
     /// <summary>

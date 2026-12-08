@@ -864,7 +864,7 @@ public sealed class TradeRun
         Build();
         _review.Review(day);
         Eat();
-        Defenders.Day();
+        Defenders.Day(day);
         Levies.Day(day);
         Train(day);
         _raids?.Raids(day);
@@ -2024,6 +2024,12 @@ public sealed class TradeRun
     /// Road days between two nodes the run measured (30 when it didn't).
     /// </summary>
     internal int Days(string from, string to) => from == to ? 0 : _days.GetValueOrDefault((from, to), 30);
+
+    /// <summary>
+    /// Road days between two nodes the run measured, not rounded: the route's length over a day's walk at a weak caravan's pace (30 when it
+    /// didn't measure it).
+    /// </summary>
+    internal double RoadDays(string from, string to) => from == to ? 0 : _routeLengths.GetValueOrDefault((from, to), 30 * UnitsPerDay) / UnitsPerDay;
 
     /// <summary>
     /// A levy dies in a lost raid.
