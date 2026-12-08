@@ -869,7 +869,7 @@ public sealed class TradeRun
         Build();
         _review.Review(day);
         Eat();
-        Defenders.Day(day);
+        Defenders.Day();
         Levies.Day(day);
         Train(day);
         _raids?.Raids(day);

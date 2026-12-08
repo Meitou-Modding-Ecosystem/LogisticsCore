@@ -137,14 +137,22 @@ dotnet run --project LogisticsRunner -- economy --trade --stores --raids --playe
   win by points, within 2.5 road days for a major and 1.5 for a minor (unrounded); no raid when nothing pays. A lost band dies.
 - Wild beasts and roaming bandits raid a working node at 1% a day.
 - Every fight is decided by the sides' SquadArena points, A / (A + D). A raid on a town fights all its ready defenders together (city guard
-  and city watch, `DefenceSquads`), always at full strength: they heal in the town's beds between raids. The leader and retinue stay out of
-  it unless attacked.
-- A won raid beats every defender there, takes a quarter of each good in the node's stores (at most 50 of each; a major's band carries them
-  home) and knocks one facility's workers out for 3 days. Nobody is killed. The town then recovers until its workers are back: raids won
-  meanwhile take at most a tenth of what it held after the first, in all, and hit no workers or facilities. When it has recovered its
-  defenders stand again; before that it can raise them back, a squad at a time, for 5 food, 1 weapons and 1 armour a head while keeping 3
-  days of food. A node that loses again within 7 days of a lost raid, after it recovered, has that facility wrecked (`--ransack`: its
-  workers are out 7 days instead). The runner rebuilds wrecks (30 food each), kitchens first, when the node holds the food.
+  and city watch, `DefenceSquads`); the leader and retinue stay out of it unless attacked.
+- Who falls (`Casualties`, measured from SquadArena's 2,064 Logistics Core fights): defenders fight to the last. When they lose, 5.0% of
+  them die and the rest are knocked out and up again for the next fight; when they win, 1.6% die (by the time the raiders break). A losing
+  band retreats once about half of it is down (53.7%): of those left behind 3.7% are dead and the rest captured and jailed in the town, all
+  lost to their faction; the rest get home out of action for 3 days. A winning band loses 5.2% dead. Only the dead and captured are
+  replaced: a town replaces its dead defenders a squad at a time for 5 food, 1 weapons and 1 armour a head while keeping 3 days of food,
+  and a dead worker comes back from the town for food. Minor raiders, wild raiders and the player lose nobody the runner tracks.
+- A won raid takes a quarter of each good in the node's stores (at most 50 of each; a major's band carries them home) and knocks one
+  facility's workers out for 3 days (each dies at 5.0%). The town then recovers until its workers are back: raids won meanwhile take at
+  most a tenth of what it held after the first, in all, and hit no workers or facilities. A node that loses again within 7 days of a lost
+  raid, after it recovered, has that facility wrecked (`--ransack`: its workers are out 7 days instead). The runner rebuilds wrecks (30 food
+  each), kitchens first, when the node holds the food.
+- Defence squads: on each muster day a faction adds one paid defence squad (counted with its paid squads, so the k-th costs k weapons and
+  k armour a week) at the town where it pays best: the defending role with the most points for its upkeep, when the week's loss to raids it
+  saves (the raids on the town over the last 14 days, scaled to a week, times the chance each wins, times one facility's output for 3 days)
+  is more than its week's upkeep at the town's prices.
 - Shocks: a deposit fails for 3 to 7 days at 0.3% a day.
 - Roads: every caravan and every raiding party walks its route edge by edge, through the night, and a dispatched caravan never changes
   route. A road day is a full weak caravan's day.

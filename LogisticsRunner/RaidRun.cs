@@ -535,11 +535,41 @@ public sealed class RaidRun
         if (Beats(band.Strength, band.Target!, day, Roll(band.Target!, day, 6)))
         {
             Of(band.Side).SpoilsTaken += Win(band.Target!, day, Of(owner), band.Home);
+            foreach (var p in levies.Where(p => Rng.Float(Roll($"band:{p.Id}", day, 33)) < Casualties.WonToTheLast)) Lose(band.Side, p.Id, captured: false);
             return;
         }
 
-        foreach (var p in levies) _run.LoseLevy(p.Id);
+        Retreat(band, levies, day);
         Of(band.Side).BandsLost++;
+    }
+
+    /// <summary>
+    /// A beaten band retreats once about half of it is down (<see cref="Casualties.DownAtRetreat"/>): those left behind are dead
+    /// (<see cref="Casualties.DeadOfLeftBehind"/>) or captured and jailed in the town, and lost to their faction; the rest get home out of
+    /// action for <see cref="RespawnDays"/> days.
+    /// </summary>
+    void Retreat(Roads.Party band, List<StockedPerson> levies, int day)
+    {
+        int behind = Math.Min(levies.Count, (int)Math.Round(levies.Count * Casualties.DownAtRetreat, MidpointRounding.AwayFromZero));
+        var order = levies.OrderBy(p => Roll($"band:{p.Id}", day, 34)).ToList();
+        foreach (var p in order.Take(behind))
+        {
+            bool dead = Rng.Float(Roll($"band:{p.Id}", day, 35)) < Casualties.DeadOfLeftBehind;
+            Lose(band.Side, p.Id, captured: !dead);
+            if (!dead) Of(_run.Owner(band.Target!)!).Jailed++;
+        }
+
+        foreach (var p in order.Skip(behind)) _run.Network.Squads.KnockOut(p.Id, KnockOutHours);
+    }
+
+    /// <summary>
+    /// A raider of a band is lost to its faction: dead, or captured.
+    /// </summary>
+    void Lose(string side, long id, bool captured)
+    {
+        _run.LoseLevy(id);
+        if (captured) Of(side).Captured++;
+        else Of(side).RaidersKilled++;
     }
 
     /// <summary>
@@ -775,7 +805,6 @@ public sealed class RaidRun
 
         var facility = Working(party.Target!).OrderByDescending(f => Output(f) == EconomyCatalog.Food ? 2 : 1).ThenBy(f => f.Id).FirstOrDefault();
         hit.Won++;
-        _run.Defenders.Beaten(party.Target!, day + RespawnDays);
         _lostAt[party.Target!] = day;
         if (facility is null) return;
 
@@ -836,14 +865,18 @@ public sealed class RaidRun
     internal double Defence(string node) => _run.Defenders.Points(node);
 
     /// <summary>
-    /// Whether <paramref name="attack"/> points beat a town's defence on the dice <paramref name="roll"/>: by points, A / (A + D).
+    /// Whether <paramref name="attack"/> points beat a town's defence (its defenders fall by <see cref="Casualties"/>) on the dice <paramref name="roll"/>: by points, A / (A + D).
     /// </summary>
     bool Beats(double attack, string node, int day, ulong roll)
     {
         if (!_raidLog.TryGetValue(node, out var log)) _raidLog[node] = log = [];
         log.Add((day, attack));
         log.RemoveAll(r => r.Day <= day - RaidMemoryDays);
-        return Rng.Float(roll) < Roads.WinChance(attack, Defence(node));
+
+        bool won = Rng.Float(roll) < Roads.WinChance(attack, Defence(node));
+        double dead = won ? Casualties.LostToTheLast : Casualties.WonAtRetreat;
+        _run.Defenders.Fought(node, won, dead, id => Rng.Float(Roll($"{node}:{id}", day, 32)));
+        return won;
     }
 
     /// <summary>
@@ -926,15 +959,14 @@ public sealed class RaidRun
     static double Share(FacilityInfo f, (double Total, int Count) made) => made.Total > 0 ? f.MadeToday / made.Total : 1.0 / made.Count;
 
     /// <summary>
-    /// A won raid on <paramref name="node"/> (on a town still recovering from one, only what it may still lose is taken): its defenders beaten (<see cref="DefenceSquads.Beaten"/>), spoils from its stores (to <paramref name="home"/>'s stores when a major's band took them) and the
-    /// workers of one working facility knocked out, or that facility wrecked when the node lost within <see cref="RepeatDays"/>, and its deposits
+    /// A won raid on <paramref name="node"/> (on a town still recovering from one, only what it may still lose is taken): spoils from its stores (to <paramref name="home"/>'s stores when a major's band took them) and the
+    /// workers of one working facility knocked out (each dies at <see cref="Casualties.LostToTheLast"/> and is replaced), or that facility wrecked when the node lost within <see cref="RepeatDays"/>, and its deposits
     /// dig nothing for <see cref="RespawnDays"/> days (the diggers are knocked out too). A focused raid hits the facility that carries the most;
     /// others pick one by chance. Returns the spoils.
     /// </summary>
     double Win(string node, int day, Tally hit, string? home, bool focus = false)
     {
         hit.Won++;
-        _run.Defenders.Beaten(node, day + RespawnDays);
         double spoils = Spoils(node, day, home);
         hit.SpoilsLost += spoils;
         if (_recovering.ContainsKey(node))
@@ -961,7 +993,9 @@ public sealed class RaidRun
             }
             else
             {
-                _run.Network.Economy.HitWorkers(facility.Id, facility.Workers, KnockOutHours, 0);
+                int dead = Enumerable.Range(0, facility.Workers).Count(i => Rng.Float(Roll($"{facility.Id}:{i}", day, 31)) < Casualties.LostToTheLast);
+                _run.Network.Economy.HitWorkers(facility.Id, facility.Workers - dead, KnockOutHours, dead);
+                hit.WorkersKilled += dead;
             }
 
             if (Sack) KnockOut(working.Where(f => f.Id != facility.Id));
@@ -1094,6 +1128,11 @@ public sealed class RaidRun
         public double RecoveringLost;
 
         /// <summary>
+        /// Its band raiders killed and captured, the workers raids killed in its towns, and raiders its towns jailed.
+        /// </summary>
+        public int RaidersKilled, Captured, WorkersKilled, Jailed;
+
+        /// <summary>
         /// Units of goods raiders took from it, units its bands took, and building goods saboteurs salvaged from its wrecks.
         /// </summary>
         public double SpoilsLost, SpoilsTaken, Salvaged;
@@ -1210,12 +1249,16 @@ public sealed class RaidRun
                 .AppendLine();
         foreach (string f in _run.Majors.Where(f => _run.Levies.DefenceOf(f) > 0))
             text.AppendLine($"{_run.Name(f)} keeps {_run.Levies.DefenceOf(f)} paid defence squads.").AppendLine();
-        foreach (string f in _run.Majors.Where(f => _run.Defenders.Of(f).Beaten > 0))
+        foreach (string f in _run.Majors.Where(f => _run.Defenders.Of(f).Killed > 0 || Of(f).WorkersKilled > 0))
         {
             var d = _run.Defenders.Of(f);
-            text.AppendLine($"Raids beat {N(d.Beaten)} of {_run.Name(f)}'s defenders; {N(d.Healed)} healed, it paid to raise {N(d.RaisedBack)} "
-                + $"back early and {N(_run.Defenders.Owed(f))} are still down.").AppendLine();
+            text.AppendLine($"Raids killed {N(d.Killed)} of {_run.Name(f)}'s defenders and {N(Of(f).WorkersKilled)} of its workers; it paid to replace "
+                + $"{N(d.RaisedBack)} defenders and {N(_run.Defenders.Owed(f))} are not replaced yet.").AppendLine();
         }
+
+        foreach (string f in _run.Majors.Where(f => Of(f).RaidersKilled + Of(f).Captured + Of(f).Jailed > 0))
+            text.AppendLine($"{_run.Name(f)}'s bands lost {N(Of(f).RaidersKilled)} raiders killed and {N(Of(f).Captured)} captured; its towns jailed "
+                + $"{N(Of(f).Jailed)} raiders.").AppendLine();
     }
 
     /// <summary>

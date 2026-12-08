@@ -223,14 +223,18 @@ public class RealMapTests
     }
 
     [Fact]
-    public void A_won_raid_beats_the_towns_defenders_who_heal_when_it_recovers_or_come_back_sooner_when_it_pays()
+    public void Raids_kill_a_few_defenders_and_workers_who_are_replaced_and_beaten_bands_leave_raiders_dead_or_jailed()
     {
         string report = ShekRun(null, days: 60);
 
-        var lines = Regex.Matches(report, @"Raids beat ([\d,]+) of .+?'s defenders; ([\d,]+) healed, it paid to raise ([\d,]+) back early and ([\d,]+) are still down\.");
-        Assert.NotEmpty(lines);
-        Assert.All(lines, l => Assert.True(Count(l, 2) + Count(l, 3) + Count(l, 4) <= Count(l, 1), l.Value));
-        Assert.True(lines.Sum(l => Count(l, 2)) > 0, report);
+        var towns = Regex.Matches(report, @"Raids killed ([\d,]+) of .+?'s defenders and ([\d,]+) of its workers; it paid to replace ([\d,]+) defenders and ([\d,]+) are not replaced yet\.");
+        Assert.NotEmpty(towns);
+        Assert.All(towns, t => Assert.True(Count(t, 3) + Count(t, 4) <= Count(t, 1), t.Value));
+        Assert.True(towns.Sum(t => Count(t, 1)) > 0, report);
+
+        var bands = Regex.Matches(report, @"'s bands lost ([\d,]+) raiders killed and ([\d,]+) captured; its towns jailed ([\d,]+) raiders\.");
+        Assert.True(bands.Sum(b => Count(b, 2)) > bands.Sum(b => Count(b, 1)), report);
+        Assert.Equal(bands.Sum(b => Count(b, 2)), bands.Sum(b => Count(b, 3)));
 
         static int Count(Match m, int group) => int.Parse(m.Groups[group].Value.Replace(",", ""));
     }

@@ -4,11 +4,10 @@ namespace Logistics.Runner;
 
 /// <summary>
 /// The majors' town defenders (docs/balance-runner.md "Defenders"): a town's guard and watch squads fight a raid together (its leader and
-/// retinue stay out of it), always at full strength (they heal in the town's beds between raids). A raid that wins beats every defender
-/// there: they heal and stand again, free, once the town has recovered (its workers are back); before that the town can raise them back
-/// sooner, a whole squad at a time, once it can pay <see cref="LevySquads.RaiseFood"/> food, <see cref="LevySquads.RaiseWeapons"/> weapons and
-/// <see cref="LevySquads.RaiseArmour"/> armour a head and keep three days of its people's food. A paid defence squad's people
-/// (<see cref="LevySquads"/>) are knocked out until the town recovers instead.
+/// retinue stay out of it). They fight to the last; those knocked out get up for the next fight (they heal in the town's beds), and only the
+/// dead (<see cref="Casualties"/>) are replaced: the town raises them back, a whole squad at a time, once it can pay
+/// <see cref="LevySquads.RaiseFood"/> food, <see cref="LevySquads.RaiseWeapons"/> weapons and <see cref="LevySquads.RaiseArmour"/> armour a
+/// head and keep three days of its people's food. A dead member of a paid defence squad (<see cref="LevySquads"/>) leaves it.
 /// </summary>
 public sealed class DefenceSquads
 {
@@ -20,21 +19,17 @@ public sealed class DefenceSquads
     readonly TradeRun _run;
 
     /// <summary>
-    /// Beaten defenders a node still has to raise back: by node and role, the faction they fought for and their heads.
+    /// Dead defenders a node still has to replace: by node and role, the faction they fought for and their heads.
     /// </summary>
     readonly Dictionary<(string Node, SquadRole Role), (string Faction, int Heads)> _owed = [];
 
-    /// <summary>
-    /// The day each town's beaten defenders have healed and stand again.
-    /// </summary>
-    readonly Dictionary<string, int> _healOn = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// Counts for the report over the whole run, by faction: defenders beaten, raised back early by paying, healed.
+    /// Counts for the report over the whole run, by faction: defenders killed, and replaced by paying.
     /// </summary>
     public sealed class Counts
     {
-        public int Beaten, RaisedBack, Healed;
+        public int Killed, RaisedBack;
     }
 
     /// <summary>
@@ -83,20 +78,25 @@ public sealed class DefenceSquads
     }
 
     /// <summary>
-    /// A raid beat the town: every ready defender there is beaten, to stand again on <paramref name="healOn"/> (a town already healing keeps
-    /// its day).
+    /// A raid fought the town: each ready defender dies on its <paramref name="roll"/> below <paramref name="dead"/> and must be replaced (a
+    /// paid defence squad's member is gone from it); when the town lost, the rest are knocked out and up again for the next fight.
     /// </summary>
-    public void Beaten(string node, int healOn)
+    public void Fought(string node, bool lost, double dead, Func<long, double> roll)
     {
-        if (_owed.Keys.All(k => k.Node != node)) _healOn[node] = healOn;
         foreach (var person in _run.Network.Squads.People(node).Where(p => p.State == PersonState.Ready))
         {
             if (RoleOf(person.SquadType) is not { } role || person.Faction is not { } faction) continue;
 
-            Of(faction).Beaten++;
+            if (roll(person.Id) >= dead)
+            {
+                if (lost) _run.Network.Squads.KnockOut(person.Id, 1);
+                continue;
+            }
+
+            Of(faction).Killed++;
             if (_run.Levies.Owns(person.Id))
             {
-                _run.Network.Squads.KnockOut(person.Id, RaidRun.KnockOutHours);
+                _run.LoseLevy(person.Id);
                 continue;
             }
 
@@ -108,27 +108,19 @@ public sealed class DefenceSquads
 
     #endregion
 
-    #region Healing and raising back
+    #region Replacing the dead
 
     /// <summary>
-    /// Each town's beaten defenders stand again once healed; before that it raises back what it can pay for, a whole squad at a time (the
-    /// last squad may be short). A town that changed hands keeps none of its old holder's defenders.
+    /// Each town replaces what it can pay for of its dead defenders, a whole squad at a time (the last squad may be short). A town that changed
+    /// hands replaces none of its old holder's defenders.
     /// </summary>
-    public void Day(int day)
+    public void Day()
     {
         foreach (var ((node, role), (faction, heads)) in _owed.OrderBy(o => o.Key.Node, StringComparer.Ordinal).ThenBy(o => o.Key.Role).ToList())
         {
             if (_run.Owner(node) != faction)
             {
                 _owed.Remove((node, role));
-                continue;
-            }
-
-            if (_healOn.GetValueOrDefault(node, int.MaxValue) <= day)
-            {
-                _run.Network.Squads.Add(node, SquadRoles.TypeId(faction, role), heads, faction: faction);
-                _owed.Remove((node, role));
-                Of(faction).Healed += heads;
                 continue;
             }
 
@@ -190,7 +182,7 @@ public sealed class DefenceSquads
     }
 
     /// <summary>
-    /// Beaten heads of a faction not standing yet.
+    /// Dead defenders of a faction not replaced yet.
     /// </summary>
     public int Owed(string faction) => _owed.Values.Where(o => o.Faction == faction).Sum(o => o.Heads);
 
