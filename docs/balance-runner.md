@@ -116,6 +116,7 @@ the runner's assumptions, not Logistics Core's rules.
 | `--balance` | ends the report with each major's goods balance: per good made, used or lost, bought, sold and piled up a day, and its exports, imports and piles |
 | `--no-prices` | factions build without checking market prices (Building, above) |
 | `--seed N` | rolls the raids' dice from seed N (0, the default, rolls the usual ones), to judge a balance over several runs |
+| `--no-signatures` | leaves out signature goods and the minors' treasuries (Signature goods, below): minors raid for free |
 
 The base game's run: [vanilla-economy-trade.md](vanilla-economy-trade.md).
 
@@ -132,7 +133,7 @@ dotnet run --project LogisticsRunner -- economy --trade --stores --raids --playe
   and the Shek, both ways, and the Cannibals against everyone) sends its best squad living there with every member ready, when it holds the
   squad's food for the round trip (0.1 a head a day) above what it wants; the food is spent. A minor raider town (Reavers, Crab Raiders, Skin
   Bandits, Skeleton Bandits, Rebel Farmers, Berserkers, Holy Nation Outlaws, Flotsam Ninjas, Anti-Slavers, Southern Hive, Cannibal Hunters,
-  United Heroes League) sends bandit raiders against a major it is hostile to. Each goes for the node that pays best: what a won raid would
+  United Heroes League) hires bandit raiders (food, Minor treasuries below) against a major it is hostile to; the spoils go to its capital. Each goes for the node that pays best: what a won raid would
   carry off (below), valued at the raider's prices (a minor's at catalogue prices; a town still recovering at a tenth), times the chance to
   win by points, within 2.5 road days for a major and 1.5 for a minor (unrounded); no raid when nothing pays. A lost band dies.
 - Wild beasts and roaming bandits raid a working node at 1% a day.
@@ -214,3 +215,45 @@ starve are the pressed faction's trade partners (the United Cities, Tech Hunters
 gains towns (the Shek Kingdom after taking Holy Nation towns).
 
 `LogisticsCore.Tests` (`SaveTests`) checks that a save and load mid-run gives the same hash, and that the same seed gives the same run.
+
+### Signature goods
+
+`SignatureCatalog` lists one good for each of the 8 majors and 27 minors, with what it does where it is used (`SignatureEffect`) and for how
+long (14 days unless it says). `Signatures` runs them:
+
+- **Making:** every 14 days a maker makes one free at its capital (a major's muster, a minor's holding with the most people), plus one more
+  as its capital works: worker-days of up to 3 workers over the cycle (a minor's capital counts 3 unless it is recovering from a lost raid).
+  A maker holds at most one of each good: when a new one is made, the old one is used or sold that day, or wasted if nobody wants it.
+- **Worth:** what the good delivers now at a node, in goods at that node's prices: a lot's goods; a deposit's goods over its days; the raid
+  loss stronger defenders save and the loot stronger bands gain; the drink, armour, food or rebuild days it saves; for captives the
+  replacement workers plus 3 days of the node's output, x2 if it lost a raid within 7 days, x3 with no defenders left, x4 while workers lie dead.
+  Worth is priced once a day.
+- **Use or sell:** a major uses a good at its own node where it is worth most when that beats the best offer; otherwise it sells to the
+  major that offers most (minors never use goods, they sell them). An offer is the good's worth to the buyer; a buyer hostile to the seller
+  buys through smugglers at +30%, and the band goods (death-seekers, soldier drones, Reaver warband) can't be smuggled. The price is halfway
+  between the seller's worth and the buyer's offer, paid in the buyer's spare goods (dearest first, never food) at its prices; the seller
+  gets them by road, less the smugglers' share. Bans (`Signature.Refused`): the Holy Nation takes no ancient salvage; the Shek, Western Hive
+  and Tech Hunters take no slaves or captives; the Western Hive hires no soldier drones; the champions' tourney is for human factions (not
+  the Shek or Western Hive). Factions that ban hashish take sake, with the same effect, so hashish and sake has no ban.
+  Fishmen, Skeleton Legion and Skin Bandits trade with nobody: their goods come only to a band that beats their capital.
+- **On the road:** a sold good travels by caravan of its own. A party that takes it holds it; a war band may hunt a smuggled caravan whose
+  road passes within its range, valuing it at the price paid, markup included, times its win and the caravan not getting away.
+- Goods of one kind, and the rebuild group (copper alloy, Bastion engineers, imperial engineering, protection), the load group (Garru packs,
+  guild caravans) and the drill group (drillmasters, champions' tourney) don't stack at one node.
+- Ninja instructors (+20 dodge for the node's raiders) and dread (+20 melee attack for its defenders) wait on SquadArena's factor: until
+  then they are worth nothing and are only sold.
+
+### Minor treasuries
+
+`MinorFactions` keeps each minor's goods at its capital. Food is the only thing its squads cost.
+
+- It wants 116 food: a week of its strong squad's upkeep (6), its raise (30) and two raids' hire (80); it starts with that.
+- While it holds less, it turns a fifth of its treasury (its other goods, at the prices of the major's town nearest by road) into food a
+  day, no more than it lacks, so a minor with food lets its treasury pile up. The squads and treasury sit at its capital (its holding with the
+  most people), the only holding raids can rob.
+- Weak squad: desperate raiders (8 heads), free; its dead come back after 7 days, so a minor never stays without defenders. Strong squad:
+  warlords (6 heads), bought once its treasury is worth its raise and 4 weeks of upkeep (54 food), 1 food a head a week or it disbands;
+  its dead are replaced for 5 food a head. Raids: 8 bandit raiders hired for 5 food a head a raid; no food, no raid.
+- Raids on a minor's capital fight both squads; a won raid takes spoils and the signature goods it holds. A major's band may raid the
+  capital of a minor hostile to it within its range, for the loot, what the minor took from it over the last 14 days and the goods it holds.
+

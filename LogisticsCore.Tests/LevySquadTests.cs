@@ -31,10 +31,16 @@ public sealed class LevySquadTests
         var install = GameInstall.Locate();
         Assert.SkipWhen(install is null, "No Kenshi install.");
 
-        string report = new TradeRun(StockReport.Load(install!, mods: false, _ => { }, TradeRun.Rules()), calibrate: false, stores: true).Run(1, [1]);
+        string report = new TradeRun(StockReport.Load(install!, mods: false, _ => { }, TradeRun.Rules()), calibrate: false, stores: true)
+        {
+            UseSignatures = false, // a signature good's recruits would join on day 1
+        }.Run(1, [1]);
 
-        var rows = report.Split('\n').Where(l => l.StartsWith("| ", StringComparison.Ordinal) && !l.StartsWith("| Faction", StringComparison.Ordinal)
-            && !l.StartsWith("| ---", StringComparison.Ordinal)).ToList();
+        var rows = report.Split('\n')
+            .SkipWhile(l => !l.StartsWith("| Faction", StringComparison.Ordinal))
+            .Skip(2)
+            .TakeWhile(l => l.StartsWith("| ", StringComparison.Ordinal))
+            .ToList();
         Assert.Equal(8, rows.Count);
         Assert.All(rows, r =>
         {

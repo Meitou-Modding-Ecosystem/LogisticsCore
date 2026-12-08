@@ -4,7 +4,7 @@ using Meitou.Content;
 
 // dotnet run --project LogisticsRunner -- [--days N] [--towns N] [--nests N] [--seed N] [--save-at HOUR]   (docs/balance-runner.md)
 // dotnet run --project LogisticsRunner -- stock [--mods] [--out FILE]   (squad stock on the real map; needs the game install)
-// dotnet run --project LogisticsRunner -- economy [--mods] [--trade [--calibrate] [--stores] [--raids [--ransack] [--sack]] [--player NAME [--pressure person|contract|both|campaign] [--actions raid,ambush,contract,sabotage,blockade,hold,assassinate] [--towns N] [--from DAY] [--for DAYS] [--contracts N]] [--caravans N] [--balance] [--seed N]] [--days N] [--out FILE]   (the economy on the real map; needs the game install)
+// dotnet run --project LogisticsRunner -- economy [--mods] [--trade [--calibrate] [--stores] [--raids [--ransack] [--sack]] [--player NAME [--pressure person|contract|both|campaign] [--actions raid,ambush,contract,sabotage,blockade,hold,assassinate] [--towns N] [--from DAY] [--for DAYS] [--contracts N]] [--caravans N] [--balance] [--no-signatures] [--seed N]] [--days N] [--out FILE]   (the economy on the real map; needs the game install)
 if (args.Length > 0 && args[0] == "stock") return Stock(args[1..]);
 if (args.Length > 0 && args[0] == "economy") return Economy(args[1..]);
 
@@ -84,6 +84,7 @@ static int Economy(string[] args)
         Balance = args.Contains("--balance"),
         MarketAware = !args.Contains("--no-prices"),
         Sack = args.Contains("--sack"),
+        UseSignatures = !args.Contains("--no-signatures"),
     };
     Emit(args, run.Run(days, snapshots));
     return 0;

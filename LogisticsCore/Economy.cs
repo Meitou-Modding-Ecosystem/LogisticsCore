@@ -549,6 +549,46 @@ public sealed class Economy
     }
 
     /// <summary>
+    /// Shortens a facility's building or rebuilding job to <paramref name="share"/> of the time it has left, never under
+    /// <paramref name="minHours"/> from now (the runner's signature goods: engineers, copper alloy); false when it isn't building.
+    /// </summary>
+    internal bool Hasten(long id, double share, long minHours)
+    {
+        if (!_facilities.TryGetValue(id, out var facility) || facility.State != FacilityState.Building || facility.ReadyAt is not { } at) return false;
+
+        long left = at - _network.Hour;
+        long shorter = Math.Max(minHours, (long)Math.Round(left * share, MidpointRounding.AwayFromZero));
+        if (shorter >= left) return false;
+
+        facility.ReadyAt = _network.Hour + shorter;
+        return true;
+    }
+
+    /// <summary>
+    /// A facility's killed workers still waiting for a replacement.
+    /// </summary>
+    internal int Dead(long id) => _facilities.TryGetValue(id, out var facility) ? facility.Workers.Count(w => w.Dead) : 0;
+
+    /// <summary>
+    /// Brings up to <paramref name="count"/> killed workers of a facility back at once, free (the runner's captives); returns how many.
+    /// </summary>
+    internal int Revive(long id, int count)
+    {
+        if (!_facilities.TryGetValue(id, out var facility)) return 0;
+
+        int revived = 0;
+        foreach (var w in facility.Workers.Where(w => w.Dead).Take(count))
+        {
+            w.Dead = false;
+            w.OutUntil = null;
+            revived++;
+            _network.Raise(new WorkerBack(_network.Hour, facility.Node, id, Replaced: true));
+        }
+
+        return revived;
+    }
+
+    /// <summary>
     /// How long a job on facility <paramref name="id"/> takes from now: a day count in the cost's range (the same for the same facility and hour),
     /// times the holder's faction factor, in hours.
     /// </summary>

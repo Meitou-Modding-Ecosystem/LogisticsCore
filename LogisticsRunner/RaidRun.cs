@@ -511,15 +511,106 @@ public sealed class RaidRun
     {
         if (_run.Owner(town) is not { } faction || !_run.Majors.Contains(faction) || _run.Levies.BandAt(town) is not { } band) return;
 
-        double strength = Roads.BandStrength(faction, [.. band.Select(p => p.Tier)]);
-        var targets = _run.MajorNodes().Where(n => _run.AtWar(faction, _run.Owner(n)!) && _run.RoadDays(town, n) <= BandRange);
-        if (BestLoot(targets, strength, g => _run.Price(town, g), Roll(town, day, 7)) is not { } target) return;
-        if (!_run.Provision(town, band.Count * TradeRun.FoodPerHead * 2 * _run.Days(town, target))) return;
+        double strength = Strength(town, faction, band, 1, 0);
+        Func<string, double> price = g => _run.Price(town, g);
+        var targets = BandTargets(faction, town);
+        string? target = BestLoot(targets, strength, price, Roll(town, day, 7), n => Bonus(faction, n, day));
+        double gain = target is null ? 0 : Roads.WinChance(strength, Defence(target)) * (Loot(target, price) + Bonus(faction, target, day));
+        if (BestHunt(faction, town, strength) is { } hunt && hunt.Gain > gain)
+        {
+            Hunt(town, faction, band, strength, hunt, day);
+            return;
+        }
+
+        if (target is null || !_run.Provision(town, band.Count * TradeRun.FoodPerHead * 2 * _run.Days(town, target))) return;
 
         _run.TakeCaravan(town);
+        _run.Signatures?.BandExtra(town, spend: true);
         var party = Roads.March(PartyKind.Band, faction, strength, town, target, day);
         party.Levies.AddRange(band.Select(p => p.Id));
         Of(_run.Owner(target)!).Bands++;
+    }
+
+    /// <summary>
+    /// The points a town's band fights with: its city raiders by its levies' tiers (the role's recruits with no band), times the signature goods
+    /// at work there and <paramref name="factor"/>, plus the bands they bring and <paramref name="extra"/>.
+    /// </summary>
+    double Strength(string town, string faction, IReadOnlyList<StockedPerson>? band, double factor, double extra)
+    {
+        double points = Roads.BandStrength(faction, band is null ? [] : [.. band.Select(p => p.Tier)]);
+        var signatures = _run.Signatures;
+        return points * (signatures?.BandFactor(town) ?? 1) * factor + (signatures?.BandExtra(town, spend: false) ?? 0) + extra;
+    }
+
+    /// <summary>
+    /// The nodes a major's band from a town may raid: towns of majors at war with it and capitals of minors hostile to it, within
+    /// <see cref="BandRange"/> road days.
+    /// </summary>
+    IEnumerable<string> BandTargets(string faction, string town)
+    {
+        var towns = _run.MajorNodes().Where(n => _run.AtWar(faction, _run.Owner(n)!));
+        var minors = _run.Minors?.All.Where(m => _run.Signatures!.Hostile(faction, m.Id)).Select(m => m.Capital) ?? [];
+        return towns.Concat(minors).Where(n => _run.RoadDays(town, n) <= BandRange);
+    }
+
+    /// <summary>
+    /// What a raid on a node is worth to a major beside its loot: for a minor's capital, what the minor took from it lately and (with
+    /// <paramref name="held"/>) what the signature goods it holds are worth to the major.
+    /// </summary>
+    double Bonus(string faction, string node, int day, bool held = true)
+    {
+        if (_run.Minors?.At(node) is not { } m) return 0;
+
+        return _run.Minors.Revenge(m.Id, faction, day) + (held ? _run.Signatures!.HeldWorth(m.Id, faction, day) : 0);
+    }
+
+    /// <summary>
+    /// The smuggled signature good on the road a band could hunt for the most: the caravan, whom it carries for, and the band's gain (its value
+    /// as raiders see it, markup included, times the chance to win and that the caravan doesn't get away).
+    /// </summary>
+    (long Trip, string Against, double Gain)? BestHunt(string faction, string town, double strength)
+    {
+        if (_run.Signatures is not { } signatures) return null;
+
+        return signatures.Huntable(faction, town, BandRange)
+            .Where(h => Roads.Carries(h.Trip))
+            .Select(h => (h.Trip, h.Against, Gain: Roads.WinChance(strength, Roads.CaravanStrength(h.Trip)) * (1 - Roads.EscapeChance) * h.Value))
+            .OrderByDescending(h => h.Gain)
+            .ThenBy(h => h.Trip)
+            .Select(h => ((long, string, double)?)h)
+            .FirstOrDefault();
+    }
+
+    /// <summary>
+    /// A town's band goes after a smuggled caravan on its roads.
+    /// </summary>
+    void Hunt(string town, string faction, List<StockedPerson> band, double strength, (long Trip, string Against, double Gain) hunt, int day)
+    {
+        if (!_run.Provision(town, band.Count * TradeRun.FoodPerHead * 2 * BandRange)) return;
+        if (Roads.Hunt(faction, strength, town, hunt.Trip, hunt.Against, BandRange, day) is not { } party) return;
+
+        _run.TakeCaravan(town);
+        _run.Signatures?.BandExtra(town, spend: true);
+        party.Levies.AddRange(band.Select(p => p.Id));
+        Of(faction).Hunts++;
+    }
+
+    /// <summary>
+    /// What a town's band would gain on its best raid now with its points times <paramref name="factor"/> plus <paramref name="extra"/>: the
+    /// chance to win times the loot and revenge, at the town's prices (0 with no target). Held signature goods are left out: they are what this
+    /// prices.
+    /// </summary>
+    internal double BandGain(string town, int day, double factor, double extra)
+    {
+        if (_run.Owner(town) is not { } faction || !_run.Majors.Contains(faction)) return 0;
+
+        double strength = Strength(town, faction, _run.Levies.BandAt(town), factor, extra);
+        Func<string, double> price = g => _run.Price(town, g);
+        return BandTargets(faction, town)
+            .Where(n => _run.Minors?.At(n) is not null || Working(n).Any())
+            .Select(n => Roads.WinChance(strength, Defence(n)) * (Loot(n, price) + Bonus(faction, n, day, held: false)))
+            .DefaultIfEmpty(0)
+            .Max();
     }
 
     /// <summary>
@@ -530,11 +621,13 @@ public sealed class RaidRun
     {
         string? owner = _run.Owner(band.Target!);
         var levies = band.Levies.Select(_run.Network.Squads.Find).OfType<StockedPerson>().ToList();
-        if (owner is null || !_run.Majors.Contains(owner) || levies.Count == 0) return;
+        bool minor = _run.Minors?.At(band.Target!) is not null;
+        if (owner is null || !_run.Majors.Contains(owner) && !minor || levies.Count == 0) return;
 
         if (Beats(band.Strength, band.Target!, day, Roll(band.Target!, day, 6)))
         {
             Of(band.Side).SpoilsTaken += Win(band.Target!, day, Of(owner), band.Home);
+            if (minor) _run.Signatures?.Seize(owner, band.Side, day);
             foreach (var p in levies.Where(p => Rng.Float(Roll($"band:{p.Id}", day, 33)) < Casualties.WonToTheLast)) Lose(band.Side, p.Id, captured: false);
             return;
         }
@@ -582,21 +675,22 @@ public sealed class RaidRun
         double strength = Roads.HiredStrength(side, PartyKind.Raider);
         var targets = _run.MajorNodes().Where(n => victims.Contains(_run.Name(_run.Owner(n)!)) && _run.RoadDays(raider, n) <= MinorRange);
         if (BestLoot(targets, strength, CataloguePrice, Roll(raider, day, 9)) is not { } target) return;
+        if (_run.Minors is { } minors && !minors.HireRaid(side)) return;
 
         Roads.March(PartyKind.Raider, side, strength, raider, target, day);
         Of(_run.Owner(target)!).Minors++;
     }
 
     /// <summary>
-    /// The target that pays best: what a won raid would carry off (<see cref="Loot"/>) at <paramref name="price"/>, times the chance to win by
-    /// points; null when none has anything to take. Ties go to the dice.
+    /// The target that pays best: what a won raid would carry off (<see cref="Loot"/>) at <paramref name="price"/> plus its
+    /// <paramref name="bonus"/>, times the chance to win by points; null when none has anything to take. Ties go to the dice.
     /// </summary>
-    string? BestLoot(IEnumerable<string> targets, double strength, Func<string, double> price, ulong roll)
+    string? BestLoot(IEnumerable<string> targets, double strength, Func<string, double> price, ulong roll, Func<string, double>? bonus = null)
     {
         var paying = targets
-            .Where(n => Working(n).Any())
+            .Where(n => _run.Minors?.At(n) is not null || Working(n).Any())
             .Select(n => (Node: n, Win: Roads.WinChance(strength, Defence(n))))
-            .Select(t => (t.Node, Gain: t.Win * Loot(t.Node, price)))
+            .Select(t => (t.Node, Gain: t.Win * (Loot(t.Node, price) + (bonus?.Invoke(t.Node) ?? 0))))
             .Where(t => t.Gain > 0)
             .OrderByDescending(t => t.Gain)
             .ThenBy(t => t.Node, StringComparer.Ordinal)
@@ -770,15 +864,19 @@ public sealed class RaidRun
     /// </summary>
     internal void Arrived(Roads.Party party, int day)
     {
-        if (_run.Owner(party.Target!) is not { } owner || !_run.Majors.Contains(owner)) return;
+        if (_run.Owner(party.Target!) is not { } owner) return;
+        if (party.Kind == PartyKind.Band)
+        {
+            BandArrives(party, day);
+            return;
+        }
+
+        if (!_run.Majors.Contains(owner)) return;
 
         switch (party.Kind)
         {
-            case PartyKind.Band:
-                BandArrives(party, day);
-                break;
             case PartyKind.Raider:
-                if (Beats(party.Strength, party.Target!, day, Roll(party.Side + party.Target, day, 10))) Win(party.Target!, day, Of(owner), null);
+                if (Beats(party.Strength, party.Target!, day, Roll(party.Side + party.Target, day, 10))) MinorWin(party, owner, day);
                 break;
             case PartyKind.Contractor:
                 if (Beats(party.Strength, party.Target!, day, Roll(party.Target!, day, 14 + (ulong)party.Id * 31)))
@@ -794,6 +892,16 @@ public sealed class RaidRun
     }
 
     /// <summary>
+    /// A minor's raiders won: the spoils go to the minor's capital (with treasuries; else they are lost) and the major remembers what it lost.
+    /// </summary>
+    void MinorWin(Roads.Party party, string owner, int day)
+    {
+        string? home = _run.Minors?.Capital(party.Side);
+        Win(party.Target!, day, Of(owner), home);
+        _run.Minors?.Caused(party.Side, owner, _spoilsCats, day);
+    }
+
+    /// <summary>
     /// A paid saboteur wins by its points against the town's guard and watch (<see cref="Beats"/>) and wrecks the town's best facility (kitchens
     /// first); the stores are untouched and it
     /// keeps the facility's building goods as salvage.
@@ -806,7 +914,7 @@ public sealed class RaidRun
         var facility = Working(party.Target!).OrderByDescending(f => Output(f) == EconomyCatalog.Food ? 2 : 1).ThenBy(f => f.Id).FirstOrDefault();
         hit.Won++;
         _lostAt[party.Target!] = day;
-        if (facility is null) return;
+        if (facility is null || _run.Signatures?.NoWreck(party.Target!) == true) return;
 
         _run.Network.Economy.WreckFacility(facility.Id);
         hit.Wrecked++;
@@ -860,9 +968,16 @@ public sealed class RaidRun
     }
 
     /// <summary>
-    /// The points a raid on a town has to beat: all its ready defenders together (<see cref="DefenceSquads"/>).
+    /// The points a raid on a town has to beat: all its ready defenders together (<see cref="DefenceSquads"/>) and the bands signature goods
+    /// hired, times the goods at work there; a minor's capital its weak and strong squads (<see cref="MinorFactions.Defence"/>).
     /// </summary>
-    internal double Defence(string node) => _run.Defenders.Points(node);
+    internal double Defence(string node)
+    {
+        if (_run.Minors?.At(node) is not null) return _run.Minors.Defence(node);
+
+        var signatures = _run.Signatures;
+        return (_run.Defenders.Points(node) + (signatures?.DefenceExtra(node) ?? 0)) * (signatures?.DefenceFactor(node) ?? 1);
+    }
 
     /// <summary>
     /// Whether <paramref name="attack"/> points beat a town's defence (its defenders fall by <see cref="Casualties"/>) on the dice <paramref name="roll"/>: by points, A / (A + D).
@@ -875,7 +990,8 @@ public sealed class RaidRun
 
         bool won = Rng.Float(roll) < Roads.WinChance(attack, Defence(node));
         double dead = won ? Casualties.LostToTheLast : Casualties.WonAtRetreat;
-        _run.Defenders.Fought(node, won, dead, id => Rng.Float(Roll($"{node}:{id}", day, 32)));
+        if (_run.Minors?.At(node) is not null) _run.Minors.Fought(node, won, dead, day, i => Rng.Float(Roll($"{node}:m{i}", day, 32)));
+        else _run.Defenders.Fought(node, won, dead, id => Rng.Float(Roll($"{node}:{id}", day, 32)));
         return won;
     }
 
@@ -984,12 +1100,13 @@ public sealed class RaidRun
         {
             var facility = focus ? working.OrderByDescending(f => Output(f) == EconomyCatalog.Food ? 2 : 1).ThenBy(f => f.Id).First()
                 : working[Rng.Int(Roll(node, day, 15), working.Count)];
-            if (Repeat(node, day) && Repeats == RepeatHit.Ransack)
+            bool wreck = Repeat(node, day) && _run.Signatures?.NoWreck(node) != true;
+            if (wreck && Repeats == RepeatHit.Ransack)
             {
                 _run.Network.Economy.HitWorkers(facility.Id, facility.Workers, RansackHours, 0);
                 hit.Wrecked++;
             }
-            else if (Repeat(node, day))
+            else if (wreck)
             {
                 _run.Network.Economy.WreckFacility(facility.Id);
                 hit.Wrecked++;
@@ -999,6 +1116,7 @@ public sealed class RaidRun
                 int dead = Enumerable.Range(0, facility.Workers).Count(i => Rng.Float(Roll($"{facility.Id}:{i}", day, 31)) < Casualties.LostToTheLast);
                 _run.Network.Economy.HitWorkers(facility.Id, facility.Workers - dead, KnockOutHours, dead);
                 hit.WorkersKilled += dead;
+                if (dead > 0) _run.Signatures?.WorkersKilled(node, facility.Id, dead);
             }
 
             if (Sack) KnockOut(working.Where(f => f.Id != facility.Id));
@@ -1035,6 +1153,7 @@ public sealed class RaidRun
     double Spoils(string node, int day, string? home)
     {
         double total = 0;
+        _spoilsCats = 0;
         if (_run.Home(node) != node) return 0; // an estate keeps no stores of its own
         foreach (var (good, amount) in _run.Network.Economy.Goods(node).ToList())
         {
@@ -1043,11 +1162,17 @@ public sealed class RaidRun
 
             if (_recovering.TryGetValue(node, out var recovering)) recovering.Left[good] -= take;
             total += take;
+            _spoilsCats += take * CataloguePrice(good);
             if (home is not null) _run.Deliver(day + _run.Days(node, home), home, good, take);
         }
 
         return total;
     }
+
+    /// <summary>
+    /// The last spoils taken (<see cref="Spoils"/>) at catalogue prices.
+    /// </summary>
+    double _spoilsCats;
 
     /// <summary>
     /// What a won raid takes of a good a node holds: <see cref="SpoilsShare"/> up to <see cref="SpoilsCap"/> (a sack <see cref="SackShare"/>),
@@ -1063,6 +1188,21 @@ public sealed class RaidRun
     /// Whether a node lost a raid within <see cref="RepeatDays"/>.
     /// </summary>
     bool Repeat(string node, int day) => _lostAt.TryGetValue(node, out int at) && day - at <= RepeatDays;
+
+    /// <summary>
+    /// Whether a node lost a raid within the last <paramref name="days"/> days.
+    /// </summary>
+    internal bool LostWithin(string node, int day, int days) => _lostAt.TryGetValue(node, out int at) && day - at <= days;
+
+    /// <summary>
+    /// Whether a town is recovering from a lost raid (its workers aren't back).
+    /// </summary>
+    internal bool Recovering(string node) => _recovering.ContainsKey(node);
+
+    /// <summary>
+    /// Whether a node's deposit of a good has failed or its diggers are knocked out today.
+    /// </summary>
+    internal bool Failed(string node, string good, int day) => _failed.TryGetValue((node, good), out int until) && until >= day;
 
     /// <summary>
     /// A faction's facilities.
@@ -1109,6 +1249,11 @@ public sealed class RaidRun
         /// Raids on it by majors' war bands, minor raiders, wild raiders, the player in person and the player's contracts.
         /// </summary>
         public int Bands, Minors, Wild, Player, Contracts;
+
+        /// <summary>
+        /// Bands it sent after smuggled caravans.
+        /// </summary>
+        public int Hunts;
 
         /// <summary>
         /// Raids on it won, facilities wrecked (or ransacked), deposit failures (not counting raided ones) and caravans lost.
@@ -1262,6 +1407,9 @@ public sealed class RaidRun
         foreach (string f in _run.Majors.Where(f => Of(f).RaidersKilled + Of(f).Captured + Of(f).Jailed > 0))
             text.AppendLine($"{_run.Name(f)}'s bands lost {N(Of(f).RaidersKilled)} raiders killed and {N(Of(f).Captured)} captured; its towns jailed "
                 + $"{N(Of(f).Jailed)} raiders.").AppendLine();
+
+        int minorJailed = _run.Minors?.All.Sum(m => Of(m.Id).Jailed) ?? 0;
+        if (minorJailed > 0) text.AppendLine($"Minor factions' capitals jailed {N(minorJailed)} raiders.").AppendLine();
     }
 
     /// <summary>

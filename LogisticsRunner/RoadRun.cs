@@ -290,6 +290,41 @@ public sealed class Roads
     }
 
     /// <summary>
+    /// Sends a war band after a caravan carrying goods for or from <paramref name="against"/>: from tomorrow it waits on each road of the
+    /// caravan's walk that touches a node within <paramref name="range"/> road days of <paramref name="from"/>, on the day the caravan is there;
+    /// null when the caravan passes none of them.
+    /// </summary>
+    internal Party? Hunt(string side, double strength, string from, long trip, string against, double range, int day)
+    {
+        if (!_caravans.TryGetValue(trip, out var caravan)) return null;
+
+        var legs = caravan.Legs
+            .Where(l => l.Day > day && (_run.RoadDays(from, l.Road.Item1) <= range || _run.RoadDays(from, l.Road.Item2) <= range))
+            .Select(l => (l.Day, l.Road, Way: 0))
+            .ToList();
+        if (legs.Count == 0) return null;
+
+        var party = new Party
+        {
+            Id = ++_lastParty, Kind = PartyKind.Band, Side = side, Strength = strength, Against = against, Home = from, PerDay = PerDay(PartyKind.Band),
+        };
+        party.Legs.AddRange(legs);
+        party.Until = legs.Max(l => l.Day);
+        _parties.Add(party);
+        return party;
+    }
+
+    /// <summary>
+    /// Whether a caravan is on the road.
+    /// </summary>
+    internal bool Carries(long trip) => _caravans.ContainsKey(trip);
+
+    /// <summary>
+    /// A caravan's points (0 when it is not on the road).
+    /// </summary>
+    internal double CaravanStrength(long trip) => _caravans.TryGetValue(trip, out var c) ? c.Strength : 0;
+
+    /// <summary>
     /// Posts a party on a road from tomorrow for <paramref name="days"/> days, against <paramref name="against"/>.
     /// </summary>
     internal Party Hold(PartyKind kind, string side, double strength, (string, string) road, int day, int days, string against)
@@ -305,14 +340,18 @@ public sealed class Roads
     }
 
     /// <summary>
-    /// Puts a caravan on the road for a trip from <paramref name="from"/> to <paramref name="to"/>, or adds a stop to it; it starts weak.
+    /// Puts a caravan on the road for a trip from <paramref name="from"/> to <paramref name="to"/>, or adds a stop to it; it starts weak and
+    /// walks a weak caravan's pace times <paramref name="pace"/>.
     /// </summary>
-    internal void Dispatch(long trip, string from, string to, int day, int offset)
+    internal void Dispatch(long trip, string from, string to, int day, int offset, double pace = 1)
     {
         string source = _run.Owner(from)!;
         if (!_caravans.TryGetValue(trip, out var caravan))
         {
-            _caravans[trip] = caravan = new Caravan { Trip = trip, Source = source, Strength = RolePoints(source, SquadRole.WeakCaravan) };
+            _caravans[trip] = caravan = new Caravan
+            {
+                Trip = trip, Source = source, Strength = RolePoints(source, SquadRole.WeakCaravan), PerDay = TradeRun.UnitsPerDay * pace,
+            };
             caravan.Protected.Add(source);
         }
 
@@ -479,6 +518,7 @@ public sealed class Roads
         bool won = Rng.Float(_raids.Roll($"{party.Id}:{caravan.Trip}", day, 18)) < WinChance(party.Strength, caravan.Strength);
         if (won)
         {
+            _run.Signatures?.Taken(caravan.Trip, party.Side, day);
             double units = _run.DropTrip(caravan.Trip);
             _caravans.Remove(caravan.Trip);
             _run.Risk.Taken(road, day);

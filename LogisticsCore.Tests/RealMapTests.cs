@@ -234,7 +234,8 @@ public class RealMapTests
 
         var bands = Regex.Matches(report, @"'s bands lost ([\d,]+) raiders killed and ([\d,]+) captured; its towns jailed ([\d,]+) raiders\.");
         Assert.True(bands.Sum(b => Count(b, 2)) > bands.Sum(b => Count(b, 1)), report);
-        Assert.Equal(bands.Sum(b => Count(b, 2)), bands.Sum(b => Count(b, 3)));
+        var minors = Regex.Match(report, @"Minor factions' capitals jailed ([\d,]+) raiders\.");
+        Assert.Equal(bands.Sum(b => Count(b, 2)), bands.Sum(b => Count(b, 3)) + (minors.Success ? Count(minors, 1) : 0));
 
         static int Count(Match m, int group) => int.Parse(m.Groups[group].Value.Replace(",", ""));
     }
@@ -254,7 +255,8 @@ public class RealMapTests
     [Fact]
     public void A_campaign_on_the_Shek_holds_their_roads_takes_caravans_and_flips_a_town_after_fighting_its_leader()
     {
-        string report = ShekRun(new PlayerPlan(ShekKingdom, Pressure.Campaign, 11, 60), days: 90);
+        // Without signature goods: with them the Shek stay above half fed (cut stone, captives, bought food) and no town becomes flippable.
+        string report = ShekRun(new PlayerPlan(ShekKingdom, Pressure.Campaign, 11, 60), days: 90, signatures: false);
 
         Assert.Contains("(campaign: contract, blockade, hold, assassinate)", report);
         var row = Regex.Match(report, @"\| Shek Kingdom \| [^\n]*\| (\d+) / \d+ / \d+ \| \d+ / \d+ \| (\d+) \| (\d+): [^|]+ day \d+ \| (?:day \d+|no) \|");
@@ -297,9 +299,10 @@ public class RealMapTests
     const string ShekKingdom = "Shek Kingdom";
 
     /// <summary>
-    /// A raid run on the base game, with the player following <paramref name="plan"/> (its faction named <see cref="ShekKingdom"/>) or no player.
+    /// A raid run on the base game, with the player following <paramref name="plan"/> (its faction named <see cref="ShekKingdom"/>) or no player,
+    /// with signature goods unless <paramref name="signatures"/> is false.
     /// </summary>
-    static string ShekRun(PlayerPlan? plan, int days, bool sack = false)
+    static string ShekRun(PlayerPlan? plan, int days, bool sack = false, bool signatures = true)
     {
         var install = GameInstall.Locate();
         Assert.SkipWhen(install is null, "No Kenshi install.");
@@ -309,6 +312,7 @@ public class RealMapTests
         return new TradeRun(map, calibrate: false, stores: true, raids: true, plan is null ? null : plan with { Faction = shek }, RepeatHit.Wreck)
         {
             Sack = sack,
+            UseSignatures = signatures,
         }.Run(days, [days]);
     }
 
@@ -462,7 +466,10 @@ public class RealMapTests
         var install = GameInstall.Locate();
         Assert.SkipWhen(install is null, "No Kenshi install.");
 
-        string report = new TradeRun(StockReport.Load(install!, mods: false, _ => { }, TradeRun.Rules()), calibrate: false, stores: true).Run(1, [1]);
+        string report = new TradeRun(StockReport.Load(install!, mods: false, _ => { }, TradeRun.Rules()), calibrate: false, stores: true)
+        {
+            UseSignatures = false, // a signature good's recruits would join on day 1
+        }.Run(1, [1]);
 
         string[] majors = ["The Holy Nation", "United Cities", "Slave Traders", "Shek Kingdom", "Tech Hunters", "Western Hive", "Swampers", "Cannibals"];
         double people = TradeRun.PeoplePerMajor + LevySquads.FreeSquads * TradeRun.SquadSize; // residents plus the free squads

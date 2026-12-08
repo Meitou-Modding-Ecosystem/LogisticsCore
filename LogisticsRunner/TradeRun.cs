@@ -383,7 +383,9 @@ public sealed class TradeRun
             .Select(n => n.Owner!)
             .Distinct()
             .OrderBy(f => f, StringComparer.Ordinal)];
-        Distances(VanillaEdges.Build(map.Data), raids ? [.. RaidRun.RaiderNodes(this)] : []);
+        _minors = new MinorFactions(this);
+        var extra = (raids ? RaidRun.RaiderNodes(this) : []).Concat(_minors.All.Select(m => m.Capital)).Distinct();
+        Distances(VanillaEdges.Build(map.Data), [.. extra]);
         foreach (string f in _majors)
             _scale[f] = PeoplePerMajor / Math.Max(1, MajorNodes().Where(n => Owner(n) == f).Sum(n => _network.Squads.People(n).Count));
         FarmFactor = calibrate ? Math.Max(1, 1.1 * FoodNeed() / FoodFromFarms()) : 1;
@@ -391,7 +393,34 @@ public sealed class TradeRun
         if (stores) Stock();
         if (raids || player is not null) _raids = new RaidRun(this, player, repeats, seed);
         _review = new FacilityReview(this);
+        _signatures = new Signatures(this);
     }
+
+    /// <summary>
+    /// The minor factions, made for every run.
+    /// </summary>
+    readonly MinorFactions _minors;
+
+    /// <summary>
+    /// The signature goods, made for every run.
+    /// </summary>
+    readonly Signatures _signatures;
+
+    /// <summary>
+    /// Whether the run has signature goods and the minors' treasuries (docs/balance-runner.md "Signature goods", "Minor treasury"); on by
+    /// default, off with the runner's <c>--no-signatures</c>.
+    /// </summary>
+    public bool UseSignatures { get; init; } = true;
+
+    /// <summary>
+    /// The signature goods, when the run has them.
+    /// </summary>
+    internal Signatures? Signatures => UseSignatures ? _signatures : null;
+
+    /// <summary>
+    /// The minor factions, when the run has signature goods (else minors raid for free and keep no treasury).
+    /// </summary>
+    internal MinorFactions? Minors => UseSignatures ? _minors : null;
 
     /// <summary>
     /// Fed people per stocked resident, by faction, fixed at the start (<see cref="PeoplePerMajor"/>).
@@ -592,7 +621,7 @@ public sealed class TradeRun
     /// <summary>
     /// A stock node and the estates working on its stock.
     /// </summary>
-    List<string> Members(string node) => [.. MajorNodes().Where(n => Home(n) == node)];
+    internal List<string> Members(string node) => [.. MajorNodes().Where(n => Home(n) == node)];
 
     /// <summary>
     /// The people a stock node feeds: its own and its estates'.
@@ -608,7 +637,7 @@ public sealed class TradeRun
     /// How two factions trade: 0 the same, 1 friendly, 2 hostile (the pairs of <see cref="HostileNames"/>, and the Cannibals with anyone else).
     /// Every relation trades directly over the road and the whole shipment arrives.
     /// </summary>
-    int Relation(string a, string b)
+    internal int Relation(string a, string b)
     {
         if (a == b) return 0;
 
@@ -819,6 +848,8 @@ public sealed class TradeRun
         }
 
         _raids?.Report(text, days);
+        Signatures?.Report(text, _majors, _minors.All.Select(m => m.Id));
+        Minors?.Report(text);
         if (Balance) _ledger.Report(text, _majors, _name, Held, days, _network.Economy.Catalog);
         return text.ToString();
     }
@@ -871,6 +902,8 @@ public sealed class TradeRun
         Eat();
         Defenders.Day();
         Levies.Day(day);
+        Minors?.Day(day);
+        Signatures?.Day(day);
         Train(day);
         _raids?.Raids(day);
         Risk.Forget(day);
@@ -983,6 +1016,7 @@ public sealed class TradeRun
         foreach (var t in _transit.Where(t => t.Day <= day))
         {
             if (_raids?.Roads.Raided(t.Node, day) == true) _raids.CaravanStopped(t.Node, [Owner(t.Node)!], t.Amount);
+            else if (t.Good.StartsWith(SignaturePrefix, StringComparison.Ordinal)) _signatures.Arrived(t.Trip, day);
             else _network.Economy.AddGoods(t.Node, t.Good, t.Amount);
         }
         _transit.RemoveAll(t => t.Day <= day);
@@ -1006,7 +1040,7 @@ public sealed class TradeRun
             {
                 var result = plan.Convert is { } id
                     ? _network.Economy.ConvertFacility(id, plan.Type)
-                    : _network.Economy.QueueFacility(plan.Node, plan.Type);
+                    : Queue(plan.Node, plan.Type);
                 if (result == EconomyResult.NotEnoughGoods) continue;
                 if (result == EconomyResult.Done) TallyOf(faction).Built++;
 
@@ -1029,7 +1063,10 @@ public sealed class TradeRun
             .ThenBy(f => f.Id);
         foreach (var f in wrecked)
         {
-            if (_network.Economy.RebuildFacility(f.Id) == EconomyResult.Done) TallyOf(faction).Rebuilt++;
+            if (_network.Economy.RebuildFacility(f.Id) != EconomyResult.Done) continue;
+
+            TallyOf(faction).Rebuilt++;
+            Signatures?.Rebuilt(f.Id, f.NodeId);
         }
     }
 
@@ -1130,10 +1167,20 @@ public sealed class TradeRun
     {
         if (_planned.ContainsKey(faction)) return false;
 
-        var result = convert is { } id ? _network.Economy.ConvertFacility(id, type) : _network.Economy.QueueFacility(node, type);
+        var result = convert is { } id ? _network.Economy.ConvertFacility(id, type) : Queue(node, type);
         if (result == EconomyResult.Done) TallyOf(faction).Built++;
         if (result == EconomyResult.NotEnoughGoods) _planned[faction] = (node, type, convert);
         return result is EconomyResult.Done or EconomyResult.NotEnoughGoods;
+    }
+
+    /// <summary>
+    /// Starts a new facility at a node (<see cref="Economy.QueueFacility"/>); a signature good at work there may cut its cost and days.
+    /// </summary>
+    EconomyResult Queue(string node, string type)
+    {
+        var result = _network.Economy.QueueFacility(node, type);
+        if (result == EconomyResult.Done) Signatures?.Built(node, type);
+        return result;
     }
 
     /// <summary>
@@ -1222,7 +1269,7 @@ public sealed class TradeRun
         string? muster = _muster.GetValueOrDefault(faction);
         foreach (string node in FactionNodes(faction).OrderBy(n => n == muster ? -1 : Preference(n)).ThenBy(n => n, StringComparer.Ordinal))
         {
-            var result = _network.Economy.QueueFacility(node, type);
+            var result = Queue(node, type);
             if (result == EconomyResult.Done) TallyOf(faction).Built++;
             if (result == EconomyResult.NotEnoughGoods) _planned[faction] = (node, type, null);
             if (result is EconomyResult.Done or EconomyResult.NotEnoughGoods) return true;
@@ -1369,7 +1416,7 @@ public sealed class TradeRun
         {
             if (_network.Squads.Find(id) is not { } p || p.Tier == Tier.Elite) continue;
 
-            double chance = p.Tier == Tier.Recruit ? DrillVeteran : DrillElite;
+            double chance = (p.Tier == Tier.Recruit ? DrillVeteran : DrillElite) * (Signatures?.DrillFactor(p.NodeId) ?? 1);
             if (Rng.Float(Rng.Hash(7, (ulong)id, RngPurpose.Test, (ulong)day)) < chance) _network.Squads.SetTier(id, p.Tier + 1);
         }
 
@@ -1871,17 +1918,28 @@ public sealed class TradeRun
     double Room(string from, string to, int relation)
     {
         var trips = _trips.GetValueOrDefault(from) ?? [];
-        if (TripFor(trips, to, relation) is { } trip) return GuardedLoad - trip.Load;
-        return trips.Count < CaravansPerDay ? GuardedLoad : 0;
+        double most = GuardedLoad * LoadFactor(from);
+        if (TripFor(trips, to, relation, most) is { } trip) return most - trip.Load;
+        return trips.Count < CaravansPerDay ? most : 0;
     }
 
     /// <summary>
-    /// Today's caravan that stops at <paramref name="to"/>, else one with room, the same kind of buyer, a free stop and a stop within
-    /// <see cref="StopRange"/> road days of <paramref name="to"/>.
+    /// The factor on the loads of caravans leaving a node (Garru packs, guild caravans).
     /// </summary>
-    Trip? TripFor(List<Trip> trips, string to, int relation) =>
+    double LoadFactor(string from) => Signatures?.LoadFactor(from) ?? 1;
+
+    /// <summary>
+    /// The factor on the pace of caravans leaving a node (fog guides).
+    /// </summary>
+    double PaceFactor(string from) => Signatures?.SpeedFactor(from) ?? 1;
+
+    /// <summary>
+    /// Today's caravan that stops at <paramref name="to"/>, else one with room under <paramref name="most"/>, the same kind of buyer, a free
+    /// stop and a stop within <see cref="StopRange"/> road days of <paramref name="to"/>.
+    /// </summary>
+    Trip? TripFor(List<Trip> trips, string to, int relation, double most) =>
         trips.FirstOrDefault(t => t.Stops.Contains(to))
-        ?? trips.FirstOrDefault(t => t.Stops.Count is > 0 and < MaxStops && t.Relation == relation && t.Load < GuardedLoad
+        ?? trips.FirstOrDefault(t => t.Stops.Count is > 0 and < MaxStops && t.Relation == relation && t.Load < most
             && t.Stops.Any(s => Days(s, to) <= StopRange));
 
     /// <summary>
@@ -1911,11 +1969,12 @@ public sealed class TradeRun
     void Send(int day, string from, string to, string good, double amount, int relation)
     {
         if (!_trips.TryGetValue(from, out var trips)) _trips[from] = trips = [];
-        if (TripFor(trips, to, relation) is not { } trip)
+        if (TripFor(trips, to, relation, GuardedLoad * LoadFactor(from)) is not { } trip)
         {
             trip = new Trip { Relation = relation, Id = ++_lastTrip };
             trips.Add(trip);
             TallyOf(Owner(from)!).Caravans++;
+            _sent.Add((day, from, trip));
         }
 
         if (!trip.Stops.Contains(to)) trip.Stops.Add(to);
@@ -1924,9 +1983,9 @@ public sealed class TradeRun
         _valueFlow[(from, to)] = _valueFlow.GetValueOrDefault((from, to)) + amount * Price(from, good);
         if (relation > 0) _ledger.Traded(Owner(from)!, Owner(to)!, good, amount, amount);
 
-        int travel = TravelDays(from, to, trip.Guarded ? GuardedPerDay : UnitsPerDay) + trip.Stops.IndexOf(to);
+        int travel = TravelDays(from, to, (trip.Guarded ? GuardedPerDay : UnitsPerDay) * PaceFactor(from)) + trip.Stops.IndexOf(to);
         _transit.Add((day + travel, to, good, amount, trip.Id));
-        _raids?.Roads.Dispatch(trip.Id, from, to, day, trip.Stops.IndexOf(to));
+        _raids?.Roads.Dispatch(trip.Id, from, to, day, trip.Stops.IndexOf(to), PaceFactor(from));
         Guard(trip, from, to, good, amount, travel, day);
         if (trip.Guarded) Slow(trip, from, day);
         var tally = TallyOf(Owner(to)!);
@@ -1944,11 +2003,11 @@ public sealed class TradeRun
         trip.Value += amount * Price(from, good);
         trip.Risk = Math.Max(trip.Risk, 1 - Risk.Arrives(Path(from, to), TravelDays(from, to), day));
         trip.Days = Math.Max(trip.Days, travel);
-        if (trip.Guarded || (trip.Load <= CaravanLoad && !WorthGuarding(trip))) return;
+        if (trip.Guarded || (trip.Load <= CaravanLoad * LoadFactor(from) && !WorthGuarding(trip))) return;
 
         trip.Guarded = true;
         TallyOf(Owner(from)!).Guarded++;
-        _raids?.Roads.Guard(trip.Id, GuardedPerDay);
+        _raids?.Roads.Guard(trip.Id, GuardedPerDay * PaceFactor(from));
     }
 
     /// <summary>
@@ -1959,7 +2018,8 @@ public sealed class TradeRun
         for (int i = 0; i < _transit.Count; i++)
         {
             var t = _transit[i];
-            if (t.Trip == trip.Id) _transit[i] = t with { Day = day + TravelDays(from, t.Node, GuardedPerDay) + trip.Stops.IndexOf(t.Node) };
+            if (t.Trip == trip.Id)
+                _transit[i] = t with { Day = day + TravelDays(from, t.Node, GuardedPerDay * PaceFactor(from)) + trip.Stops.IndexOf(t.Node) };
         }
     }
 
@@ -2102,6 +2162,92 @@ public sealed class TradeRun
     /// Puts goods on the road to a node.
     /// </summary>
     internal void Deliver(int day, string node, string good, double amount) => _transit.Add((day, node, good, amount, ++_lastTrip));
+
+    #endregion
+
+    #region Signature goods on the road
+
+    /// <summary>
+    /// The prefix of a signature good on the road (its id follows): it is no good of the catalogue and reaches the buyer's holding, not its stock.
+    /// </summary>
+    internal const string SignaturePrefix = "sig:";
+
+    /// <summary>
+    /// The caravans sent over the last <see cref="TripMemoryDays"/> days: the day, the sender and the caravan.
+    /// </summary>
+    readonly List<(int Day, string From, Trip Trip)> _sent = [];
+
+    /// <summary>
+    /// Days of caravans a node remembers when judging a caravan good.
+    /// </summary>
+    public const int TripMemoryDays = 14;
+
+    /// <summary>
+    /// A node's caravans over the last <see cref="TripMemoryDays"/> days: sent a day, sent full a day, their mean cargo value, the mean share
+    /// expected lost on the road, and their mean road days.
+    /// </summary>
+    internal (double PerDay, double Full, double Value, double Lost, double Days) TripStats(string node, int day)
+    {
+        _sent.RemoveAll(s => s.Day <= day - TripMemoryDays);
+        var trips = _sent.Where(s => s.From == node && s.Trip.Stops.Count > 0).Select(s => s.Trip).ToList();
+        if (trips.Count == 0) return (0, 0, 0, 0, 0);
+
+        double full = trips.Count(t => t.Load >= CaravanLoad - 0.5);
+        return (trips.Count / (double)TripMemoryDays, full / TripMemoryDays, trips.Average(t => t.Value), trips.Average(t => t.Risk),
+            trips.Average(t => t.Days));
+    }
+
+    /// <summary>
+    /// Sends a sold signature good from <paramref name="from"/> to <paramref name="to"/> on a caravan of its own (road parties can take it);
+    /// returns the caravan's id.
+    /// </summary>
+    internal long ShipSignature(string from, string to, int day, string good)
+    {
+        long trip = ++_lastTrip;
+        _transit.Add((day + Days(from, to) + (from == to ? 1 : 0), to, SignaturePrefix + good, 1, trip));
+        if (from != to) _raids?.Roads.Dispatch(trip, from, to, day, 0);
+        return trip;
+    }
+
+    /// <summary>
+    /// Whether a caravan still has goods on the road.
+    /// </summary>
+    internal bool OnRoad(long trip) => _transit.Any(t => t.Trip == trip);
+
+    /// <summary>
+    /// A buyer at <paramref name="buyer"/> pays <paramref name="cats"/> at its own prices in the goods its stock node can spare (dearest first,
+    /// food and what it lacks never); <paramref name="sellerShare"/> of each part reaches <paramref name="seller"/>'s stock by road, the rest
+    /// stays with the smugglers. False, with nothing paid, when it can't spare that much.
+    /// </summary>
+    internal bool Pay(string buyer, string seller, double cats, double sellerShare, int day)
+    {
+        string stock = Home(buyer);
+        var offers = _network.Economy.Goods(stock)
+            .Where(g => g.Key != EconomyCatalog.Food)
+            .Select(g => (Good: g.Key, Units: Math.Min(g.Value, Spare(stock, g.Key)), Price: Price(stock, g.Key)))
+            .Where(o => o.Units > 0.01 && o.Price > 0)
+            .OrderByDescending(o => o.Price)
+            .ThenBy(o => o.Good, StringComparer.Ordinal)
+            .ToList();
+        if (offers.Sum(o => o.Units * o.Price) + 1e-9 < cats) return false;
+
+        foreach (var o in offers)
+        {
+            if (cats <= 1e-9) break;
+
+            double units = Math.Min(o.Units, cats / o.Price);
+            _network.Economy.TakeGoods(stock, o.Good, units);
+            Deliver(day + Days(stock, seller), seller, o.Good, units * sellerShare);
+            cats -= units * o.Price;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// A levy that came without gear (zealots): nothing goes back to the stock when it disbands.
+    /// </summary>
+    internal void Unarmed(long id) => _gear[id] = (false, false);
 
     #endregion
 

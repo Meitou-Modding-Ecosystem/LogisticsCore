@@ -115,6 +115,11 @@ public sealed class LevySquads
     public sealed class Counts
     {
         public int Raised, FreeBack, Missed, Disbanded, Defence;
+
+        /// <summary>
+        /// Paid squads of free recruits a signature good brought.
+        /// </summary>
+        public int Recruited;
     }
 
     /// <summary>
@@ -232,11 +237,11 @@ public sealed class LevySquads
     List<(string Good, double Amount)> Upkeep(Squad squad, int k)
     {
         var people = Members(squad);
-        double drink = people.Sum(p => DrinkPerWeek(p.Tier));
+        double drink = _run.Signatures?.NoDrink(squad.Node) == true ? 0 : people.Sum(p => DrinkPerWeek(p.Tier));
         var bill = new List<(string, double)>
         {
             (EconomyCatalog.Id("weapons"), WeekGear(k)),
-            (EconomyCatalog.Id("armour"), WeekGear(k)),
+            (EconomyCatalog.Id("armour"), WeekGear(k) * ArmourShare(squad.Node)),
             (EconomyCatalog.Food, people.Count * FoodPerHeadWeek),
         };
         if (drink > 0) bill.Add((EconomyCatalog.Id("drink"), drink));
@@ -297,20 +302,25 @@ public sealed class LevySquads
             .FirstOrDefault();
         if (town is null) return;
 
-        foreach (var (good, amount) in RaiseCost()) _run.Network.Economy.TakeGoods(town, good, amount);
+        foreach (var (good, amount) in RaiseCost(town)) _run.Network.Economy.TakeGoods(town, good, amount);
         Fill(NewSquad(faction, false, town), day, false);
         Of(faction).Raised++;
     }
 
     /// <summary>
-    /// The goods one paid squad of <paramref name="heads"/> (a levy squad's by default) costs to raise.
+    /// The goods one paid squad of <paramref name="heads"/> (a levy squad's by default) costs to raise at a node.
     /// </summary>
-    static List<(string Good, double Amount)> RaiseCost(int heads = TradeRun.SquadSize) =>
+    List<(string Good, double Amount)> RaiseCost(string node, int heads = TradeRun.SquadSize) =>
     [
         (EconomyCatalog.Food, RaiseFood * heads),
         (EconomyCatalog.Id("weapons"), RaiseWeapons * heads),
-        (EconomyCatalog.Id("armour"), RaiseArmour * heads),
+        (EconomyCatalog.Id("armour"), RaiseArmour * heads * ArmourShare(node)),
     ];
+
+    /// <summary>
+    /// The share of armour paid squads at a node cost to raise and keep (Hive fabric at work there: half).
+    /// </summary>
+    double ArmourShare(string node) => _run.Signatures?.ArmourShare(node) ?? 1;
 
     /// <summary>
     /// Whether a town can raise the faction's <paramref name="k"/>-th paid squad of <paramref name="heads"/>: its raise cost and first week
@@ -322,7 +332,7 @@ public sealed class LevySquads
         double food = eco.Amount(node, EconomyCatalog.Food) - _run.DailyFood(node) * 3;
         return food >= RaiseFood * heads + heads * FoodPerHeadWeek
             && eco.Amount(node, EconomyCatalog.Id("weapons")) >= RaiseWeapons * heads + k
-            && eco.Amount(node, EconomyCatalog.Id("armour")) >= RaiseArmour * heads + k;
+            && eco.Amount(node, EconomyCatalog.Id("armour")) >= (RaiseArmour * heads + k) * ArmourShare(node);
     }
 
     #endregion
@@ -348,7 +358,7 @@ public sealed class LevySquads
         if (best.Town is null) return;
 
         int heads = SquadRoles.Spec(best.Pick.Role).Heads;
-        foreach (var (good, amount) in RaiseCost(heads)) _run.Network.Economy.TakeGoods(best.Town, good, amount);
+        foreach (var (good, amount) in RaiseCost(best.Town, heads)) _run.Network.Economy.TakeGoods(best.Town, good, amount);
         Fill(NewSquad(faction, false, best.Town, best.Pick.Role), day, false);
         Of(faction).Defence++;
     }
@@ -378,7 +388,7 @@ public sealed class LevySquads
     /// heads' food (recruits drink nothing).
     /// </summary>
     double WeekCost(string town, SquadRole role, int k) =>
-        WeekGear(k) * (_run.Price(town, EconomyCatalog.Id("weapons")) + _run.Price(town, EconomyCatalog.Id("armour")))
+        WeekGear(k) * (_run.Price(town, EconomyCatalog.Id("weapons")) + _run.Price(town, EconomyCatalog.Id("armour")) * ArmourShare(town))
         + SquadRoles.Spec(role).Heads * FoodPerHeadWeek * _run.Price(town, EconomyCatalog.Food);
 
     /// <summary>
@@ -458,6 +468,74 @@ public sealed class LevySquads
 
     #endregion
 
+    #region Signature goods
+
+    /// <summary>
+    /// Free recruits join a faction at a node (zealots, hashish and sake): they fill the gaps of its levy squads living there first, a wiped-out
+    /// free squad included; the rest stand up as a new paid squad. They bring no gear.
+    /// </summary>
+    internal void AddRecruits(string faction, string node, int heads, int day)
+    {
+        var gaps = _squads
+            .Where(s => s.Faction == faction && s.Node == node && s.Role is null && s.People.Count < TradeRun.SquadSize)
+            .OrderBy(s => s.Free ? 0 : 1)
+            .ThenBy(s => s.Id)
+            .ToList();
+        foreach (var squad in gaps)
+        {
+            if (heads <= 0) return;
+
+            int join = Math.Min(heads, TradeRun.SquadSize - squad.People.Count);
+            Join(squad, join);
+            squad.BackOn = null;
+            heads -= join;
+        }
+
+        if (heads <= 0) return;
+
+        var paid = NewSquad(faction, false, node);
+        Join(paid, heads);
+        _run.Mustered(faction, day, false);
+        Of(faction).Recruited++;
+    }
+
+    /// <summary>
+    /// Stocks <paramref name="heads"/> recruits with no gear in a squad.
+    /// </summary>
+    void Join(Squad squad, int heads)
+    {
+        long first = _run.Network.Squads.NextId;
+        _run.Network.Squads.Add(squad.Node, TradeRun.Levy, heads, Tier.Recruit, squad.Faction);
+        for (long id = first; id < _run.Network.Squads.NextId; id++)
+        {
+            squad.People.Add(id);
+            _of[id] = squad;
+            _run.Unarmed(id);
+        }
+    }
+
+    /// <summary>
+    /// The armour a node's paid squads owe over <paramref name="days"/> days, and what its next paid squad would cost to raise.
+    /// </summary>
+    internal double ArmourDue(string node, double days)
+    {
+        if (_run.Owner(node) is not { } faction) return 0;
+
+        var paid = _squads.Where(s => s.Faction == faction && !s.Free && s.People.Count > 0).ToList();
+        double week = Enumerable.Range(1, paid.Count).Where(k => paid[k - 1].Node == node).Sum(k => (double)WeekGear(k));
+        return week * days / UpkeepEvery + RaiseArmour * TradeRun.SquadSize;
+    }
+
+    /// <summary>
+    /// The drink a node's paid squads owe over <paramref name="days"/> days.
+    /// </summary>
+    internal double DrinkDue(string node, double days) => _squads
+        .Where(s => s.Node == node && !s.Free && s.People.Count > 0)
+        .SelectMany(Members)
+        .Sum(p => DrinkPerWeek(p.Tier)) * days / UpkeepEvery;
+
+    #endregion
+
     #region Wants and report
 
     /// <summary>
@@ -476,7 +554,7 @@ public sealed class LevySquads
 
         if (Homes(faction).FirstOrDefault() != node) return;
 
-        foreach (var (good, amount) in RaiseCost()) parts.Add((good, amount + (good == EconomyCatalog.Food ? 0 : paid.Count + 1), 6));
+        foreach (var (good, amount) in RaiseCost(node)) parts.Add((good, amount + (good == EconomyCatalog.Food ? 0 : paid.Count + 1), 6));
     }
 
     /// <summary>
