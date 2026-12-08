@@ -223,6 +223,19 @@ public class RealMapTests
     }
 
     [Fact]
+    public void A_won_raid_beats_the_towns_defenders_and_the_town_pays_to_raise_them_back()
+    {
+        string report = ShekRun(null, days: 60);
+
+        var lines = Regex.Matches(report, @"Raids beat ([\d,]+) of .+?'s defenders; it paid to raise ([\d,]+) back and still owes ([\d,]+)\.");
+        Assert.NotEmpty(lines);
+        Assert.All(lines, l => Assert.True(Count(l, 2) + Count(l, 3) <= Count(l, 1), l.Value));
+        Assert.True(lines.Sum(l => Count(l, 2)) > 0, report);
+
+        static int Count(Match m, int group) => int.Parse(m.Groups[group].Value.Replace(",", ""));
+    }
+
+    [Fact]
     public void A_player_who_raids_the_Shek_every_other_day_for_thirty_days_wins_some_stops_caravans_and_they_recover()
     {
         string report = ShekRun(new PlayerPlan(ShekKingdom, Pressure.Person, 11, 30), days: 90);

@@ -375,6 +375,7 @@ public sealed class TradeRun
     {
         _network = map.Network;
         Levies = new LevySquads(this);
+        Defenders = new DefenceSquads(this);
         _name = id => map.Db.Find(id)?.Name is { Length: > 0 } n ? n : id;
 
         _majors = [.. _network.Nodes()
@@ -728,6 +729,11 @@ public sealed class TradeRun
     internal LevySquads Levies { get; }
 
     /// <summary>
+    /// The majors' town defenders.
+    /// </summary>
+    internal DefenceSquads Defenders { get; }
+
+    /// <summary>
     /// What each faction did since the last snapshot.
     /// </summary>
     readonly Dictionary<string, Tally> _tally = new(StringComparer.Ordinal);
@@ -858,6 +864,7 @@ public sealed class TradeRun
         Build();
         _review.Review(day);
         Eat();
+        Defenders.Day();
         Levies.Day(day);
         Train(day);
         _raids?.Raids(day);
@@ -1471,6 +1478,7 @@ public sealed class TradeRun
         }
 
         if (Owner(node) is { } squadOwner && _majors.Contains(squadOwner)) Levies.Wants(node, squadOwner, parts);
+        Defenders.Wants(node, parts);
         if (Owner(node) is { } owner && _muster.GetValueOrDefault(owner) == node)
         {
             Reserve(owner, parts);

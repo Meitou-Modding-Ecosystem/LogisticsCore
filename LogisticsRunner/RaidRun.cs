@@ -747,6 +747,7 @@ public sealed class RaidRun
 
         var facility = Working(party.Target!).OrderByDescending(f => Output(f) == EconomyCatalog.Food ? 2 : 1).ThenBy(f => f.Id).FirstOrDefault();
         hit.Won++;
+        _run.Defenders.Beaten(party.Target!);
         _lostAt[party.Target!] = day;
         if (facility is null) return;
 
@@ -802,22 +803,9 @@ public sealed class RaidRun
     }
 
     /// <summary>
-    /// The points a raid on a town has to beat: its ready city guard and watch (docs/squad-stock.md "Defences"); a raid that wins knocks the
-    /// facility's workers out, not the defenders.
+    /// The points a raid on a town has to beat: all its ready defenders together (<see cref="DefenceSquads"/>).
     /// </summary>
-    internal double Defence(string node)
-    {
-        var catalog = _run.Network.Squads.Catalog;
-        return _run.Network.Squads.People(node)
-            .Where(p => p.State == PersonState.Ready && IsDefender(p.SquadType))
-            .Sum(p => catalog.Find(p.SquadType)?.Worth(p.Tier) ?? 0);
-    }
-
-    /// <summary>
-    /// Whether a squad type is a town's guard or watch.
-    /// </summary>
-    static bool IsDefender(string type) => type.StartsWith("role:", StringComparison.Ordinal)
-        && (type.EndsWith(":" + SquadRole.CityGuard, StringComparison.Ordinal) || type.EndsWith(":" + SquadRole.CityWatch, StringComparison.Ordinal));
+    internal double Defence(string node) => _run.Defenders.Points(node);
 
     /// <summary>
     /// Whether <paramref name="attack"/> points beat a town's defence on the dice <paramref name="roll"/>: by points, A / (A + D).
@@ -882,7 +870,7 @@ public sealed class RaidRun
     static double Share(FacilityInfo f, (double Total, int Count) made) => made.Total > 0 ? f.MadeToday / made.Total : 1.0 / made.Count;
 
     /// <summary>
-    /// A won raid on <paramref name="node"/>: spoils from its stores (to <paramref name="home"/>'s stores when a major's band took them) and the
+    /// A won raid on <paramref name="node"/>: its defenders beaten (<see cref="DefenceSquads.Beaten"/>), spoils from its stores (to <paramref name="home"/>'s stores when a major's band took them) and the
     /// workers of one working facility knocked out, or that facility wrecked when the node lost within <see cref="RepeatDays"/>, and its deposits
     /// dig nothing for <see cref="RespawnDays"/> days (the diggers are knocked out too). A focused raid hits the facility that carries the most;
     /// others pick one by chance. Returns the spoils.
@@ -890,6 +878,7 @@ public sealed class RaidRun
     double Win(string node, int day, Tally hit, string? home, bool focus = false)
     {
         hit.Won++;
+        _run.Defenders.Beaten(node);
         double spoils = Spoils(node, day, home);
         hit.SpoilsLost += spoils;
 
@@ -1122,6 +1111,12 @@ public sealed class RaidRun
             text.AppendLine($"Saboteurs carried off {N(Of(f).Salvaged)} units of salvage from {_run.Name(f)}'s wrecked facilities.").AppendLine();
         foreach (string f in _run.Majors.Where(f => Of(f).RoadEvaded > 0))
             text.AppendLine($"{N(Of(f).RoadEvaded)} weak caravans bound for {_run.Name(f)} outran a party on the road.").AppendLine();
+        foreach (string f in _run.Majors.Where(f => _run.Defenders.Of(f).Beaten > 0))
+        {
+            var d = _run.Defenders.Of(f);
+            text.AppendLine($"Raids beat {N(d.Beaten)} of {_run.Name(f)}'s defenders; it paid to raise {N(d.RaisedBack)} back "
+                + $"and still owes {N(_run.Defenders.Owed(f))}.").AppendLine();
+        }
     }
 
     /// <summary>
