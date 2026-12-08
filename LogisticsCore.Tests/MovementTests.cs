@@ -4,26 +4,27 @@ using Logistics.Runner;
 namespace Logistics.Core.Tests;
 
 /// <summary>
-/// The balance runner's movement: the game's run speed and encumbrance, with a full weak caravan at 14 mph.
+/// The balance runner's movement: the game's run speed and encumbrance; a full load slows a weak caravan at athletics 26 to 14 mph (the cargo
+/// weight), and its runners' athletics carry it at 18 mph.
 /// </summary>
 public sealed class MovementTests
 {
     [Fact]
-    public void A_full_weak_caravan_walks_14_mph_and_a_game_day_at_that_pace_is_about_164000_units()
+    public void A_full_load_would_slow_a_weak_caravan_at_athletics_26_to_14_mph_and_its_runners_carry_it_at_18()
     {
         var weak = SquadRoles.Spec(SquadRole.WeakCaravan);
-        double speed = Movement.Speed(weak.Stats, TradeRun.CaravanLoad * Movement.KgPerUnit / weak.Heads);
+        double kgPerHead = TradeRun.CaravanLoad * Movement.KgPerUnit / weak.Heads;
 
-        Assert.Equal(14, speed * Movement.MphPerUnitPerSecond, 6);
-        Assert.Equal(14 / 0.2237 * 24 * 1200 / 11, TradeRun.UnitsPerDay, 3);
+        Assert.Equal(14, Movement.Speed(weak.Stats, kgPerHead) * Movement.MphPerUnitPerSecond, 6);
+        Assert.Equal(18, Movement.Mph(TradeRun.UnitsPerDay), 1);
     }
 
     [Fact]
-    public void A_guarded_caravan_walks_slower_than_a_weak_one_and_unladen_raiders_outpace_both()
+    public void A_guarded_caravan_walks_slower_than_a_weak_one_and_unladen_raiders_outpace_only_the_guarded()
     {
         Assert.True(TradeRun.GuardedPerDay < TradeRun.UnitsPerDay);
-        Assert.True(Movement.RolePerDay(SquadRole.BanditRaiders) > TradeRun.UnitsPerDay);
-        Assert.True(Movement.RolePerDay(SquadRole.CityRaiders) > TradeRun.UnitsPerDay);
+        Assert.True(Movement.RolePerDay(SquadRole.BanditRaiders) > TradeRun.GuardedPerDay);
+        Assert.True(Movement.RolePerDay(SquadRole.BanditRaiders) < TradeRun.UnitsPerDay);
     }
 
     [Fact]

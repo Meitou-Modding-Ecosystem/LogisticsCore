@@ -87,7 +87,7 @@ the runner's assumptions, not Logistics Core's rules.
   days of each other (a day later per stop); a war band leaving its muster takes one. A caravan starts weak (3 heads, 100 units) and goes
   guarded (8 heads, 200 units) once it carries more than 100 units or its cargo is worth guarding: its value at the sender's prices, times
   the share it would lose weak on the way (1 minus the route's access, below), times what a guarded caravan saves against bandit raiders by
-  points (1 - (1,200 / 3,200) / (1,200 / 2,000) = 0.375), is more than the guard's 5 extra heads eat on the way (0.1 food a day each). A caravan taken on the road or
+  points (1 - (1,200 / 3,200) / (0.74 x 1,200 / 2,000) = 0.16, a weak caravan running 26% of the time), is more than the guard's 5 extra heads eat on the way (0.1 food a day each). A caravan taken on the road or
   ambushed loses everything it carries.
 - **Building:** a faction short of food adds a kitchen when its farms could keep one at least half busy (new, or converted from an idle
   facility); else it builds a facility to eat the raw good its deposits make most of past what its facilities can take (4 a day or more); else the best chain end it lacks that trade can feed (smithy, armoury, brewery, clinic),
@@ -145,10 +145,11 @@ dotnet run --project LogisticsRunner -- economy --trade --stores --raids --playe
   route. A road day is a full weak caravan's day.
 - Movement (`Movement`), the game's: a Greenlander runs lerp(70, 120, athletics / 100) units a second; carrying W kg against capacity
   C = 1.2 strength + 15 slows it to (run - 11) x clamp((C - 0.05 W) / (0.95 W), 0, 1) + 11 (the role kits' run factor is 1); mph = units a
-  second x 0.2237, a game hour is 1,200 / 11 seconds. Each role squad has its own athletics and strength (`SquadRoles`). A full weak caravan
-  walks 14 mph (about 164,000 units a day), which makes a unit of cargo weigh 1.9 kg; a full guarded caravan 12.6 mph (147,000). Parties
-  walk unladen: bands (city raiders) 16.9 mph, bandit raiders 17.0, warlords 18.0, the assassination squad 19.0; the player at a weak
-  caravan's pace. A weak caravan faster than a party it meets outruns it (no fight); a guarded caravan stands. Two parties meet on a road on the same day when one holds it or they walk it in opposite directions. A caravan can't be
+  second x 0.2237, a game hour is 1,200 / 11 seconds. Each role squad has its own athletics and strength (`SquadRoles`). A full load
+  would slow a weak caravan at its stats (athletics 26) to 14 mph, which makes a unit of cargo weigh 1.9 kg; its runners have athletics 76
+  and carry the load at 18 mph (about 211,000 units a day); a full guarded caravan walks 12.6 mph (147,000). Parties walk unladen: bands
+  (city raiders) 16.9 mph, bandit raiders 17.0, warlords 18.0, the assassination squad 19.0; the player at a weak caravan's pace. A weak
+  caravan runs from a party it meets 26% of the time (no fight); a guarded caravan stands. Two parties meet on a road on the same day when one holds it or they walk it in opposite directions. A caravan can't be
   attacked by its source's or its destination's faction (still safe from both when they are hostile to each other). A party that walks
   fights the first hostile caravan it meets; a party that holds a road fights every one. The odds are the sides' squad points, A / (A + D):
   a caravan that loses never arrives; a party that loses dies, except the player.

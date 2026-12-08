@@ -10,8 +10,8 @@ public sealed class GuardedCaravanTests
     [Fact]
     public void A_guarded_caravan_loses_less_to_bandit_raiders_by_points()
     {
-        // 1,200 raiders: 1,200 / 3,200 against a guarded caravan (2,000), 1,200 / 2,000 against a weak one (800).
-        Assert.Equal(0.625, TradeRun.GuardedLossRatio, 6);
+        // 1,200 raiders: 1,200 / 3,200 against a guarded caravan (2,000), 1,200 / 2,000 against a weak one (800) that stays (74%).
+        Assert.Equal(0.375 / (0.74 * 0.6), TradeRun.GuardedLossRatio, 6);
     }
 
     [Fact]

@@ -70,6 +70,11 @@ public sealed class Roads
     public const double AssassinEdge = 4.5;
 
     /// <summary>
+    /// The chance a weak caravan runs from a party that catches it.
+    /// </summary>
+    public const double EscapeChance = 0.26;
+
+    /// <summary>
     /// The chance the stronger side wins: its share of both sides' points.
     /// </summary>
     public static double WinChance(double attacker, double defender) => attacker + defender <= 0 ? 0.5 : attacker / (attacker + defender);
@@ -465,7 +470,7 @@ public sealed class Roads
     /// </summary>
     void Fight(Party party, Caravan caravan, (string, string) road, int day)
     {
-        if (Evades(caravan, party))
+        if (Evades(caravan, party, day))
         {
             _raids.CaravanEvaded(party, caravan.Buyers);
             return;
@@ -489,9 +494,10 @@ public sealed class Roads
     }
 
     /// <summary>
-    /// Whether a weak caravan gets away from a party: it walks faster than the party (a guarded caravan stands and fights).
+    /// Whether a weak caravan gets away from a party: one time in <see cref="EscapeChance"/> (a guarded caravan stands and fights).
     /// </summary>
-    static bool Evades(Caravan caravan, Party party) => !caravan.Guarded && caravan.PerDay > party.PerDay;
+    bool Evades(Caravan caravan, Party party, int day) =>
+        !caravan.Guarded && Rng.Float(_raids.Roll($"{party.Id}:{caravan.Trip}", day, 22)) < EscapeChance;
 
     /// <summary>
     /// Each caravan still on the road whose walk on a road ends today has passed it (<see cref="TradeRun.Risk"/>).

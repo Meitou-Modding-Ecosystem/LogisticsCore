@@ -1968,7 +1968,8 @@ public sealed class TradeRun
     }
 
     /// <summary>
-    /// What a guarded caravan loses to a band of bandit raiders against what a weak one loses, by points (A / (A + D) each).
+    /// What a guarded caravan loses to a band of bandit raiders against what a weak one loses, by points (A / (A + D) each); a weak caravan
+    /// that runs (<see cref="Roads.EscapeChance"/>) loses nothing.
     /// </summary>
     internal static double GuardedLossRatio
     {
@@ -1976,7 +1977,7 @@ public sealed class TradeRun
         {
             double raiders = SquadRoles.Spec(SquadRole.BanditRaiders).Points;
             return Roads.WinChance(raiders, SquadRoles.Spec(SquadRole.GuardedCaravan).Points)
-                / Roads.WinChance(raiders, SquadRoles.Spec(SquadRole.WeakCaravan).Points);
+                / ((1 - Roads.EscapeChance) * Roads.WinChance(raiders, SquadRoles.Spec(SquadRole.WeakCaravan).Points));
         }
     }
 

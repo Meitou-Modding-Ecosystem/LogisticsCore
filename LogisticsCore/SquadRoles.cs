@@ -94,9 +94,16 @@ public enum RoleKit
 
 /// <summary>
 /// A role's whole-squad <see cref="Points"/> (SquadArena points, 100 = one Dust Bandit), its <see cref="Heads"/>, and the <see cref="Stats"/>
-/// (every combat stat, athletics and strength) and <see cref="Kit"/> that make a squad of Greenlanders worth those points on the SquadArena fit.
+/// (every combat stat, athletics and strength) and <see cref="Kit"/> that make a squad of Greenlanders worth those points on the SquadArena fit;
+/// <see cref="Athletics"/> raises one role's athletics alone, for speed (athletics doesn't change what a squad scores in the arena).
 /// </summary>
-public sealed record RoleSpec(SquadRole Role, string Name, double Points, int Heads, int Stats, RoleKit Kit);
+public sealed record RoleSpec(SquadRole Role, string Name, double Points, int Heads, int Stats, RoleKit Kit, int? Athletics = null)
+{
+    /// <summary>
+    /// The athletics the role's heads run with: <see cref="Athletics"/>, else <see cref="Stats"/>.
+    /// </summary>
+    public int Run => Athletics ?? Stats;
+}
 
 /// <summary>
 /// The balance roles (docs/squad-stock.md "Roles"): every producing faction (one holding a deposit) has the nine town roles, every other faction
@@ -111,7 +118,7 @@ public static class SquadRoles
     public static IReadOnlyList<RoleSpec> Town { get; } =
     [
         new(SquadRole.GuardedCaravan, "guarded caravan", 2_000, 8, 15, RoleKit.Medium),
-        new(SquadRole.WeakCaravan, "weak caravan", 800, 3, 26, RoleKit.Light),
+        new(SquadRole.WeakCaravan, "weak caravan", 800, 3, 26, RoleKit.Light, Athletics: 76),
         new(SquadRole.CityGuard, "city guard", 2_000, 8, 15, RoleKit.Medium),
         new(SquadRole.LeaderRetinue, "leader and retinue", 3_000, 6, 29, RoleKit.Medium),
         new(SquadRole.CityWatch, "city watch", 1_500, 12, 15, RoleKit.DustBandit),

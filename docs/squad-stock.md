@@ -61,12 +61,13 @@ points / heads. Its template is the faction's strongest vanilla template by poin
 Each role also has the stats (every combat stat, athletics and strength) and kit that make a squad of Greenlanders worth its points on the
 SquadArena fit (SquadArena results/lcv-values: per head in a 5-man squad stats 10 177, 20 270, 30 507, 50 1,158, 70 2,233; value grows as
 heads^1.30; at stats 10 to 20 light armour x0.85 and no armour with Rusted Junk x0.67 against medium). Roles cheaper than any ladder squad
-are the vanilla Dust Bandit fighter (stats 15, junk blades, rags), measured at 121 points a head in its squad of 10.7.
+are the vanilla Dust Bandit fighter (stats 15, junk blades, rags), measured at 121 points a head in its squad of 10.7. The weak caravan's
+runners alone have athletics 76 (`RoleSpec.Athletics`), so a full load runs 18 mph; athletics doesn't change arena points.
 
 | Role | Points | Heads | Stats | Kit |
 | --- | --- | --- | --- | --- |
 | `GuardedCaravan` | 2,000 | 8 | 15 | medium |
-| `WeakCaravan` | 800 | 3 | 26 | light |
+| `WeakCaravan` | 800 | 3 | 26 (athletics 76) | light |
 | `CityGuard` | 2,000 | 8 | 15 | medium |
 | `LeaderRetinue` | 3,000 | 6 | 29 | medium |
 | `CityWatch` | 1,500 | 12 | 15 | Dust Bandit |

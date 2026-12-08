@@ -4,16 +4,17 @@ namespace Logistics.Runner;
 
 /// <summary>
 /// How fast caravans and parties walk, by the game's movement (docs/balance-runner.md "Movement"): a Greenlander's run speed from athletics,
-/// slowed by what each head carries against its strength. A weak caravan full of cargo walks 14 mph, which sets what a unit of cargo weighs.
+/// slowed by what each head carries against its strength. A full load would slow a weak caravan at its stats (athletics 26) to 14 mph, which sets
+/// what a unit of cargo weighs; its runners' athletics 76 carry the same load at 18 mph.
 /// </summary>
 public static class Movement
 {
     #region Facts
 
     /// <summary>
-    /// A weak caravan's speed with a full load, in miles an hour.
+    /// A weak caravan's speed with a full load at its stats' athletics (26), in miles an hour: sets what a unit of cargo weighs.
     /// </summary>
-    public const double CaravanMph = 14;
+    public const double CargoMph = 14;
 
     /// <summary>
     /// Miles an hour per world unit a second (10 units = 1 m).
@@ -45,14 +46,24 @@ public static class Movement
     public static double PerDay(double unitsPerSecond) => unitsPerSecond * 24 * SecondsPerGameHour;
 
     /// <summary>
-    /// A Greenlander's speed in units a second with <paramref name="stats"/> athletics and strength, carrying <paramref name="kgPerHead"/>; the
-    /// role kits' run factor is 1 (light pieces, and medium pieces only in slots the game leaves at 1).
+    /// A Greenlander's speed in units a second with <paramref name="stats"/> athletics and strength, carrying <paramref name="kgPerHead"/>.
     /// </summary>
-    public static double Speed(int stats, double kgPerHead)
+    public static double Speed(int stats, double kgPerHead) => Speed(stats, stats, kgPerHead);
+
+    /// <summary>
+    /// A Greenlander's speed in units a second with <paramref name="athletics"/> and <paramref name="strength"/>, carrying
+    /// <paramref name="kgPerHead"/>; the role kits' run factor is 1 (light pieces, and medium pieces only in slots the game leaves at 1).
+    /// </summary>
+    public static double Speed(int athletics, int strength, double kgPerHead)
     {
-        double run = RunMin + (RunMax - RunMin) * stats / 100.0;
-        return (run - Floor) * Encumbrance(stats, kgPerHead) + Floor;
+        double run = RunMin + (RunMax - RunMin) * athletics / 100.0;
+        return (run - Floor) * Encumbrance(strength, kgPerHead) + Floor;
     }
+
+    /// <summary>
+    /// Miles an hour at <paramref name="unitsPerDay"/>.
+    /// </summary>
+    public static double Mph(double unitsPerDay) => unitsPerDay / (24 * SecondsPerGameHour) * MphPerUnitPerSecond;
 
     /// <summary>
     /// The encumbrance factor of a head with <paramref name="strength"/> carrying <paramref name="kg"/>: capacity C = 1.2 strength + 15,
@@ -67,7 +78,7 @@ public static class Movement
     }
 
     /// <summary>
-    /// Kilograms a unit of cargo weighs: what makes a weak caravan full of cargo walk <see cref="CaravanMph"/>.
+    /// Kilograms a unit of cargo weighs: what makes a weak caravan full of cargo walk <see cref="CargoMph"/> at its stats' athletics.
     /// </summary>
     public static double KgPerUnit { get; } = SolveKgPerUnit();
 
@@ -77,18 +88,18 @@ public static class Movement
     public static double RolePerDay(SquadRole role, double cargo = 0)
     {
         var spec = SquadRoles.Spec(role);
-        return PerDay(Speed(spec.Stats, cargo * KgPerUnit / spec.Heads));
+        return PerDay(Speed(spec.Run, spec.Stats, cargo * KgPerUnit / spec.Heads));
     }
 
     /// <summary>
-    /// The kilograms a head of the weak caravan carries at <see cref="CaravanMph"/>, from the encumbrance factor that speed needs, over its share
+    /// The kilograms a head of the weak caravan carries at <see cref="CargoMph"/> (athletics = its stats), from the encumbrance factor that speed needs, over its share
     /// of a full load.
     /// </summary>
     static double SolveKgPerUnit()
     {
         var weak = SquadRoles.Spec(SquadRole.WeakCaravan);
         double run = RunMin + (RunMax - RunMin) * weak.Stats / 100.0;
-        double factor = (CaravanMph / MphPerUnitPerSecond - Floor) / (run - Floor);
+        double factor = (CargoMph / MphPerUnitPerSecond - Floor) / (run - Floor);
         double capacity = 1.2 * weak.Stats + 15;
         double kgPerHead = capacity / (0.95 * factor + 0.05);
         return kgPerHead * weak.Heads / TradeRun.CaravanLoad;
