@@ -284,7 +284,8 @@ public class RealMapTests
     {
         double Spoils(bool sack)
         {
-            var row = Regex.Match(ShekRun(new PlayerPlan(ShekKingdom, Pressure.Person, 11, 30), days: 30, sack),
+            // Without signature goods: the minors' raids they bring would blur the spoils the player's raids take.
+            var row = Regex.Match(ShekRun(new PlayerPlan(ShekKingdom, Pressure.Person, 11, 30), days: 30, sack, signatures: false),
                 @"\| Shek Kingdom \| [\d /]+ \| \d+ \| \d+ \| \d+ \| ([\d,]+) / ");
             Assert.True(row.Success);
             return double.Parse(row.Groups[1].Value, NumberStyles.AllowThousands, CultureInfo.InvariantCulture);

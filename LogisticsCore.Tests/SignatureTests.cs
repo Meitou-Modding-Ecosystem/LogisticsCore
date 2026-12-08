@@ -199,7 +199,7 @@ public sealed class SignatureTests
     }
 
     [Fact]
-    public void A_minors_weak_squad_always_comes_back_and_a_wealthy_minor_buys_a_strong_one()
+    public void A_minors_free_squads_always_come_back_and_a_wealthy_minor_buys_a_strong_one()
     {
         var run = Run(raids: false);
         Assert.SkipWhen(run is null, "No Kenshi install.");
@@ -207,7 +207,8 @@ public sealed class SignatureTests
         var minors = run!.Minors!;
         var m = minors.Of(Minor(run, "Fisher"))!;
         double weak = minors.Defence(m.Capital);
-        Assert.True(weak > 0);
+        Assert.Equal(SquadRoles.Spec(SquadRole.Warlords).Heads, m.Guard);
+        Assert.True(weak > SquadRoles.Spec(SquadRole.Warlords).Points);
 
         minors.Fought(m.Capital, lost: true, dead: 1, day: 1, _ => 0);
         Assert.Equal(0, minors.Defence(m.Capital));

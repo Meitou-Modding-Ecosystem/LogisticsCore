@@ -6,8 +6,8 @@ namespace Logistics.Runner;
 
 /// <summary>
 /// The minor factions in a trade run (docs/balance-runner.md "Minor treasury"): each keeps its goods at its capital as a treasury, turns part of
-/// it into food while it lacks food, and pays only food for its squads: a free weak squad that always comes back, a strong squad it buys once
-/// wealthy, and bandit raiders it hires for each raid. Its treasury makes it a target for the majors it is hostile to.
+/// it into food while it lacks food, and pays only food for its squads: a free weak squad and free warlords that always come back, a strong
+/// squad it buys once wealthy, and bandit raiders it hires for each raid. Its treasury makes it a target for the majors it is hostile to.
 /// </summary>
 public sealed class MinorFactions
 {
@@ -29,7 +29,7 @@ public sealed class MinorFactions
     public const double DailyFood = 5;
 
     /// <summary>
-    /// Days a dead member of the weak squad takes to come back, free.
+    /// Days a dead member of a free squad (the weak squad and the free warlords) takes to come back, free.
     /// </summary>
     public const int WeakBackDays = 7;
 
@@ -134,6 +134,16 @@ public sealed class MinorFactions
         public List<int> WeakBack { get; } = [];
 
         /// <summary>
+        /// Members of the free warlords squad standing.
+        /// </summary>
+        public int Guard { get; set; }
+
+        /// <summary>
+        /// The days the free warlords' dead come back.
+        /// </summary>
+        public List<int> GuardBack { get; } = [];
+
+        /// <summary>
         /// Members of the strong squad standing (0: it has none).
         /// </summary>
         public int Strong { get; set; }
@@ -166,7 +176,7 @@ public sealed class MinorFactions
 
     /// <summary>
     /// The minors of <paramref name="run"/>'s map (every faction of <see cref="SignatureCatalog.MinorHostility"/> holding a node), each
-    /// starting with the food it wants at its capital and its weak squad standing.
+    /// starting with the food it wants at its capital and its free squads standing.
     /// </summary>
     public MinorFactions(TradeRun run)
     {
@@ -181,7 +191,7 @@ public sealed class MinorFactions
                 .OrderByDescending(n => run.Network.Squads.People(n.Id).Count)
                 .ThenBy(n => n.Id, StringComparer.Ordinal)
                 .First().Id;
-            _minors[g.Key] = new Minor { Id = g.Key, Name = run.Name(g.Key), Capital = capital, Weak = WeakHeads };
+            _minors[g.Key] = new Minor { Id = g.Key, Name = run.Name(g.Key), Capital = capital, Weak = WeakHeads, Guard = StrongHeads };
             run.Network.Economy.AddGoods(capital, EconomyCatalog.Food, Need);
         }
     }
@@ -211,7 +221,7 @@ public sealed class MinorFactions
     #region Day
 
     /// <summary>
-    /// The day: each capital gets its daily food; the weak squad's dead come back; each week the strong squad is paid or disbands; the strong
+    /// The day: each capital gets its daily food; the free squads' dead come back; each week the strong squad is paid or disbands; the strong
     /// squad's dead are replaced; every <see cref="ConvertEvery"/> days a minor short of food turns treasury into food; a wealthy one buys its
     /// strong squad.
     /// </summary>
@@ -238,12 +248,14 @@ public sealed class MinorFactions
     }
 
     /// <summary>
-    /// The weak squad's dead whose day has come stand again.
+    /// The free squads' dead whose day has come stand again.
     /// </summary>
     static void WeakBack(Minor m, int day)
     {
         int back = m.WeakBack.RemoveAll(d => d <= day);
         m.Weak = Math.Min(WeakHeads, m.Weak + back);
+        int guard = m.GuardBack.RemoveAll(d => d <= day);
+        m.Guard = Math.Min(StrongHeads, m.Guard + guard);
     }
 
     /// <summary>
@@ -349,13 +361,14 @@ public sealed class MinorFactions
     }
 
     /// <summary>
-    /// The points a raid on a minor's capital has to beat: its weak squad and its strong squad, by the heads standing.
+    /// The points a raid on a minor's capital has to beat: its weak squad, its free warlords and its strong squad, by the heads standing.
     /// </summary>
     public double Defence(string node)
     {
         if (At(node) is not { } m) return 0;
 
-        return Points(m.Id, SquadRole.DesperateRaiders) * m.Weak / WeakHeads + Points(m.Id, SquadRole.Warlords) * m.Strong / StrongHeads;
+        double warlords = Points(m.Id, SquadRole.Warlords);
+        return Points(m.Id, SquadRole.DesperateRaiders) * m.Weak / WeakHeads + warlords * (m.Guard + m.Strong) / StrongHeads;
     }
 
     /// <summary>
@@ -365,8 +378,8 @@ public sealed class MinorFactions
         _run.Network.Squads.Catalog.Find(SquadRoles.TypeId(faction, role)) is { } t ? SquadStock.HeadsOf(t) * t.PointsPerHead : SquadRoles.Spec(role).Points;
 
     /// <summary>
-    /// A raid fought a minor's capital: each standing defender dies on its <paramref name="roll"/> below <paramref name="dead"/>; the weak
-    /// squad's dead come back in <see cref="WeakBackDays"/> days, the strong squad's are replaced with food. The others get up for the next fight.
+    /// A raid fought a minor's capital: each standing defender dies on its <paramref name="roll"/> below <paramref name="dead"/>; the free
+    /// squads' dead come back in <see cref="WeakBackDays"/> days, the strong squad's are replaced with food. The others get up for the next fight.
     /// </summary>
     public void Fought(string node, bool lost, double dead, int day, Func<int, double> roll)
     {
@@ -376,9 +389,12 @@ public sealed class MinorFactions
         else m.Defended++;
         int i = 0;
         int weakDead = Enumerable.Range(0, m.Weak).Count(_ => roll(i++) < dead);
+        int guardDead = Enumerable.Range(0, m.Guard).Count(_ => roll(i++) < dead);
         int strongDead = Enumerable.Range(0, m.Strong).Count(_ => roll(i++) < dead);
         m.Weak -= weakDead;
         for (int k = 0; k < weakDead; k++) m.WeakBack.Add(day + WeakBackDays);
+        m.Guard -= guardDead;
+        for (int k = 0; k < guardDead; k++) m.GuardBack.Add(day + WeakBackDays);
         m.Strong -= strongDead;
     }
 
@@ -410,14 +426,14 @@ public sealed class MinorFactions
     {
         text.AppendLine("## Minor factions").AppendLine();
         text.AppendLine($"Each minor keeps its goods at its capital, gets {N(DailyFood)} food a day, turns 20% of that treasury into food every "
-            + $"{ConvertEvery} days while it holds less than {N(Need)} food, keeps a free weak squad, buys a strong squad when its treasury is worth "
+            + $"{ConvertEvery} days while it holds less than {N(Need)} food, keeps a free weak squad and free warlords, buys a strong squad when its treasury is worth "
             + $"{N(StrongRaise + ReserveWeeks * StrongHeads * UpkeepFood)} food and hires bandit raiders for {N(HireCost)} food a raid.").AppendLine();
-        text.AppendLine("| Minor | Food | Treasury (cats) | Food made / earned | Weak | Strong | Strong bought / disbanded | Raids hired / unpaid | Raids on minors | Defended / lost |");
-        text.AppendLine("| --- | ---: | ---: | ---: | ---: | ---: | --- | --- | ---: | --- |");
+        text.AppendLine("| Minor | Food | Treasury (cats) | Food made / earned | Weak | Free warlords | Strong | Strong bought / disbanded | Raids hired / unpaid | Raids on minors | Defended / lost |");
+        text.AppendLine("| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- | ---: | --- |");
         foreach (var m in _minors.Values.OrderBy(m => m.Name, StringComparer.Ordinal))
         {
             double food = _run.Network.Economy.Amount(m.Capital, EconomyCatalog.Food);
-            text.AppendLine($"| {m.Name} | {N(food)} | {N(Treasury(m))} | {N(m.Converted)} / {N(m.Income)} | {m.Weak} | {m.Strong} | {m.StrongBought} / {m.StrongDisbanded} | "
+            text.AppendLine($"| {m.Name} | {N(food)} | {N(Treasury(m))} | {N(m.Converted)} / {N(m.Income)} | {m.Weak} | {m.Guard} | {m.Strong} | {m.StrongBought} / {m.StrongDisbanded} | "
                 + $"{m.Hired} / {m.Unpaid} | {m.AtMinors} | {m.Defended} / {m.Lost} |");
         }
 

@@ -251,11 +251,12 @@ long (14 days unless it says). `Signatures` runs them:
 - Every minor's capital gets 5 food a day. While it holds less than it wants, every 3 days it turns a fifth of its treasury (its other
   goods, at the prices of the major's town nearest by road) into food, no more than it lacks, so a minor with food lets its treasury pile up. The squads and treasury sit at its capital (its holding with the
   most people), the only holding raids can rob.
-- Weak squad: desperate raiders (8 heads), free; its dead come back after 7 days, so a minor never stays without defenders. Strong squad:
+- Free squads: desperate raiders (8 heads) and warlords (6 heads); their dead come back after 7 days, so a minor never stays without
+  defenders. Strong squad:
   warlords (6 heads), bought once its treasury is worth its raise and 4 weeks of upkeep (54 food), 1 food a head a week or it disbands;
   its dead are replaced for 5 food a head. Raids: 8 bandit raiders hired for 5 food a head a raid; no food, no raid, and no raid that
   promises less (chance to win times loot, at catalogue prices) than its hire's food is worth. A raider minor may raid another minor's
   capital in its range as well as its majors' towns, when that pays best.
-- Raids on a minor's capital fight both squads; a won raid takes spoils and the signature goods it holds. A major's band may raid the
+- Raids on a minor's capital fight all its squads; a won raid takes spoils and the signature goods it holds. A major's band may raid the
   capital of a minor hostile to it within its range, for the loot, what the minor took from it over the last 14 days and the goods it holds.
 
