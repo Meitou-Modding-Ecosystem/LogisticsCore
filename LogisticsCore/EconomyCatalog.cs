@@ -310,8 +310,8 @@ public sealed class EconomyCatalog
             SeedOn = [Id("copper"), Id("salvage")],
         };
         yield return Type("dryshed", "hashish", 6, arms: false, upkeep: true, In(("hemp", 2)));
-        yield return Type("smithy", "weapons", 4, arms: true, upkeep: true, In(("plating", 1)), In(("fabric", 0.5)));
-        yield return Type("armoury", "armour", 4, arms: true, upkeep: true, In(("plating", 1)), In(("fabric", 1)));
+        yield return Type("smithy", "weapons", 4, arms: true, upkeep: true, In(("plating", 0.9)), In(("fabric", 0.45)));
+        yield return Type("armoury", "armour", 4, arms: true, upkeep: true, In(("plating", 0.9)), In(("fabric", 0.9)));
         yield return Type("clinic", "medicine", 4, arms: true, upkeep: true, In(("fabric", 1)), In(("fibre", 1), ("hemp", 1)));
     }
 

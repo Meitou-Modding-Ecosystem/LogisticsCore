@@ -79,6 +79,16 @@ public class EconomyTests
     }
 
     [Fact]
+    public void A_weapon_takes_0_9_plating_and_0_45_fabric_and_an_armour_0_9_of_each()
+    {
+        static IEnumerable<(string, double)> Inputs(string type) =>
+            EconomyCatalog.Draft18.Facility(G(type))!.Inputs.Select(i => (i.Options[0].Good, i.Options[0].PerOutput));
+
+        Assert.Equal([(G("plating"), 0.9), (G("fabric"), 0.45)], Inputs("smithy"));
+        Assert.Equal([(G("plating"), 0.9), (G("fabric"), 0.9)], Inputs("armoury"));
+    }
+
+    [Fact]
     public void Towns_get_their_deposits_by_name_and_facilities_that_work_them_and_each_producing_faction_gets_arms_work_where_it_fits()
     {
         var network = Network();

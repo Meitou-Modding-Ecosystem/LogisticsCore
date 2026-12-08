@@ -64,8 +64,8 @@ the good's `DepositYield` times the holder's factor.
 | loom | fabric | 10 | 1 fibre or 1 hemp | 2 bmat, 1 electronics |
 | refinery | plating | 10 | 1 iron | 2 bmat, 1 electronics |
 | mill | bmat | 10 | 1 stone and 0.5 copper | 2 bmat, 1 electronics |
-| smithy | weapons | 4 | 1 plating and 0.5 fabric | 2 bmat |
-| armoury | armour | 4 | 1 plating and 1 fabric | 2 bmat |
+| smithy | weapons | 4 | 0.9 plating and 0.45 fabric | 2 bmat |
+| armoury | armour | 4 | 0.9 plating and 0.9 fabric | 2 bmat |
 | clinic | medicine | 4 | 1 fabric and 1 fibre or hemp | 2 bmat |
 | workshop | electronics | 3 | 1 copper and 1 salvage | 2 bmat, 1 electronics |
 | dryshed | hashish | 6 | 2 hemp | 2 bmat |
