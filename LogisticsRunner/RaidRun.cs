@@ -765,7 +765,7 @@ public sealed class RaidRun
 
         var facility = Working(party.Target!).OrderByDescending(f => Output(f) == EconomyCatalog.Food ? 2 : 1).ThenBy(f => f.Id).FirstOrDefault();
         hit.Won++;
-        _run.Defenders.Beaten(party.Target!);
+        _run.Defenders.Beaten(party.Target!, day + RespawnDays);
         _lostAt[party.Target!] = day;
         if (facility is null) return;
 
@@ -899,7 +899,12 @@ public sealed class RaidRun
         _run.Defenders.Beaten(node, day + RespawnDays);
         double spoils = Spoils(node, day, home);
         hit.SpoilsLost += spoils;
-        if (_recovering.ContainsKey(node)) return spoils;
+        if (_recovering.ContainsKey(node))
+        {
+            hit.RecoveringWon++;
+            hit.RecoveringLost += spoils;
+            return spoils;
+        }
 
         var working = Working(node).ToList();
         if (working.Count > 0)
@@ -1041,6 +1046,16 @@ public sealed class RaidRun
         public int BandsLost, Ambushed;
 
         /// <summary>
+        /// Raids won on its towns while they recovered from a lost raid, and the units those took.
+        /// </summary>
+        public int RecoveringWon;
+
+        /// <summary>
+        /// Units of goods taken by raids on its towns while they recovered.
+        /// </summary>
+        public double RecoveringLost;
+
+        /// <summary>
         /// Units of goods raiders took from it, units its bands took, and building goods saboteurs salvaged from its wrecks.
         /// </summary>
         public double SpoilsLost, SpoilsTaken, Salvaged;
@@ -1152,11 +1167,14 @@ public sealed class RaidRun
             text.AppendLine($"Saboteurs carried off {N(Of(f).Salvaged)} units of salvage from {_run.Name(f)}'s wrecked facilities.").AppendLine();
         foreach (string f in _run.Majors.Where(f => Of(f).RoadEvaded > 0))
             text.AppendLine($"{N(Of(f).RoadEvaded)} weak caravans bound for {_run.Name(f)} outran a party on the road.").AppendLine();
+        foreach (string f in _run.Majors.Where(f => Of(f).RecoveringWon > 0))
+            text.AppendLine($"{N(Of(f).RecoveringWon)} won raids hit {_run.Name(f)}'s towns while they recovered and took {N(Of(f).RecoveringLost)} units.")
+                .AppendLine();
         foreach (string f in _run.Majors.Where(f => _run.Defenders.Of(f).Beaten > 0))
         {
             var d = _run.Defenders.Of(f);
-            text.AppendLine($"Raids beat {N(d.Beaten)} of {_run.Name(f)}'s defenders; it paid to raise {N(d.RaisedBack)} back "
-                + $"and still owes {N(_run.Defenders.Owed(f))}.").AppendLine();
+            text.AppendLine($"Raids beat {N(d.Beaten)} of {_run.Name(f)}'s defenders; {N(d.Healed)} healed, it paid to raise {N(d.RaisedBack)} "
+                + $"back early and {N(_run.Defenders.Owed(f))} are still down.").AppendLine();
         }
     }
 

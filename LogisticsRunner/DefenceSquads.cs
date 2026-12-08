@@ -4,9 +4,10 @@ namespace Logistics.Runner;
 
 /// <summary>
 /// The majors' town defenders (docs/balance-runner.md "Defenders"): a town's guard and watch squads fight a raid together (its leader and
-/// retinue stay out of it). A raid that wins beats every defender there; the town raises them back, a whole squad at a time, once it can pay
-/// <see cref="LevySquads.RaiseFood"/> food, <see cref="LevySquads.RaiseWeapons"/> weapons and <see cref="LevySquads.RaiseArmour"/> armour a
-/// head and keep three days of its people's food.
+/// retinue stay out of it), always at full strength (they heal in the town's beds between raids). A raid that wins beats every defender
+/// there: they heal and stand again, free, once the town has recovered (its workers are back); before that the town can raise them back
+/// sooner, a whole squad at a time, once it can pay <see cref="LevySquads.RaiseFood"/> food, <see cref="LevySquads.RaiseWeapons"/> weapons and
+/// <see cref="LevySquads.RaiseArmour"/> armour a head and keep three days of its people's food.
 /// </summary>
 public sealed class DefenceSquads
 {
@@ -23,21 +24,16 @@ public sealed class DefenceSquads
     readonly Dictionary<(string Node, SquadRole Role), (string Faction, int Heads)> _owed = [];
 
     /// <summary>
-    /// The day each town's beaten defenders are healed and stand again free (PROBE).
+    /// The day each town's beaten defenders have healed and stand again.
     /// </summary>
     readonly Dictionary<string, int> _healOn = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// PROBE: heal beaten defenders free after the town recovers.
-    /// </summary>
-    public static readonly bool Heal = Environment.GetEnvironmentVariable("LC_HEAL") == "1";
-
-    /// <summary>
-    /// Counts for the report over the whole run, by faction: defenders beaten, defenders raised back.
+    /// Counts for the report over the whole run, by faction: defenders beaten, raised back early by paying, healed.
     /// </summary>
     public sealed class Counts
     {
-        public int Beaten, RaisedBack;
+        public int Beaten, RaisedBack, Healed;
     }
 
     /// <summary>
@@ -86,11 +82,12 @@ public sealed class DefenceSquads
     }
 
     /// <summary>
-    /// A raid beat the town: every ready defender there is beaten and owed.
+    /// A raid beat the town: every ready defender there is beaten, to stand again on <paramref name="healOn"/> (a town already healing keeps
+    /// its day).
     /// </summary>
-    public void Beaten(string node, int healOn = int.MaxValue)
+    public void Beaten(string node, int healOn)
     {
-        if (!_healOn.ContainsKey(node) || _owed.Keys.All(k => k.Node != node)) _healOn[node] = healOn;
+        if (_owed.Keys.All(k => k.Node != node)) _healOn[node] = healOn;
         foreach (var person in _run.Network.Squads.People(node).Where(p => p.State == PersonState.Ready))
         {
             if (RoleOf(person.SquadType) is not { } role || person.Faction is not { } faction) continue;
@@ -104,13 +101,13 @@ public sealed class DefenceSquads
 
     #endregion
 
-    #region Raising back
+    #region Healing and raising back
 
     /// <summary>
-    /// Each town raises back what it can pay for of its beaten defenders, a whole squad at a time (the last squad may be short); a town that
-    /// changed hands owes its old holder's defenders no more.
+    /// Each town's beaten defenders stand again once healed; before that it raises back what it can pay for, a whole squad at a time (the
+    /// last squad may be short). A town that changed hands keeps none of its old holder's defenders.
     /// </summary>
-    public void Day(int day = 0)
+    public void Day(int day)
     {
         foreach (var ((node, role), (faction, heads)) in _owed.OrderBy(o => o.Key.Node, StringComparer.Ordinal).ThenBy(o => o.Key.Role).ToList())
         {
@@ -120,10 +117,11 @@ public sealed class DefenceSquads
                 continue;
             }
 
-            if (Heal && _healOn.GetValueOrDefault(node, int.MaxValue) <= day)
+            if (_healOn.GetValueOrDefault(node, int.MaxValue) <= day)
             {
                 _run.Network.Squads.Add(node, SquadRoles.TypeId(faction, role), heads, faction: faction);
                 _owed.Remove((node, role));
+                Of(faction).Healed += heads;
                 continue;
             }
 
@@ -185,7 +183,7 @@ public sealed class DefenceSquads
     }
 
     /// <summary>
-    /// Heads a faction still owes.
+    /// Beaten heads of a faction not standing yet.
     /// </summary>
     public int Owed(string faction) => _owed.Values.Where(o => o.Faction == faction).Sum(o => o.Heads);
 

@@ -30,4 +30,24 @@ public sealed class RaidCadenceTests
         Assert.True(minors <= RaidRun.RaiderNodes(run).Count() * rounds, $"{minors} minor raids");
         Assert.True(bands <= run.StockNodes().Count() * rounds, $"{bands} war bands");
     }
+
+    [Fact]
+    public void A_town_recovering_from_a_lost_raid_loses_far_less_to_later_raids()
+    {
+        var install = GameInstall.Locate();
+        Assert.SkipWhen(install is null, "No Kenshi install.");
+
+        var map = StockReport.Load(install!, mods: false, _ => { }, TradeRun.Rules());
+        string report = new TradeRun(map, calibrate: false, stores: true, raids: true, null, RepeatHit.Wreck).Run(60, [60]);
+
+        var row = Regex.Match(report, @"\| United Cities \| [\d /]+ \| (\d+) \| \d+ \| \d+ \| ([\d,]+) / [\d,]+ \|");
+        var recovering = Regex.Match(report, @"([\d,]+) won raids hit United Cities's towns while they recovered and took ([\d,]+) units\.");
+        Assert.True(row.Success && recovering.Success, report);
+        double won = Count(row, 1) - Count(recovering, 1);
+        double perWin = (Count(row, 2) - Count(recovering, 2)) / won;
+        double perRecovering = Count(recovering, 2) / Count(recovering, 1);
+        Assert.True(perRecovering < perWin / 2, $"{perRecovering:0} a raid while recovering, {perWin:0} otherwise");
+    }
+
+    static double Count(Match m, int group) => double.Parse(m.Groups[group].Value.Replace(",", ""), CultureInfo.InvariantCulture);
 }

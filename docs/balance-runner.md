@@ -133,12 +133,17 @@ dotnet run --project LogisticsRunner -- economy --trade --stores --raids --playe
   squad's food for the round trip (0.1 a head a day) above what it wants; the food is spent. A minor raider town (Reavers, Crab Raiders, Skin
   Bandits, Skeleton Bandits, Rebel Farmers, Berserkers, Holy Nation Outlaws, Flotsam Ninjas, Anti-Slavers, Southern Hive, Cannibal Hunters,
   United Heroes League) sends bandit raiders against a major it is hostile to. Each goes for the node that pays best: what a won raid would
-  carry off (below), valued at the raider's prices (a minor's at catalogue prices), times the chance to win by points, within 5 road days
-  for a major and 3 for a minor; no raid when nothing pays. A lost band dies.
+  carry off (below), valued at the raider's prices (a minor's at catalogue prices; a town still recovering at a tenth), times the chance to
+  win by points, within 2.5 road days for a major and 1.5 for a minor (unrounded); no raid when nothing pays. A lost band dies.
 - Wild beasts and roaming bandits raid a working node at 1% a day.
-- Every fight is decided by the sides' SquadArena points, A / (A + D). A raid on a town fights its ready city guard and city watch.
-- A won raid takes a quarter of each good in the node's stores (at most 50 of each; a major's band carries them home) and knocks one
-  facility's workers out for 3 days. Nobody is killed. A node that loses again within 7 days has that facility wrecked (`--ransack`: its
+- Every fight is decided by the sides' SquadArena points, A / (A + D). A raid on a town fights all its ready defenders together (city guard
+  and city watch, `DefenceSquads`), always at full strength: they heal in the town's beds between raids. The leader and retinue stay out of
+  it unless attacked.
+- A won raid beats every defender there, takes a quarter of each good in the node's stores (at most 50 of each; a major's band carries them
+  home) and knocks one facility's workers out for 3 days. Nobody is killed. The town then recovers until its workers are back: raids won
+  meanwhile take at most a tenth of what it held after the first, in all, and hit no workers or facilities. When it has recovered its
+  defenders stand again; before that it can raise them back, a squad at a time, for 5 food, 1 weapons and 1 armour a head while keeping 3
+  days of food. A node that loses again within 7 days of a lost raid, after it recovered, has that facility wrecked (`--ransack`: its
   workers are out 7 days instead). The runner rebuilds wrecks (30 food each), kitchens first, when the node holds the food.
 - Shocks: a deposit fails for 3 to 7 days at 0.3% a day.
 - Roads: every caravan and every raiding party walks its route edge by edge, through the night, and a dispatched caravan never changes

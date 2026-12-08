@@ -223,13 +223,13 @@ public class RealMapTests
     }
 
     [Fact]
-    public void A_won_raid_beats_the_towns_defenders_and_the_town_pays_to_raise_them_back()
+    public void A_won_raid_beats_the_towns_defenders_who_heal_when_it_recovers_or_come_back_sooner_when_it_pays()
     {
         string report = ShekRun(null, days: 60);
 
-        var lines = Regex.Matches(report, @"Raids beat ([\d,]+) of .+?'s defenders; it paid to raise ([\d,]+) back and still owes ([\d,]+)\.");
+        var lines = Regex.Matches(report, @"Raids beat ([\d,]+) of .+?'s defenders; ([\d,]+) healed, it paid to raise ([\d,]+) back early and ([\d,]+) are still down\.");
         Assert.NotEmpty(lines);
-        Assert.All(lines, l => Assert.True(Count(l, 2) + Count(l, 3) <= Count(l, 1), l.Value));
+        Assert.All(lines, l => Assert.True(Count(l, 2) + Count(l, 3) + Count(l, 4) <= Count(l, 1), l.Value));
         Assert.True(lines.Sum(l => Count(l, 2)) > 0, report);
 
         static int Count(Match m, int group) => int.Parse(m.Groups[group].Value.Replace(",", ""));
