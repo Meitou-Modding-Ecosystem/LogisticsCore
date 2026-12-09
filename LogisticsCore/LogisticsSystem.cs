@@ -2,17 +2,19 @@ using System.Text.Json.Nodes;
 using Meitou.Modding;
 using Meitou.Simulation;
 using Meitou.Simulation.Items;
+using Meitou.Simulation.Trading;
 using Logistics.Core.Policy;
 
 namespace Logistics.Core;
 
 /// <summary>
 /// Logistics Core's tick system, after the population (docs/logistics-core.md "Tick"): each slow-world step moves the network's clock to the
-/// world's whole game hour (ending penalties) and delivers the queued events to the dependents' handlers. Hashed and saved. It applies the debug
-/// tools' commands, also while paused, and publishes their <see cref="DebugView"/>.
+/// world's whole game hour (ending penalties), runs the trade policy and delivers the queued events to the dependents' handlers. Hashed and saved.
+/// It applies the debug tools' commands, also while paused, publishes their <see cref="DebugView"/>, and puts what the player sells to a town's
+/// traders into its stock.
 /// </summary>
 public sealed class LogisticsSystem(LogisticsNetwork network, Subscriptions.Delivery delivery, Action<string> log, DebugSetup? debug = null,
-    Func<bool, TradeRun>? policy = null) : IWorldReady, IStateHashed, IModSaveData, IPausedCommandHandler
+    Func<bool, TradeRun>? policy = null, ShopSales? shop = null) : IWorldReady, IStateHashed, IModSaveData, IPausedCommandHandler, ITradeObserver
 {
     /// <summary>
     /// What the debug tools need from the world's data.
@@ -99,6 +101,20 @@ public sealed class LogisticsSystem(LogisticsNetwork network, Subscriptions.Deli
     #endregion
 
     /// <summary>
+    /// A deal in a trade window: what the player sells a town's trader goes into the town's stock (<see cref="ShopSales"/>).
+    /// </summary>
+    public void Traded(World world, in TradeSale sale)
+    {
+        if (shop is null) return;
+
+        var (sign, trader) = shop.Effect(sale);
+        if (sign == 0 || !world.Characters.TryResolveNext(trader, out int slot)) return;
+        if (shop.NodeAt(world.Characters.Next[slot].Position) is not { } node) return;
+
+        ShopSales.Apply(Network, node, sale.Record, sale.Units, sign);
+    }
+
+    /// <summary>
     /// Delivers the queued events.
     /// </summary>
     void Deliver()
@@ -115,7 +131,7 @@ public sealed class LogisticsSystem(LogisticsNetwork network, Subscriptions.Deli
     public DebugView? View => Volatile.Read(ref _view);
 
     /// <summary>
-    /// Applies the debug tools' commands (<see cref="LogisticsAdvance"/>, <see cref="LogisticsTrade"/>), telling the player how each went.
+    /// Applies the debug tools' commands (<see cref="LogisticsAdvance"/>, <see cref="LogisticsTrade"/>, <see cref="LogisticsContract"/>), telling the player how each went.
     /// </summary>
     public void Inputs(World world, IReadOnlyList<SimCommand> commands)
     {
@@ -130,6 +146,10 @@ public sealed class LogisticsSystem(LogisticsNetwork network, Subscriptions.Deli
                     break;
                 case LogisticsTrade trade:
                     world.Post(Trade(world, trade).Message);
+                    changed = true;
+                    break;
+                case LogisticsContract contract:
+                    world.Post(Contract(contract));
                     changed = true;
                     break;
             }
@@ -155,6 +175,13 @@ public sealed class LogisticsSystem(LogisticsNetwork network, Subscriptions.Deli
         Publish();
         return $"Logistics: ran {days} day{(days == 1 ? "" : "s")}; the economy is now {Network.Ahead / 24} days ahead of the world.";
     }
+
+    /// <summary>
+    /// Buys the debug tools' contract from the trade policy.
+    /// </summary>
+    public string Contract(LogisticsContract contract) => "Logistics: " + (Policy is null
+        ? "the trade and war simulation is off."
+        : Policy.Run.Contract(contract.Kind, contract.Node));
 
     /// <summary>
     /// One quartermaster deal with the character's inventory and the player's money.

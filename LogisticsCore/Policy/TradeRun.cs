@@ -902,6 +902,13 @@ public sealed class TradeRun
         _raids?.Roads.View() ?? [], _raids?.RaidView(_today) ?? [], Minors?.View() ?? [], Levies.View());
 
     /// <summary>
+    /// Buys a contract against <paramref name="target"/> for the debug tools (<see cref="RaidRun.Contract"/>): a raid (<see cref="PartyKind.Contractor"/>),
+    /// sabotage, a blockade or an assassination. Returns what was sent.
+    /// </summary>
+    public string Contract(PartyKind kind, string target) =>
+        _raids is null ? "off-screen raids are off (setting \"Off-screen raids\")." : _raids.Contract(kind, target, Math.Max(1, _today));
+
+    /// <summary>
     /// One day of the policy: its <see cref="StepCount"/> steps in order.
     /// </summary>
     void Day(int day)

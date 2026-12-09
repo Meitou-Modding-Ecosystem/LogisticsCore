@@ -72,6 +72,26 @@ public class PolicyDriverTests
     }
 
     [Fact]
+    public void A_debug_contract_hires_the_nearest_minor_raider_to_sabotage_or_blockade_a_town()
+    {
+        var map = Map();
+        var system = System(map);
+        system.Start(0);
+        Hours(system, 1, 24 * 3 + 1);
+        string shek = map.Network.Nodes().Select(n => n.Owner).OfType<string>().First(o => map.Db.Find(o)?.Name == "Shek Kingdom");
+        string town = system.Policy!.Run.MajorNodes().First(n => system.Policy.Run.Owner(n) == shek);
+
+        string sabotage = system.Contract(new LogisticsContract(PartyKind.Saboteur, town) { Tick = 0 });
+        string blockade = system.Contract(new LogisticsContract(PartyKind.Blockader, town) { Tick = 0 });
+        var parties = system.Policy.Run.View().Parties;
+
+        Assert.Contains("march from", sabotage);
+        Assert.Contains("blockade", blockade);
+        Assert.Contains(parties, p => p.Kind == PartyKind.Saboteur && p.Target == town);
+        Assert.Contains(parties, p => p.Kind == PartyKind.Blockader);
+    }
+
+    [Fact]
     public void A_save_made_mid_day_loads_into_a_fresh_world_and_carries_on_exactly_as_the_world_that_kept_running()
     {
         var mapA = Map();
@@ -128,6 +148,12 @@ public class PolicyDriverTests
         Assert.Contains("United Cities at Stack: CityGuard, paid, shoddy gear, 8 people", Lc(view, "squads", "united"));
         Assert.Contains("No squad belongs to \"holy\"", Lc(view, "squads", "holy"));
         Assert.StartsWith("The trade and war simulation is off", Lc(view with { Policy = null }, "trade"));
+
+        var queued = new List<Meitou.Simulation.SimCommand>();
+        string hired = LogisticsDebug.Run(view, ["contract", "sabotage", "stack"], [], Vector3.Zero, 9, queued.Add);
+        Assert.Equal("Hiring a sabotage against Stack (uc); lc raids shows the party.", hired);
+        Assert.Equal(new LogisticsContract(PartyKind.Saboteur, "town:1") { Tick = 9 }, queued.Single());
+        Assert.Contains("lc contract <raid", Lc(view, "contract", "bribe"));
     }
 
     /// <summary>

@@ -2,6 +2,7 @@ using Logistics.Core.Policy;
 using Logistics.Seed;
 using Meitou.Modding;
 using Meitou.Simulation;
+using Meitou.Data.Gameplay;
 using Meitou.Simulation.Population;
 
 namespace Logistics.Core;
@@ -77,7 +78,7 @@ public sealed class LogisticsCoreEntry : IMod, ILogisticsApi, IModDependents
     LogisticsSystem Build(SystemBuildContext context)
     {
         var network = NetworkFor(context.Data);
-        return Build(network, DebugFor(context.Data, network), Settings.Simulation ? PolicyFor(context.Data, network) : null);
+        return Build(network, DebugFor(context.Data, network), Settings.Simulation ? PolicyFor(context.Data, network) : null, ShopFor(context.Data));
     }
 
     /// <summary>
@@ -90,6 +91,13 @@ public sealed class LogisticsCoreEntry : IMod, ILogisticsApi, IModDependents
             CaravansPerDay = Settings.CaravansPerDay,
             Hostility = (a, b) => Hostile(data, a, b),
         };
+
+    /// <summary>
+    /// How a world finds the town a trader stands in (the game's own town lookup) and whether a faction is the player's.
+    /// </summary>
+    internal static ShopSales ShopFor(PopulationData data) => new(
+        at => data.TownAt(at) is >= 0 and var site && data.Sites[site].InstanceId is { Length: > 0 } ? VanillaNodes.NodeId(data.Sites[site]) : null,
+        faction => data.Relations.Contains(faction) && data.Relations.Factions[faction].Id == FactionData.PlayerId);
 
     /// <summary>
     /// Whether two factions (record ids) are hostile in the world now, either way round (at or below the game's hostile threshold).
@@ -144,13 +152,13 @@ public sealed class LogisticsCoreEntry : IMod, ILogisticsApi, IModDependents
     /// <summary>
     /// The system of <paramref name="network"/>, which becomes the running world's (also how the tests and the runner build one).
     /// </summary>
-    internal LogisticsSystem Build(LogisticsNetwork network, DebugSetup? debug = null, Func<bool, TradeRun>? policy = null)
+    internal LogisticsSystem Build(LogisticsNetwork network, DebugSetup? debug = null, Func<bool, TradeRun>? policy = null, ShopSales? shop = null)
     {
         _rules.Freeze();
         _squadRules.Freeze();
         _economyRules.Freeze();
         _subscriptions.Freeze();
-        _current = new LogisticsSystem(network, _subscriptions.ForWorld(_log), _log, debug, policy);
+        _current = new LogisticsSystem(network, _subscriptions.ForWorld(_log), _log, debug, policy, shop);
         return _current;
     }
 

@@ -40,6 +40,7 @@ public static class LogisticsDebug
         lc raids [node]             raids of the last weeks, parties on the road (bands, raiders, patrols)
         lc minors                   minor factions: capital, food, treasury, squads
         lc squads [faction]         majors' levy and defence squads
+        lc contract <raid|sabotage|blockade|assassinate> [node]   hire the nearest minor raider against the node's holder
         """;
 
     /// <summary>
@@ -47,7 +48,7 @@ public static class LogisticsDebug
     /// </summary>
     public static void Register(ModContext context, Func<DebugView?> view)
     {
-        context.AddConsoleCommand(Command, "lc <nodes|node|faction|goods|day|buy|sell|trade|raids|minors|squads> ...", "Logistics Core: economy status, advance days, quartermaster",
+        context.AddConsoleCommand(Command, "lc <nodes|node|faction|goods|day|buy|sell|trade|raids|minors|squads|contract> ...", "Logistics Core: economy status, advance days, quartermaster",
             c => Run(view(), c.Arguments, c.Selected, c.Target, c.Tick, c.Enqueue));
         context.AddDebugCommand("Logistics: node status (name; empty = nearest)", c => Status(view(), c.Field, c.Target), hasField: true);
         context.AddDebugCommand("Logistics: advance days (number; empty = 1)",
@@ -90,6 +91,7 @@ public static class LogisticsDebug
             "raids" => PolicyText.Raids(view, Joined(rest), target),
             "minors" => PolicyText.Minors(view),
             "squads" => PolicyText.Squads(view, Joined(rest)),
+            "contract" => Contract(view, rest, target, tick, enqueue),
             _ => Help,
         };
     }
@@ -140,6 +142,32 @@ public static class LogisticsDebug
 
         enqueue(new LogisticsTrade(node.Info.Id, good.Id, units, buy, selected[0]) { Tick = tick });
         return $"{(buy ? "Buying" : "Selling")} {units:0.#} {good.Name} {(buy ? "from" : "to")} {node.Info.Name} at {good.Cats:0.#} cats each.";
+    }
+
+    /// <summary>
+    /// The party each <c>lc contract</c> word hires.
+    /// </summary>
+    static readonly Dictionary<string, Policy.PartyKind> Contracts = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["raid"] = Policy.PartyKind.Contractor,
+        ["sabotage"] = Policy.PartyKind.Saboteur,
+        ["blockade"] = Policy.PartyKind.Blockader,
+        ["assassinate"] = Policy.PartyKind.Assassin,
+    };
+
+    /// <summary>
+    /// <c>lc contract &lt;kind&gt; [node]</c>: queues the contract against the node named or nearest.
+    /// </summary>
+    static string Contract(DebugView view, IReadOnlyList<string> rest, Vector3 target, long tick, Action<SimCommand> enqueue)
+    {
+        if (view.Policy is null) return "The trade and war simulation is off (setting \"Simulate trade and war\"), or has not started yet.";
+        if (rest.Count == 0 || !Contracts.TryGetValue(rest[0], out var kind)) return "lc contract <raid|sabotage|blockade|assassinate> [node]";
+
+        string text = string.Join(' ', rest.Skip(1));
+        if (view.Node(text, target) is not { } node) return $"No single node matches \"{text}\".";
+
+        enqueue(new LogisticsContract(kind, node.Info.Id) { Tick = tick });
+        return $"Hiring a {rest[0].ToLowerInvariant()} against {node.Info.Name} ({node.OwnerName}); lc raids shows the party.";
     }
 
     #endregion

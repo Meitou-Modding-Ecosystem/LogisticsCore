@@ -916,6 +916,35 @@ public sealed class RaidRun
     }
 
     /// <summary>
+    /// A contract the debug tools buy (<c>lc contract</c>): the minor raider nearest <paramref name="target"/> raids it, sabotages its best
+    /// facility, blockades its second busiest road for <see cref="BlockadeDays"/> days, or sends an assassination squad, against the town's holder.
+    /// Returns what was sent.
+    /// </summary>
+    internal string Contract(PartyKind kind, string target, int day)
+    {
+        if (_run.Owner(target) is not { } faction) return "nobody holds the town.";
+        if (HireNode(faction, target) is not { } camp) return "no minor raider can be hired.";
+
+        string side = _run.Network.Node(camp)!.Owner!;
+        double strength = Roads.HiredStrength(side, kind);
+        if (kind == PartyKind.Blockader)
+        {
+            var roads = _run.BusiestRoads(target);
+            if (roads.Count == 0) return "the town has no road with caravans to block.";
+
+            var road = roads[Math.Min(1, roads.Count - 1)];
+            Roads.Hold(kind, side, strength, road, day, BlockadeDays, faction);
+            Of(faction).Contracts++;
+            return $"{_run.Name(side)} blockade {_run.NodeName(road.Item1)} to {_run.NodeName(road.Item2)} for {BlockadeDays} days ({strength:N0} points).";
+        }
+
+        Roads.March(kind, side, strength, camp, target, day, faction);
+        if (kind == PartyKind.Assassin) Of(faction).Assassins++;
+        else Of(faction).Contracts++;
+        return $"{_run.Name(side)} march from {_run.NodeName(camp)} ({kind}, {strength:N0} points), setting out tomorrow.";
+    }
+
+    /// <summary>
     /// The minor raider town nearest <paramref name="target"/>, preferring one that preys on <paramref name="faction"/>.
     /// </summary>
     string? HireNode(string faction, string target) => _raiderNodes
