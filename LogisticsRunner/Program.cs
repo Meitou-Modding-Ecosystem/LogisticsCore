@@ -4,7 +4,7 @@ using Meitou.Content;
 
 // dotnet run --project LogisticsRunner -- [--days N] [--towns N] [--nests N] [--seed N] [--save-at HOUR]   (docs/balance-runner.md)
 // dotnet run --project LogisticsRunner -- stock [--mods] [--out FILE]   (squad stock on the real map; needs the game install)
-// dotnet run --project LogisticsRunner -- economy [--mods] [--trade [--calibrate] [--stores] [--raids [--ransack] [--sack]] [--player NAME [--pressure person|contract|both|campaign] [--actions raid,ambush,contract,sabotage,blockade,hold,assassinate] [--towns N] [--from DAY] [--for DAYS] [--contracts N]] [--caravans N] [--balance] [--no-signatures] [--seed N]] [--days N] [--out FILE]   (the economy on the real map; needs the game install)
+// dotnet run --project LogisticsRunner -- economy [--mods] [--trade [--calibrate] [--stores] [--raids [--ransack] [--sack]] [--player NAME [--pressure person|contract|both|campaign] [--actions raid,ambush,contract,sabotage,blockade,hold,assassinate] [--towns N] [--from DAY] [--for DAYS] [--contracts N]] [--caravans N] [--balance] [--no-signatures] [--stress NAME [--stress-extra POINTS] [--stress-player POINTS] [--stress-from DAY] [--stress-for DAYS]] [--seed N]] [--days N] [--out FILE]   (the economy on the real map; needs the game install)
 if (args.Length > 0 && args[0] == "stock") return Stock(args[1..]);
 if (args.Length > 0 && args[0] == "economy") return Economy(args[1..]);
 
@@ -85,10 +85,29 @@ static int Economy(string[] args)
         MarketAware = !args.Contains("--no-prices"),
         Sack = args.Contains("--sack"),
         UseSignatures = !args.Contains("--no-signatures"),
+        Stress = Stress(args, map, days),
     };
     Emit(args, run.Run(days, snapshots));
     return 0;
 }
+
+// The stress plan from --stress NAME [--stress-extra POINTS (1800)] [--stress-player POINTS (0)] [--stress-from DAY (11)] [--stress-for DAYS], or null.
+static StressPlan? Stress(string[] args, StockReport.RealMap map, int days)
+{
+    if (Option(args, "--stress") is not { } name) return null;
+
+    string faction = Faction(map, name);
+    double extra = Option(args, "--stress-extra") is { } e ? double.Parse(e, System.Globalization.CultureInfo.InvariantCulture) : 1_800;
+    double player = Option(args, "--stress-player") is { } p ? double.Parse(p, System.Globalization.CultureInfo.InvariantCulture) : 0;
+    int from = Option(args, "--stress-from") is { } f ? int.Parse(f) : 11;
+    int span = Option(args, "--stress-for") is { } d ? int.Parse(d) : days;
+    return new StressPlan(faction, extra, player, from, span);
+}
+
+// The faction id holding a node whose name is NAME.
+static string Faction(StockReport.RealMap map, string name) => map.Network.Nodes().Select(n => n.Owner).OfType<string>().Distinct()
+    .FirstOrDefault(o => string.Equals(map.Db.Find(o)?.Name, name, StringComparison.OrdinalIgnoreCase))
+    ?? throw new ArgumentException($"No faction named {name} holds a node.");
 
 // The player's plan from --player NAME [--pressure person|contract|both|campaign] [--actions raid,ambush,contract,sabotage,blockade,hold,assassinate] [--towns N] [--from DAY] [--for DAYS] [--contracts N], or null.
 static PlayerPlan? Player(string[] args, StockReport.RealMap map)

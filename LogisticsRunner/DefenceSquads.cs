@@ -67,15 +67,43 @@ public sealed class DefenceSquads
     }
 
     /// <summary>
-    /// The points a raid on a town has to beat: all its ready defenders together.
+    /// A city guard in shoddy gear (Shoddy medium armour, Mid-Grade Salvage katana) against its standard kit: SquadArena measured 199 a head
+    /// against 220, x0.90 (90% range 0.75 to 1.09; SquadArena #47 "Defence gear").
+    /// </summary>
+    public const double GuardShoddyFactor = 0.90;
+
+    /// <summary>
+    /// A city watch in paid gear (Standard medium armour, Catun No.3) against its Dust Bandit kit: SquadArena measured 223 a head against 105,
+    /// x2.12 (1.77 to 2.53; SquadArena #47 "Defence gear").
+    /// </summary>
+    public const double WatchPaidFactor = 2.12;
+
+    /// <summary>
+    /// The factor on a defence squad's role points for its gear: a city guard is rated in standard gear and loses some in shoddy gear; a city
+    /// watch is rated in its Dust Bandit kit (shoddy armour, junk blades) and gains in the paid standard kit.
+    /// </summary>
+    public static double GearFactor(SquadRole role, bool shoddy) => role switch
+    {
+        SquadRole.CityWatch => shoddy ? 1 : WatchPaidFactor,
+        _ => shoddy ? GuardShoddyFactor : 1,
+    };
+
+    /// <summary>
+    /// The points a raid on a town has to beat: all its ready defenders together, a defence squad's by its gear (<see cref="GearFactor"/>); the
+    /// starting garrison fights in its role's own kit.
     /// </summary>
     public double Points(string node)
     {
         var catalog = _run.Network.Squads.Catalog;
         return _run.Network.Squads.People(node)
             .Where(p => p.State == PersonState.Ready && RoleOf(p.SquadType) is not null)
-            .Sum(p => catalog.Find(p.SquadType)?.Worth(p.Tier) ?? 0);
+            .Sum(p => (catalog.Find(p.SquadType)?.Worth(p.Tier) ?? 0) * Gear(p));
     }
+
+    /// <summary>
+    /// The gear factor of a defender: a paid defence squad's member by its gear, anyone else 1.
+    /// </summary>
+    double Gear(StockedPerson p) => _run.Levies.Owns(p.Id) && RoleOf(p.SquadType) is { } role ? GearFactor(role, _run.Levies.IsShoddy(p.Id)) : 1;
 
     /// <summary>
     /// The factor +20 melee attack (dread) gives a town's ready defenders together: each role's measured factor
@@ -86,7 +114,7 @@ public sealed class DefenceSquads
         var catalog = _run.Network.Squads.Catalog;
         var points = _run.Network.Squads.People(node)
             .Where(p => p.State == PersonState.Ready && RoleOf(p.SquadType) is not null)
-            .Select(p => (Role: RoleOf(p.SquadType)!.Value, Points: catalog.Find(p.SquadType)?.Worth(p.Tier) ?? 0))
+            .Select(p => (Role: RoleOf(p.SquadType)!.Value, Points: (catalog.Find(p.SquadType)?.Worth(p.Tier) ?? 0) * Gear(p)))
             .ToList();
         double total = points.Sum(p => p.Points);
         if (total <= 0) return SignatureCatalog.GuardAttackFactor;

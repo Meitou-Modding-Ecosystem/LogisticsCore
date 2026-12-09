@@ -106,7 +106,18 @@ public sealed class LevySquads
         public required string Node { get; set; }
         public List<long> People { get; } = [];
         public int? BackOn { get; set; }
+
+        /// <summary>
+        /// A defence squad in shoddy gear: it pays no weapons or armour, fights by <see cref="DefenceSquads.GearFactor"/> and isn't counted
+        /// among the paid squads whose gear upkeep rises.
+        /// </summary>
+        public bool Shoddy { get; set; }
     }
+
+    /// <summary>
+    /// A faction's standing paid squads that pay gear, in the order raised: the k-th pays k weapons and k armour a week.
+    /// </summary>
+    List<Squad> GearPaid(string faction) => [.. _squads.Where(s => s.Faction == faction && !s.Free && !s.Shoddy && s.People.Count > 0)];
 
     /// <summary>
     /// Counts for the report since the last snapshot, by faction: paid squads raised, free squads back, weeks unpaid, squads disbanded, paid
@@ -115,6 +126,11 @@ public sealed class LevySquads
     public sealed class Counts
     {
         public int Raised, FreeBack, Missed, Disbanded, Defence;
+
+        /// <summary>
+        /// Defence squads raised in shoddy gear, dropped to it for an unpaid gear week, and upgraded to standard gear.
+        /// </summary>
+        public int ShoddyRaised, Shoddied, Upgraded;
 
         /// <summary>
         /// Paid squads of free recruits a signature good brought.
@@ -152,6 +168,7 @@ public sealed class LevySquads
 
         foreach (string faction in _run.Majors) RaisePaid(faction, day);
         foreach (string faction in _run.Majors) RaiseDefence(faction, day);
+        foreach (string faction in _run.Majors) Upgrade(faction, day);
     }
 
     /// <summary>
@@ -210,19 +227,24 @@ public sealed class LevySquads
         .ThenBy(n => n, StringComparer.Ordinal)];
 
     /// <summary>
-    /// Pays each of a faction's paid squads its week, oldest first: the k-th costs k weapons and k armour, and its heads food and drink. A squad
-    /// whose node can't pay all of it pays nothing and drops a tier; a squad of recruits disbands.
+    /// Pays each of a faction's paid squads its week, oldest first: the k-th gear-paying squad costs k weapons and k armour, and every squad
+    /// its heads' food and drink. A defence squad whose node can pay all but the gear drops to shoddy gear; any other squad whose node can't
+    /// pay all of it pays nothing and drops a tier, and a squad of recruits disbands.
     /// </summary>
     void PayUpkeep(string faction)
     {
-        var paid = _squads.Where(s => s.Faction == faction && !s.Free && s.People.Count > 0).ToList();
-        for (int k = 1; k <= paid.Count; k++)
+        int k = 0;
+        foreach (var squad in _squads.Where(s => s.Faction == faction && !s.Free && s.People.Count > 0).ToList())
         {
-            var squad = paid[k - 1];
-            var bill = Upkeep(squad, k);
-            if (CanPay(squad.Node, bill))
+            var bill = Upkeep(squad, squad.Shoddy ? 0 : ++k);
+            if (Pay(squad.Node, bill)) continue;
+
+            if (squad.Role is not null && !squad.Shoddy && Pay(squad.Node, Upkeep(squad, 0)))
             {
-                foreach (var (good, amount) in bill) _run.Network.Economy.TakeGoods(squad.Node, good, amount);
+                squad.Shoddy = true;
+                foreach (long id in squad.People) _run.Unarmed(id);
+                k--;
+                Of(faction).Shoddied++;
                 continue;
             }
 
@@ -232,18 +254,30 @@ public sealed class LevySquads
     }
 
     /// <summary>
-    /// A paid squad's week when it is the <paramref name="k"/>-th of its faction.
+    /// Pays a bill from a node's stock when it holds all of it.
+    /// </summary>
+    bool Pay(string node, List<(string Good, double Amount)> bill)
+    {
+        if (!CanPay(node, bill)) return false;
+
+        foreach (var (good, amount) in bill) _run.Network.Economy.TakeGoods(node, good, amount);
+        return true;
+    }
+
+    /// <summary>
+    /// A paid squad's week when it is the <paramref name="k"/>-th gear-paying squad of its faction (0: it pays no gear).
     /// </summary>
     List<(string Good, double Amount)> Upkeep(Squad squad, int k)
     {
         var people = Members(squad);
         double drink = _run.Signatures?.NoDrink(squad.Node) == true ? 0 : people.Sum(p => DrinkPerWeek(p.Tier));
-        var bill = new List<(string, double)>
+        var bill = new List<(string, double)> { (EconomyCatalog.Food, people.Count * FoodPerHeadWeek) };
+        if (k > 0)
         {
-            (EconomyCatalog.Id("weapons"), WeekGear(k)),
-            (EconomyCatalog.Id("armour"), WeekGear(k) * ArmourShare(squad.Node)),
-            (EconomyCatalog.Food, people.Count * FoodPerHeadWeek),
-        };
+            bill.Add((EconomyCatalog.Id("weapons"), WeekGear(k)));
+            bill.Add((EconomyCatalog.Id("armour"), WeekGear(k) * ArmourShare(squad.Node)));
+        }
+
         if (drink > 0) bill.Add((EconomyCatalog.Id("drink"), drink));
         return bill;
     }
@@ -294,7 +328,7 @@ public sealed class LevySquads
     {
         if (Fed(faction) < FedFloor) return;
 
-        int k = _squads.Count(s => s.Faction == faction && !s.Free && s.People.Count > 0) + 1;
+        int k = GearPaid(faction).Count + 1;
         string? town = Homes(faction)
             .Where(n => CanRaise(n, k))
             .OrderByDescending(n => _run.Network.Economy.Amount(n, EconomyCatalog.Food) - _run.DailyFood(n) * 3)
@@ -348,34 +382,90 @@ public sealed class LevySquads
     {
         if (_run.Raids is not { } raids || Fed(faction) < FedFloor) return;
 
-        int k = _squads.Count(s => s.Faction == faction && !s.Free && s.People.Count > 0) + 1;
+        int k = GearPaid(faction).Count + 1;
         var best = Homes(faction)
             .Select(town => (Town: town, Pick: BestDefence(raids, faction, town, k, day)))
-            .Where(t => t.Pick.Gain > 0 && CanRaise(t.Town, k, SquadRoles.Spec(t.Pick.Role).Heads))
+            .Where(t => t.Pick.Gain > 0)
             .OrderByDescending(t => t.Pick.Gain)
             .ThenBy(t => t.Town, StringComparer.Ordinal)
             .FirstOrDefault();
         if (best.Town is null) return;
 
         int heads = SquadRoles.Spec(best.Pick.Role).Heads;
-        foreach (var (good, amount) in RaiseCost(best.Town, heads)) _run.Network.Economy.TakeGoods(best.Town, good, amount);
-        Fill(NewSquad(faction, false, best.Town, best.Pick.Role), day, false);
+        var cost = RaiseCost(best.Town, heads).Where(c => !best.Pick.Shoddy || c.Good == EconomyCatalog.Food);
+        foreach (var (good, amount) in cost) _run.Network.Economy.TakeGoods(best.Town, good, amount);
+        var squad = NewSquad(faction, false, best.Town, best.Pick.Role);
+        squad.Shoddy = best.Pick.Shoddy;
+        Fill(squad, day, false);
         Of(faction).Defence++;
+        if (best.Pick.Shoddy) Of(faction).ShoddyRaised++;
     }
 
     /// <summary>
-    /// The defending role a town would add (most points for its upkeep) and what it gains a week: the raid loss it saves less its upkeep.
+    /// The defence squad a town would add and what it gains a week (the raid loss it saves less its upkeep): of the defending roles in
+    /// standard gear (when the town can pay the gear) or shoddy gear (food only), each by <see cref="DefenceSquads.GearFactor"/>, the one that
+    /// gains most.
     /// </summary>
-    (SquadRole Role, double Gain) BestDefence(RaidRun raids, string faction, string town, int k, int day)
+    (SquadRole Role, bool Shoddy, double Gain) BestDefence(RaidRun raids, string faction, string town, int k, int day)
     {
         double defence = _run.Defenders.Points(town);
         double now = raids.WeekLoss(town, day, defence);
-        if (now <= 0) return (SquadRole.CityGuard, 0);
+        if (now <= 0) return (SquadRole.CityGuard, false, 0);
 
-        var role = DefenceSquads.Roles.OrderByDescending(r => Points(faction, r) / WeekCost(town, r, k)).First();
-        double saved = now - raids.WeekLoss(town, day, defence + Points(faction, role));
-        return (role, saved - WeekCost(town, role, k));
+        return DefenceSquads.Roles
+            .SelectMany(r => new[] { (Role: r, Shoddy: false), (Role: r, Shoddy: true) })
+            .Where(o => o.Shoddy ? CanRaiseShoddy(town, SquadRoles.Spec(o.Role).Heads) : CanRaise(town, k, SquadRoles.Spec(o.Role).Heads))
+            .Select(o => (o.Role, o.Shoddy, Gain: now - raids.WeekLoss(town, day, defence + DefencePoints(faction, o.Role, o.Shoddy))
+                - WeekCost(town, o.Role, o.Shoddy ? 0 : k)))
+            .OrderByDescending(o => o.Gain)
+            .ThenBy(o => o.Shoddy)
+            .DefaultIfEmpty((SquadRole.CityGuard, false, 0))
+            .First();
     }
+
+    /// <summary>
+    /// A new defence squad's points: its role's recruits, times the factor for its gear (<see cref="DefenceSquads.GearFactor"/>).
+    /// </summary>
+    double DefencePoints(string faction, SquadRole role, bool shoddy) => Points(faction, role) * DefenceSquads.GearFactor(role, shoddy);
+
+    /// <summary>
+    /// Whether a town can raise a defence squad of <paramref name="heads"/> in shoddy gear: its food and first week above three days of food.
+    /// </summary>
+    bool CanRaiseShoddy(string node, int heads) =>
+        _run.Network.Economy.Amount(node, EconomyCatalog.Food) - _run.DailyFood(node) * 3 >= RaiseFood * heads + heads * FoodPerHeadWeek;
+
+    /// <summary>
+    /// Upgrades a faction's shoddy defence squads to standard gear, oldest first, while a squad's town can pay its heads' gear and its first week
+    /// as the next gear-paying squad, and the raid loss the better gear saves is worth more than the gear's upkeep.
+    /// </summary>
+    void Upgrade(string faction, int day)
+    {
+        if (_run.Raids is not { } raids || Fed(faction) < FedFloor) return;
+
+        foreach (var squad in _squads.Where(s => s.Faction == faction && s.Shoddy && s.People.Count > 0).ToList())
+        {
+            int k = GearPaid(faction).Count + 1;
+            var role = squad.Role!.Value;
+            int heads = squad.People.Count;
+            if (!CanRaise(squad.Node, k, heads)) continue;
+
+            double defence = _run.Defenders.Points(squad.Node);
+            double more = DefencePoints(faction, role, false) - DefencePoints(faction, role, true);
+            double saved = raids.WeekLoss(squad.Node, day, defence) - raids.WeekLoss(squad.Node, day, defence + more);
+            if (saved <= WeekCost(squad.Node, role, k) - WeekCost(squad.Node, role, 0)) continue;
+
+            foreach (var (good, amount) in RaiseCost(squad.Node, heads).Where(c => c.Good != EconomyCatalog.Food))
+                _run.Network.Economy.TakeGoods(squad.Node, good, amount);
+            squad.Shoddy = false;
+            foreach (long id in squad.People) _run.Armed(id);
+            Of(faction).Upgraded++;
+        }
+    }
+
+    /// <summary>
+    /// Whether a person stands in a shoddy defence squad.
+    /// </summary>
+    internal bool IsShoddy(long id) => _of.TryGetValue(id, out var squad) && squad.Shoddy;
 
     /// <summary>
     /// A new squad of a faction's defending role's points (recruits).
@@ -420,7 +510,8 @@ public sealed class LevySquads
         {
             squad.People.Add(id);
             _of[id] = squad;
-            _run.Armed(id);
+            if (squad.Shoddy) _run.Unarmed(id);
+            else _run.Armed(id);
         }
 
         squad.BackOn = null;
@@ -521,7 +612,7 @@ public sealed class LevySquads
     {
         if (_run.Owner(node) is not { } faction) return 0;
 
-        var paid = _squads.Where(s => s.Faction == faction && !s.Free && s.People.Count > 0).ToList();
+        var paid = GearPaid(faction);
         double week = Enumerable.Range(1, paid.Count).Where(k => paid[k - 1].Node == node).Sum(k => (double)WeekGear(k));
         return week * days / UpkeepEvery + RaiseArmour * TradeRun.SquadSize;
     }
@@ -544,12 +635,17 @@ public sealed class LevySquads
     /// </summary>
     public void Wants(string node, string faction, List<(string Good, double Amount, double Tier)> parts)
     {
-        var paid = _squads.Where(s => s.Faction == faction && !s.Free && s.People.Count > 0).ToList();
+        var paid = GearPaid(faction);
         for (int k = 1; k <= paid.Count; k++)
         {
             if (paid[k - 1].Node != node) continue;
 
             foreach (var (good, amount) in Upkeep(paid[k - 1], k)) parts.Add((good, amount, 5));
+        }
+
+        foreach (var squad in _squads.Where(s => s.Faction == faction && s.Shoddy && s.Node == node && s.People.Count > 0))
+        {
+            foreach (var (good, amount) in Upkeep(squad, 0)) parts.Add((good, amount, 5));
         }
 
         if (Homes(faction).FirstOrDefault() != node) return;
@@ -568,6 +664,11 @@ public sealed class LevySquads
     /// A faction's paid defence squads now.
     /// </summary>
     public int DefenceOf(string faction) => _squads.Count(s => s.Faction == faction && s.Role is not null && s.People.Count > 0);
+
+    /// <summary>
+    /// A faction's paid defence squads in shoddy gear now.
+    /// </summary>
+    public int ShoddyOf(string faction) => _squads.Count(s => s.Faction == faction && s.Shoddy && s.People.Count > 0);
 
     /// <summary>
     /// A faction's counts since the last snapshot.

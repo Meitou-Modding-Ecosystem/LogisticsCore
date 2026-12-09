@@ -117,6 +117,7 @@ the runner's assumptions, not Logistics Core's rules.
 | `--no-prices` | factions build without checking market prices (Building, above) |
 | `--seed N` | rolls the raids' dice from seed N (0, the default, rolls the usual ones), to judge a balance over several runs |
 | `--no-signatures` | leaves out signature goods and the minors' treasuries (Signature goods, below): minors raid for free |
+| `--stress NAME` | every 3 days a strong raid (`--stress-extra`, 1,800 points) and a raid that fights to the end (`--stress-player`, 0) hit the faction's busiest town together, from day `--stress-from` (11) for `--stress-for` days (the run) |
 
 The base game's run: [vanilla-economy-trade.md](vanilla-economy-trade.md).
 
@@ -150,10 +151,14 @@ dotnet run --project LogisticsRunner -- economy --trade --stores --raids --playe
   most a tenth of what it held after the first, in all, and hit no workers or facilities. A node that loses again within 7 days of a lost
   raid, after it recovered, has that facility wrecked (`--ransack`: its workers are out 7 days instead). The runner rebuilds wrecks (30 food
   each), kitchens first, when the node holds the food.
-- Defence squads: on each muster day a faction adds one paid defence squad (counted with its paid squads, so the k-th costs k weapons and
-  k armour a week) at the town where it pays best: the defending role with the most points for its upkeep, when the week's loss to raids it
-  saves (the raids on the town over the last 14 days, scaled to a week, times the chance each wins, times one facility's output for 3 days plus the spoils a won raid would take now)
-  is more than its week's upkeep at the town's prices.
+- Defence squads: on each muster day a faction adds one paid defence squad at the town where it gains most: the role and gear whose week's
+  loss to raids saved (the raids on the town over the last 14 days, scaled to a week, times the chance each wins, times one facility's output
+  for 3 days plus the spoils a won raid would take now) beats its week's upkeep at the town's prices by most. Gear is optional: in standard
+  gear (1 weapon and 1 armour a head to raise, counted with the paid squads, so the k-th costs k weapons and k armour a week) a city guard
+  fights at its points and a city watch, in standard medium armour and a Catun No.3, at 2.12 times its Dust Bandit kit; in shoddy gear
+  (Shoddy armour, Mid-Grade Salvage blades) the squad costs only food, isn't counted among the paid squads, and a city guard fights at 0.90
+  of its points while a city watch keeps its Dust Bandit kit (SquadArena #47 "Defence gear"). A defence squad whose gear week goes unpaid
+  drops to shoddy gear; a shoddy squad is upgraded when its town can pay the gear and the better gear saves more than its upkeep.
 - Shocks: a deposit fails for 3 to 7 days at 0.3% a day.
 - Roads: every caravan and every raiding party walks its route edge by edge, through the night, and a dispatched caravan never changes
   route. A road day is a full weak caravan's day.

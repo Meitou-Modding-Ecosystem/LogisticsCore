@@ -455,6 +455,11 @@ public sealed class TradeRun
     public bool Stores { get; }
 
     /// <summary>
+    /// Extra raids stacked on one faction's busiest town to stress it (<see cref="RaidRun.StressRaid"/>), if any.
+    /// </summary>
+    public StressPlan? Stress { get; init; }
+
+    /// <summary>
     /// Whether a won raid sacks the whole town (<see cref="RaidRun.Sack"/>).
     /// </summary>
     public bool Sack

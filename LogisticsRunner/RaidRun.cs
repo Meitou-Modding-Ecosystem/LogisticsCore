@@ -85,6 +85,12 @@ public enum PlayerActions
 }
 
 /// <summary>
+/// A stress test on one faction: from day <see cref="From"/> for <see cref="Days"/> days, every raid day a strong raid of <see cref="Extra"/>
+/// points and a raid of <see cref="Player"/> points that fights to the end (0: none) hit its busiest town together.
+/// </summary>
+public sealed record StressPlan(string Faction, double Extra, double Player, int From, int Days);
+
+/// <summary>
 /// The player in a raid run: who it presses on, how, from which day and for how many days, how many contracted raids a day, and how many towns
 /// a campaign goes after.
 /// </summary>
@@ -420,6 +426,31 @@ public sealed class RaidRun
 
         foreach (string node in _run.MajorNodes()) WildRaid(node, day);
         PlayerRaids(day);
+        StressRaid(day);
+    }
+
+    /// <summary>
+    /// The town the stress raids hit: the stressed faction's busiest town, kept while the faction holds it.
+    /// </summary>
+    string? _stressTown;
+
+    /// <summary>
+    /// A stress test (<see cref="TradeRun.Stress"/>): every <see cref="RaidEvery"/> days of the plan, a strong raid of
+    /// <see cref="StressPlan.Extra"/> points and a raid of <see cref="StressPlan.Player"/> points that fights to the end hit the stressed
+    /// faction's busiest town together, beside the town's usual raids; their points add up against all its defenders.
+    /// </summary>
+    internal void StressRaid(int day)
+    {
+        if (_run.Stress is not { } plan || day < plan.From || day >= plan.From + plan.Days || (day - plan.From) % RaidEvery != 0) return;
+        if (_stressTown is null || _run.Owner(_stressTown) != plan.Faction) _stressTown = _run.BusiestNode(plan.Faction);
+        if (_stressTown is not { } town) return;
+
+        var hit = Of(plan.Faction);
+        hit.StressRaids++;
+        if (!Beats(plan.Extra + plan.Player, town, day, Roll(town, day, 40))) return;
+
+        hit.StressWon++;
+        Win(town, day, hit, null, focus: true);
     }
 
     /// <summary>
@@ -1270,6 +1301,11 @@ public sealed class RaidRun
         public int Bands, Minors, Wild, Player, Contracts;
 
         /// <summary>
+        /// Stress raids on the faction's busiest town, and how many won.
+        /// </summary>
+        public int StressRaids, StressWon;
+
+        /// <summary>
         /// Bands it sent after smuggled caravans.
         /// </summary>
         public int Hunts;
@@ -1415,7 +1451,7 @@ public sealed class RaidRun
             text.AppendLine($"{N(Of(f).RecoveringWon)} won raids hit {_run.Name(f)}'s towns while they recovered and took {N(Of(f).RecoveringLost)} units.")
                 .AppendLine();
         foreach (string f in _run.Majors.Where(f => _run.Levies.DefenceOf(f) > 0))
-            text.AppendLine($"{_run.Name(f)} keeps {_run.Levies.DefenceOf(f)} paid defence squads.").AppendLine();
+            text.AppendLine($"{_run.Name(f)} keeps {_run.Levies.DefenceOf(f)} paid defence squads ({_run.Levies.ShoddyOf(f)} in shoddy gear).").AppendLine();
         foreach (string f in _run.Majors.Where(f => _run.Defenders.Of(f).Killed > 0 || Of(f).WorkersKilled > 0))
         {
             var d = _run.Defenders.Of(f);
@@ -1426,6 +1462,13 @@ public sealed class RaidRun
         foreach (string f in _run.Majors.Where(f => Of(f).RaidersKilled + Of(f).Captured + Of(f).Jailed > 0))
             text.AppendLine($"{_run.Name(f)}'s bands lost {N(Of(f).RaidersKilled)} raiders killed and {N(Of(f).Captured)} captured; its towns jailed "
                 + $"{N(Of(f).Jailed)} raiders.").AppendLine();
+
+        if (_run.Stress is { } stress)
+        {
+            var s = Of(stress.Faction);
+            text.AppendLine($"Stress on {_run.Name(stress.Faction)}: {N(s.StressRaids)} raids of {N(stress.Extra + stress.Player)} points "
+                + $"({N(stress.Extra)} strong + {N(stress.Player)} to the end) on its busiest town, {N(s.StressWon)} won.").AppendLine();
+        }
 
         int minorJailed = _run.Minors?.All.Sum(m => Of(m.Id).Jailed) ?? 0;
         if (minorJailed > 0) text.AppendLine($"Minor factions' capitals jailed {N(minorJailed)} raiders.").AppendLine();
