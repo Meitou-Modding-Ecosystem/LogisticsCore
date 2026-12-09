@@ -40,6 +40,7 @@ public static class LogisticsDebug
         lc raids [node]             raids of the last weeks, parties on the road (bands, raiders, patrols)
         lc minors                   minor factions: capital, food, treasury, squads
         lc squads [faction]         majors' levy and defence squads
+        lc crime [node]             crime each node feels, its defence, the chance a passing weak caravan is taken
         lc contract <raid|sabotage|blockade|assassinate> [node]   hire the nearest minor raider against the node's holder
         """;
 
@@ -48,7 +49,7 @@ public static class LogisticsDebug
     /// </summary>
     public static void Register(ModContext context, Func<DebugView?> view)
     {
-        context.AddConsoleCommand(Command, "lc <nodes|node|faction|goods|day|buy|sell|trade|raids|minors|squads|contract> ...", "Logistics Core: economy status, advance days, quartermaster",
+        context.AddConsoleCommand(Command, "lc <nodes|node|faction|goods|day|buy|sell|trade|raids|minors|squads|crime|contract> ...", "Logistics Core: economy status, advance days, quartermaster",
             c => Run(view(), c.Arguments, c.Selected, c.Target, c.Tick, c.Enqueue));
         context.AddDebugCommand("Logistics: node status (name; empty = nearest)", c => Status(view(), c.Field, c.Target), hasField: true);
         context.AddDebugCommand("Logistics: advance days (number; empty = 1)",
@@ -91,6 +92,7 @@ public static class LogisticsDebug
             "raids" => PolicyText.Raids(view, Joined(rest), target),
             "minors" => PolicyText.Minors(view),
             "squads" => PolicyText.Squads(view, Joined(rest)),
+            "crime" => PolicyText.Crime(view, Joined(rest), target),
             "contract" => Contract(view, rest, target, tick, enqueue),
             _ => Help,
         };

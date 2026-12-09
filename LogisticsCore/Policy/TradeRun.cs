@@ -418,6 +418,16 @@ public sealed class TradeRun
     public bool UseSignatures { get; init; } = true;
 
     /// <summary>
+    /// Whether the raid run has criminality (docs/balance-runner.md "Criminality"); on by default, off with the runner's <c>--no-crime</c>.
+    /// </summary>
+    public bool UseCrime { get; init; } = true;
+
+    /// <summary>
+    /// Caravans crime took, by sending faction (empty without criminality).
+    /// </summary>
+    internal IReadOnlyDictionary<string, int> CrimeTaken => _raids?.Crime?.Taken ?? new Dictionary<string, int>();
+
+    /// <summary>
     /// The signature goods, when the run has them.
     /// </summary>
     internal Signatures? Signatures => UseSignatures ? _signatures : null;
@@ -899,7 +909,10 @@ public sealed class TradeRun
             .GroupBy(t => t.Trip)
             .Select(g => new DebugCaravan(g.Key, _sent.FirstOrDefault(s => s.Trip.Id == g.Key).From ?? "",
                 [.. g.Select(t => new DebugDrop(t.Day, t.Node, t.Good, t.Amount))]))],
-        _raids?.Roads.View() ?? [], _raids?.RaidView(_today) ?? [], Minors?.View() ?? [], Levies.View());
+        _raids?.Roads.View() ?? [], _raids?.RaidView(_today) ?? [], Minors?.View() ?? [], Levies.View())
+    {
+        Crime = _raids?.Crime?.View() ?? [],
+    };
 
     /// <summary>
     /// Buys a contract against <paramref name="target"/> for the debug tools (<see cref="RaidRun.Contract"/>): a raid (<see cref="PartyKind.Contractor"/>),

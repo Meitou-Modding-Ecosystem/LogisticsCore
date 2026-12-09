@@ -135,7 +135,10 @@ public class PolicyDriverTests
             [new DebugParty(3, PartyKind.Raider, "bandits", "town:1", 1_200, "town:2")],
             [new DebugRaid("town:1", 11, 1_250, true)],
             [new DebugMinor("bandits", "Dust Bandits", "town:2", 80, 5_400, 8, 6, 0)],
-            [new DebugSquad("uc", "town:1", "CityGuard", false, true, 8)]);
+            [new DebugSquad("uc", "town:1", "CityGuard", false, true, 8)])
+        {
+            Crime = [new DebugCrime("town:2", 3_800, 3_800, 0, true), new DebugCrime("town:1", 0, 1_900, 1_900, false)],
+        };
         Func<string, string> names = id => id == "uc" ? "United Cities" : id == "bandits" ? "Dust Bandits" : id;
         var view = new DebugView(12 * 24, 0, [.. EconomyCatalog.Draft18.Goods], nodes) { Policy = policy, FactionName = names };
         string Lc(DebugView v, params string[] args) => LogisticsDebug.Run(v, args, [], Vector3.Zero, 0, _ => { });
@@ -147,6 +150,8 @@ public class PolicyDriverTests
         Assert.Matches(@"Dust Bandits\s+Squin\s+80\s+5,400\s+8\s+6\s+0", Lc(view, "minors"));
         Assert.Contains("United Cities at Stack: CityGuard, paid, shoddy gear, 8 people", Lc(view, "squads", "united"));
         Assert.Contains("No squad belongs to \"holy\"", Lc(view, "squads", "holy"));
+        Assert.Matches(@"Stack\s+0\s+1,900\s+1,900\s+50%", Lc(view, "crime"));
+        Assert.Matches(@"Squin\s+yes\s+3,800\s+3,800\s+0\s+100%", Lc(view, "crime", "squin"));
         Assert.StartsWith("The trade and war simulation is off", Lc(view with { Policy = null }, "trade"));
 
         var queued = new List<Meitou.Simulation.SimCommand>();

@@ -449,6 +449,8 @@ public sealed class Roads
         foreach (var party in _parties.Where(p => p.Alive && p.Target is not null && p.Until == day).ToList()) Arrive(party, day);
         foreach (var party in _parties.Where(p => p.Alive && p.Kind != PartyKind.Patrol && p.Legs.Any(l => l.Day == day)).OrderBy(p => p.Id).ToList())
             Meet(party, day);
+        _raids.Crime?.Mine();
+        _raids.Crime?.Encounters(day);
         StopAtRaids(day);
         LeaveRoads(day);
 
@@ -491,6 +493,31 @@ public sealed class Roads
             Fight(party, caravan, leg.Road, day);
             if (party.Kind is not (PartyKind.Blockader or PartyKind.Ambusher)) return;
         }
+    }
+
+    /// <summary>
+    /// The caravans on a road into or out of <paramref name="node"/> today, by trip, with their guard points.
+    /// </summary>
+    internal List<(long Trip, double Guard)> Passing(string node, int day) => [.. _caravans.Values
+        .Where(c => c.Legs.Any(l => l.Day == day && (l.Road.Item1 == node || l.Road.Item2 == node)))
+        .OrderBy(c => c.Trip)
+        .Select(c => (c.Trip, c.Strength))];
+
+    /// <summary>
+    /// Crime takes a caravan on a road by <paramref name="day"/>: it never arrives and its goods are gone. Returns its sending faction; null when it
+    /// is no longer on the road.
+    /// </summary>
+    internal string? TakeByCrime(long trip, int day)
+    {
+        if (!_caravans.TryGetValue(trip, out var caravan)) return null;
+
+        var road = caravan.Legs.First(l => l.Day == day).Road;
+        _run.Signatures?.Taken(trip, "", day);
+        double units = _run.DropTrip(trip);
+        _caravans.Remove(trip);
+        _run.Risk.Taken(road, day);
+        _raids.CaravanTakenByCrime(caravan.Source, caravan.Buyers, units);
+        return caravan.Source;
     }
 
     /// <summary>

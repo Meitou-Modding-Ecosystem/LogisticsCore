@@ -22,7 +22,7 @@ static class PolicyState
     static readonly Type[] Parts =
     [
         typeof(TradeRun), typeof(RaidRun), typeof(Roads), typeof(LevySquads), typeof(DefenceSquads), typeof(MinorFactions), typeof(Signatures),
-        typeof(RoadRisk), typeof(FacilityReview), typeof(GoodsLedger),
+        typeof(RoadRisk), typeof(FacilityReview), typeof(GoodsLedger), typeof(Criminality),
     ];
 
     /// <summary>

@@ -346,7 +346,23 @@ public sealed class RaidRun
         Repeats = repeats;
         Roads = new Roads(run, this);
         _raiderNodes = [.. RaiderNodes(run).Select(n => (n, Raiders[run.Name(run.Network.Node(n)!.Owner!)]))];
+        _crime = new Criminality(run, this);
     }
+
+    /// <summary>
+    /// Whether a faction (by name) is a minor raider.
+    /// </summary>
+    public static bool IsRaider(string name) => Raiders.ContainsKey(name);
+
+    /// <summary>
+    /// Criminality, made for every raid run.
+    /// </summary>
+    readonly Criminality _crime;
+
+    /// <summary>
+    /// Criminality, when the run has it (<see cref="TradeRun.UseCrime"/>).
+    /// </summary>
+    internal Criminality? Crime => _run.UseCrime ? _crime : null;
 
     /// <summary>
     /// The ownable nodes of the minor raider factions in <paramref name="run"/>'s network.
@@ -1070,6 +1086,15 @@ public sealed class RaidRun
     }
 
     /// <summary>
+    /// Crime took a caravan on the road (<see cref="Criminality"/>): its buyers count it lost, its sender the goods.
+    /// </summary>
+    internal void CaravanTakenByCrime(string source, IEnumerable<string> buyers, double units)
+    {
+        foreach (string b in buyers.Where(_run.Majors.Contains)) Of(b).RoadCrime++;
+        if (_run.Majors.Contains(source)) Of(source).SpoilsLost += units;
+    }
+
+    /// <summary>
     /// A caravan beat off a party on the road and went on.
     /// </summary>
     internal void CaravanHeld(Roads.Party party, string source, IEnumerable<string> buyers)
@@ -1409,9 +1434,10 @@ public sealed class RaidRun
         public double SpoilsLost, SpoilsTaken, Salvaged;
 
         /// <summary>
-        /// Caravans bound for it taken on the road, caravans bound for it that beat off an attack, and caravans lost at a town being raided.
+        /// Caravans bound for it taken on the road, caravans bound for it that beat off an attack, caravans lost at a town being raided, and
+        /// caravans bound for it that crime took (<see cref="Criminality"/>).
         /// </summary>
-        public int RoadTaken, RoadHeld, StoppedAtRaid;
+        public int RoadTaken, RoadHeld, StoppedAtRaid, RoadCrime;
 
         /// <summary>
         /// Caravans bound for it that outran a party on the road.
@@ -1499,7 +1525,7 @@ public sealed class RaidRun
                 + $"from day {p.From} for {p.Days} days.").AppendLine();
         text.AppendLine("| Faction | Raids on it (bands / minors / wild / player / contracts) | Won | Wrecked | Deposits failed "
             + "| Spoils lost / taken | Bands lost | Caravans ambushed | Lowest fed (7 days) | Fed at the end | Collapsed "
-            + "| Caravans taken on the road / beat off / lost at a raid | Patrol fights won / lost | Leader fights | Towns lost | Starved |");
+            + "| Caravans taken on the road / beat off / lost at a raid / to crime | Patrol fights won / lost | Leader fights | Towns lost | Starved |");
         text.AppendLine("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
         foreach (string f in _run.Majors)
         {
@@ -1507,7 +1533,7 @@ public sealed class RaidRun
             text.AppendLine($"| {_run.Name(f)} | {t.Bands} / {t.Minors} / {t.Wild} / {t.Player} / {t.Contracts} | {t.Won} | {t.Wrecked} "
                 + $"| {t.DepositsFailed} | {N(t.SpoilsLost)} / {N(t.SpoilsTaken)} | {t.BandsLost} | {t.Ambushed} "
                 + $"| {Pct(t.LowestFed)} (day {t.LowestDay}) | {Pct(FedAt(f, days))} | {(t.CollapsedAt is { } c ? $"day {c}" : "no")} "
-                + $"| {t.RoadTaken} / {t.RoadHeld} / {t.StoppedAtRaid} | {t.PatrolWon} / {t.PatrolLost} | {t.LeaderFights} | {Towns(t)} | {(t.StarvedAt is { } s ? $"day {s}" : "no")} |");
+                + $"| {t.RoadTaken} / {t.RoadHeld} / {t.StoppedAtRaid} / {t.RoadCrime} | {t.PatrolWon} / {t.PatrolLost} | {t.LeaderFights} | {Towns(t)} | {(t.StarvedAt is { } s ? $"day {s}" : "no")} |");
         }
 
         text.AppendLine();

@@ -1,11 +1,22 @@
 namespace Logistics.Core.Policy;
 
 /// <summary>
-/// What the debug tools show of the trade policy (<c>lc trade</c>, <c>lc raids</c>, <c>lc minors</c>, <c>lc squads</c>): a copy made on the world's
+/// What the debug tools show of the trade policy (<c>lc trade</c>, <c>lc raids</c>, <c>lc minors</c>, <c>lc squads</c>, <c>lc crime</c>): a copy made on the world's
 /// thread with the network's view.
 /// </summary>
 public sealed record PolicyView(int Day, IReadOnlyList<DebugCaravan> Caravans, IReadOnlyList<DebugParty> Parties, IReadOnlyList<DebugRaid> Raids,
-    IReadOnlyList<DebugMinor> Minors, IReadOnlyList<DebugSquad> Squads);
+    IReadOnlyList<DebugMinor> Minors, IReadOnlyList<DebugSquad> Squads)
+{
+    /// <summary>
+    /// Criminality at every node that feels any (<c>lc crime</c>); empty when the run has none.
+    /// </summary>
+    public IReadOnlyList<DebugCrime> Crime { get; init; } = [];
+}
+
+/// <summary>
+/// Criminality at a node: its own stock (a base's), the crime it feels with its neighbours', its defence, and whether it is a base.
+/// </summary>
+public sealed record DebugCrime(string Node, double Stock, double Pressure, double Defence, bool Base);
 
 /// <summary>
 /// Goods on the road under one trip id: where they left (empty for a payment or delivery the policy did not log) and each drop.

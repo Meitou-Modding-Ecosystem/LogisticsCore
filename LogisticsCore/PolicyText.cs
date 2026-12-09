@@ -5,7 +5,7 @@ using Logistics.Core.Policy;
 namespace Logistics.Core;
 
 /// <summary>
-/// The text of the trade policy's debug commands (<c>lc trade</c>, <c>lc raids</c>, <c>lc minors</c>, <c>lc squads</c>), read from
+/// The text of the trade policy's debug commands (<c>lc trade</c>, <c>lc raids</c>, <c>lc minors</c>, <c>lc squads</c>, <c>lc crime</c>), read from
 /// <see cref="DebugView.Policy"/>.
 /// </summary>
 static class PolicyText
@@ -124,6 +124,35 @@ static class PolicyText
         }
 
         if (squads.Count > MaxLines) lines.AppendLine($"  ... and {squads.Count - MaxLines} more.");
+        return lines.ToString().TrimEnd();
+    }
+
+    /// <summary>
+    /// <c>lc crime [node]</c>: the crime each node feels (bases and the towns a road from one), its defence, and the chance a passing weak caravan
+    /// is taken at the town's next encounter; one node when named.
+    /// </summary>
+    public static string Crime(DebugView view, string? text, Vector3 target)
+    {
+        if (view.Policy is not { } policy) return Off;
+
+        var node = text is null ? null : view.Node(text, target);
+        if (text is not null && node is null) return $"No single node matches \"{text}\".";
+
+        var rows = policy.Crime
+            .Where(c => node is null || c.Node == node.Info.Id)
+            .OrderByDescending(c => c.Pressure)
+            .ToList();
+        if (rows.Count == 0) return node is null ? "No node feels crime (no minor raider holds a base, or off-screen raids are off)." : $"{node.Info.Name} feels no crime.";
+
+        var lines = new StringBuilder($"Policy day {policy.Day}.").AppendLine();
+        lines.AppendLine($"{"Node",-24} {"Base",5} {"Stock",7} {"Crime",7} {"Defence",8} {"Taken",6}");
+        foreach (var c in rows.Take(MaxLines))
+        {
+            double chance = c.Pressure / (c.Pressure + c.Defence);
+            lines.AppendLine($"{LogisticsDebug.Cut(view.NodeName(c.Node), 24),-24} {(c.Base ? "yes" : ""),5} {c.Stock,7:N0} {c.Pressure,7:N0} "
+                + $"{c.Defence,8:N0} {chance * 100,5:0}%");
+        }
+
         return lines.ToString().TrimEnd();
     }
 
