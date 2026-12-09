@@ -25,7 +25,12 @@ public static class NetworkSave
     /// <summary>
     /// Writes <paramref name="network"/> (and the nodes kept from the save it was loaded from) to <paramref name="stream"/>.
     /// </summary>
-    public static void Write(LogisticsNetwork network, IReadOnlyList<JsonObject> kept, Stream stream)
+    public static void Write(LogisticsNetwork network, IReadOnlyList<JsonObject> kept, Stream stream) => Write(network, kept, stream, null);
+
+    /// <summary>
+    /// Writes <paramref name="network"/> as above, with the trade policy's state (<see cref="Policy.PolicyDriver.Write"/>) when it runs.
+    /// </summary>
+    public static void Write(LogisticsNetwork network, IReadOnlyList<JsonObject> kept, Stream stream, JsonObject? policy)
     {
         var people = network.Squads.All.ToLookup(p => p.Node, StringComparer.Ordinal);
         var nodes = new JsonArray();
@@ -44,6 +49,7 @@ public static class NetworkSave
             ["nodes"] = nodes,
             ["events"] = JsonSerializer.SerializeToNode(network.Pending.ToArray(), Options),
         };
+        if (policy is not null) root["policy"] = policy.DeepClone();
         using var writer = new Utf8JsonWriter(stream);
         root.WriteTo(writer);
     }
@@ -93,8 +99,14 @@ public static class NetworkSave
     /// <summary>
     /// Reads a save into <paramref name="network"/>; returns the saved nodes the network lacks, to keep. Bad entries are logged and skipped.
     /// </summary>
-    public static List<JsonObject> Read(LogisticsNetwork network, Stream stream, Action<string> log)
+    public static List<JsonObject> Read(LogisticsNetwork network, Stream stream, Action<string> log) => Read(network, stream, log, out _);
+
+    /// <summary>
+    /// Reads as above, handing back the trade policy's saved state (null when the save has none).
+    /// </summary>
+    public static List<JsonObject> Read(LogisticsNetwork network, Stream stream, Action<string> log, out JsonObject? policy)
     {
+        policy = null;
         var root = JsonNode.Parse(stream)?.AsObject() ?? throw new InvalidDataException("Empty logistics save.");
         int schema = root["schema"]?.GetValue<int>() ?? 0;
         if (schema is < 1 or > Schema)
@@ -109,6 +121,7 @@ public static class NetworkSave
         if (hasStock) network.Squads.Clear(root["nextPerson"]?.GetValue<long>() ?? 1);
         if (hasEconomy) network.Economy.Clear(root["nextFacility"]?.GetValue<long>() ?? 1, root["lastDay"]?.GetValue<long>() ?? network.Hour / 24);
         var kept = ReadNodes(network, root["nodes"]?.AsArray() ?? [], hasStock, hasEconomy, log);
+        policy = root["policy"]?.DeepClone().AsObject();
         if (root["events"] is { } events) network.Requeue(events.Deserialize<LogisticsEvent[]>(Options) ?? []);
         return kept;
     }

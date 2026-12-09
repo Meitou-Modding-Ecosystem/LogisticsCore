@@ -13,7 +13,7 @@ public sealed record QuartermasterItem(string Record, string Name, double PerIte
 public sealed record Deal(bool Done, string Message, int Items = 0, double Units = 0, long Cats = 0);
 
 /// <summary>
-/// The debug quartermaster (docs/logistics-core.md "Debug tools"): the player buys goods out of a node's stock, or sells items into it, at the good's
+/// The debug quartermaster (docs/testing.md): the player buys goods out of a node's stock, or sells items into it, at the good's
 /// catalogue price, so a test can fill or drain a town by hand. The rules on the network live here; <see cref="LogisticsSystem"/> moves the items
 /// and the cats.
 /// </summary>

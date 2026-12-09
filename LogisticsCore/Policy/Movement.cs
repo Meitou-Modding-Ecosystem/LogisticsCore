@@ -1,6 +1,6 @@
 using Logistics.Core;
 
-namespace Logistics.Runner;
+namespace Logistics.Core.Policy;
 
 /// <summary>
 /// How fast caravans and parties walk, by the game's movement (docs/balance-runner.md "Movement"): a Greenlander's run speed from athletics,

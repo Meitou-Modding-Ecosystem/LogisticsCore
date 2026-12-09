@@ -1,6 +1,6 @@
 using Logistics.Core;
 
-namespace Logistics.Runner;
+namespace Logistics.Core.Policy;
 
 /// <summary>
 /// The majors' town defenders (docs/balance-runner.md "Defenders"): a town's guard and watch squads fight a raid together (its leader and

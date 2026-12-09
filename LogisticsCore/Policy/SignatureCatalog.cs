@@ -1,6 +1,6 @@
 using Logistics.Core;
 
-namespace Logistics.Runner;
+namespace Logistics.Core.Policy;
 
 /// <summary>
 /// What a signature good does where it is used (docs/balance-runner.md "Signature goods").

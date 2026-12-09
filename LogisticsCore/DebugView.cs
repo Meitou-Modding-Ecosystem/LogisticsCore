@@ -3,22 +3,44 @@ using System.Numerics;
 namespace Logistics.Core;
 
 /// <summary>
-/// What the debug tools show (docs/logistics-core.md "Debug tools"): a copy of the network that the system makes after each step that changed it, so
+/// What the debug tools show (docs/testing.md): a copy of the network that the system makes after each step that changed it, so
 /// the console and the F10 rows read it on the host's thread while a tick runs.
 /// </summary>
 public sealed record DebugView(long Hour, long Ahead, IReadOnlyList<GoodType> Goods, IReadOnlyList<DebugNode> Nodes)
 {
     /// <summary>
+    /// The trade policy's copy, when the policy runs.
+    /// </summary>
+    public Policy.PolicyView? Policy { get; init; }
+
+    /// <summary>
+    /// A faction's shown name by its id.
+    /// </summary>
+    public Func<string, string> FactionName { get; init; } = id => id;
+
+    /// <summary>
     /// The view of <paramref name="network"/> now; <paramref name="names"/> gives a faction's shown name, <paramref name="positions"/> a node's place.
     /// </summary>
-    public static DebugView Of(LogisticsNetwork network, Func<string, string> names, IReadOnlyDictionary<string, Vector3> positions)
+    public static DebugView Of(LogisticsNetwork network, Func<string, string> names, IReadOnlyDictionary<string, Vector3> positions) =>
+        Of(network, names, positions, null);
+
+    /// <summary>
+    /// The view as above, with the trade policy's copy <paramref name="policy"/>.
+    /// </summary>
+    public static DebugView Of(LogisticsNetwork network, Func<string, string> names, IReadOnlyDictionary<string, Vector3> positions,
+        Policy.PolicyView? policy)
     {
         var economy = network.Economy;
         var nodes = network.Nodes()
             .Select(n => NodeOf(network, economy, n, names, positions))
             .ToList();
-        return new DebugView(network.Hour, network.Ahead, [.. economy.Catalog.Goods], nodes);
+        return new DebugView(network.Hour, network.Ahead, [.. economy.Catalog.Goods], nodes) { Policy = policy, FactionName = names };
     }
+
+    /// <summary>
+    /// A node's name by its id (the id when unknown).
+    /// </summary>
+    public string NodeName(string id) => Nodes.FirstOrDefault(n => n.Info.Id == id)?.Info.Name ?? id;
 
     /// <summary>
     /// One node's copy.

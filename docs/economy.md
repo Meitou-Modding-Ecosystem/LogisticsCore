@@ -191,7 +191,9 @@ resources this way without replacing Logistics Core's tables.
 
 ## Items
 
-What a shopkeeper's purchase from the player adds to the town's stock (LogisticsCore #60; `GoodForItem(itemId)`, built from the loaded game):
+What a shopkeeper's purchase from the player adds to the town's stock (LogisticsCore #60; `GoodForItem(itemId)`, built from the loaded game). A
+sale in the trade window to a trader standing in a town (the game's own town lookup) adds it; a buy-back of that sale takes it out again, never
+below none. What the player buys from a trader comes from the trader's shop and leaves the stock alone.
 
 | Item | Counts as |
 | --- | --- |

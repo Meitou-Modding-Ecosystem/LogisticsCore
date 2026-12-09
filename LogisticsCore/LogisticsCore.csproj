@@ -18,6 +18,7 @@
     <ProjectReference Include="$(MeitouEngineDir)src/Meitou.Game/Meitou.Game.csproj" Private="false" />
     <ProjectReference Include="../LogisticsCore.Contracts/LogisticsCore.Contracts.csproj" />
     <ProjectReference Include="../LogisticsSeed/LogisticsSeed.csproj" />
+    <ProjectReference Include="../LogisticsEdges/LogisticsEdges.csproj" />
   </ItemGroup>
 
   <ItemGroup>

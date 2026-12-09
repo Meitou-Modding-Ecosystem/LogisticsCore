@@ -113,7 +113,33 @@ public interface ILogisticsApi
     /// changes hands with it. Null for a node that is no estate, or before a world exists.
     /// </summary>
     string? EstateParent(string nodeId);
+
+    /// <summary>
+    /// The trade policy's caravans on the road now (docs/logistics-core.md "Simulation"), by trip; empty when the simulation is off or before a
+    /// world exists.
+    /// </summary>
+    IReadOnlyList<RoadCaravan> Caravans();
+
+    /// <summary>
+    /// The trade policy's parties on the road now (war bands, raiders, contracts, patrols), by id; empty when the simulation is off or before a
+    /// world exists.
+    /// </summary>
+    IReadOnlyList<RoadParty> Parties();
 }
+
+/// <summary>
+/// A caravan on the road: its trip, the faction that sent it, where it left, its stops in order, whether it travels guarded and its guard
+/// points, the goods it carries, and the road it walks today (both ends null before it sets out).
+/// </summary>
+public sealed record RoadCaravan(long Trip, string Faction, string From, IReadOnlyList<string> Stops, bool Guarded, double Guard,
+    IReadOnlyDictionary<string, double> Goods, string? RoadFrom, string? RoadTo);
+
+/// <summary>
+/// A party on the road: its id, kind (<c>band</c>, <c>raider</c>, <c>contractor</c>, <c>saboteur</c>, <c>blockader</c>, <c>ambusher</c>,
+/// <c>assassin</c>, <c>patrol</c>), the faction it fights for (or <c>player</c>), where it set out, the node it marches on (null: it holds a
+/// road), its points, and the road it is on today (both ends null before it sets out).
+/// </summary>
+public sealed record RoadParty(long Id, string Kind, string Faction, string Home, string? Target, double Points, string? RoadFrom, string? RoadTo);
 
 /// <summary>
 /// One dependent's registrations with Logistics Core. The registering members are for <c>Initialize</c> only (they throw once the first world

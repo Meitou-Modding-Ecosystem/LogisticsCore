@@ -3,7 +3,7 @@ using System.Text;
 using Logistics.Core;
 using Meitou.Simulation;
 
-namespace Logistics.Runner;
+namespace Logistics.Core.Policy;
 
 /// <summary>
 /// How the player presses on one faction: presets of <see cref="PlayerActions"/>.
@@ -346,7 +346,23 @@ public sealed class RaidRun
         Repeats = repeats;
         Roads = new Roads(run, this);
         _raiderNodes = [.. RaiderNodes(run).Select(n => (n, Raiders[run.Name(run.Network.Node(n)!.Owner!)]))];
+        _crime = new Criminality(run, this);
     }
+
+    /// <summary>
+    /// Whether a faction (by name) is a minor raider.
+    /// </summary>
+    public static bool IsRaider(string name) => Raiders.ContainsKey(name);
+
+    /// <summary>
+    /// Criminality, made for every raid run.
+    /// </summary>
+    readonly Criminality _crime;
+
+    /// <summary>
+    /// Criminality, when the run has it (<see cref="TradeRun.UseCrime"/>).
+    /// </summary>
+    internal Criminality? Crime => _run.UseCrime ? _crime : null;
 
     /// <summary>
     /// The ownable nodes of the minor raider factions in <paramref name="run"/>'s network.
@@ -636,12 +652,50 @@ public sealed class RaidRun
         if (_run.Owner(town) is not { } faction || !_run.Majors.Contains(faction)) return 0;
 
         double strength = Strength(town, faction, _run.Levies.BandAt(town), factor, extra);
-        Func<string, double> price = g => _run.Price(town, g);
-        return BandTargets(faction, town)
-            .Where(n => _run.Minors?.At(n) is not null || Working(n).Any())
-            .Select(n => Roads.WinChance(strength, Defence(n)) * (Loot(n, price) + Bonus(faction, n, day, held: false)))
+        return BandValues(faction, town, day)
+            .Select(t => Roads.WinChance(strength, t.Defence) * t.Value)
             .DefaultIfEmpty(0)
             .Max();
+    }
+
+    /// <summary>
+    /// The raids of the last <see cref="RaidMemoryDays"/> days by node, for the debug tools.
+    /// </summary>
+    internal IReadOnlyList<DebugRaid> RaidView(int day) =>
+        [.. _raidLog
+            .OrderBy(e => e.Key, StringComparer.Ordinal)
+            .SelectMany(e => e.Value
+                .Where(r => r.Day > day - RaidMemoryDays)
+                .Select(r => new DebugRaid(e.Key, r.Day, r.Points, _lostAt.GetValueOrDefault(e.Key, int.MinValue) == r.Day)))];
+
+    /// <summary>
+    /// The day <see cref="_bandValues"/> holds.
+    /// </summary>
+    int _bandDay = -1;
+
+    /// <summary>
+    /// Each town's war band targets with their defence and worth (loot and bonus), as first priced today.
+    /// </summary>
+    readonly Dictionary<string, (double Defence, double Value)[]> _bandValues = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The targets a town's war band could raid, each with its defence and what a won raid is worth to the band's faction; priced once a day,
+    /// as signature goods' worth is (<see cref="Signatures.Worth"/>).
+    /// </summary>
+    (double Defence, double Value)[] BandValues(string faction, string town, int day)
+    {
+        if (_bandDay != day)
+        {
+            _bandDay = day;
+            _bandValues.Clear();
+        }
+
+        if (_bandValues.TryGetValue(town, out var values)) return values;
+
+        Func<string, double> price = g => _run.Price(town, g);
+        return _bandValues[town] = [.. BandTargets(faction, town)
+            .Where(n => _run.Minors?.At(n) is not null || Working(n).Any())
+            .Select(n => (Defence(n), Loot(n, price) + Bonus(faction, n, day, held: false)))];
     }
 
     /// <summary>
@@ -705,7 +759,8 @@ public sealed class RaidRun
     {
         string side = _run.Network.Node(raider)!.Owner!;
         double strength = Roads.HiredStrength(side, PartyKind.Raider);
-        var majors = _run.MajorNodes().Where(n => victims.Contains(_run.Name(_run.Owner(n)!)));
+        var majors = _run.MajorNodes().Where(n => _run.Hostility is { } hostile ? hostile(_run.Owner(raider)!, _run.Owner(n)!)
+            : victims.Contains(_run.Name(_run.Owner(n)!)));
         var targets = majors.Concat(MinorPrey(side)).Where(n => _run.RoadDays(raider, n) <= MinorRange);
         if (BestLoot(targets, strength, CataloguePrice, Roll(raider, day, 9)) is not { } target) return;
 
@@ -766,8 +821,8 @@ public sealed class RaidRun
     /// <summary>
     /// Whether a minor faction preys on a major (it raids its towns and caravans).
     /// </summary>
-    internal bool Preys(string minor, string major) =>
-        Raiders.TryGetValue(_run.Name(minor), out var victims) && victims.Contains(_run.Name(major));
+    internal bool Preys(string minor, string major) => _run.Hostility is { } hostile ? hostile(minor, major)
+        : Raiders.TryGetValue(_run.Name(minor), out var victims) && victims.Contains(_run.Name(major));
 
     /// <summary>
     /// Wild beasts or roaming bandits may raid a working node.
@@ -874,6 +929,35 @@ public sealed class RaidRun
         Roads.March(kind, side, Roads.HiredStrength(side, kind), camp, target, day, plan.Faction);
         if (kind == PartyKind.Assassin) Of(plan.Faction).Assassins++;
         else Of(plan.Faction).Contracts++;
+    }
+
+    /// <summary>
+    /// A contract the debug tools buy (<c>lc contract</c>): the minor raider nearest <paramref name="target"/> raids it, sabotages its best
+    /// facility, blockades its second busiest road for <see cref="BlockadeDays"/> days, or sends an assassination squad, against the town's holder.
+    /// Returns what was sent.
+    /// </summary>
+    internal string Contract(PartyKind kind, string target, int day)
+    {
+        if (_run.Owner(target) is not { } faction) return "nobody holds the town.";
+        if (HireNode(faction, target) is not { } camp) return "no minor raider can be hired.";
+
+        string side = _run.Network.Node(camp)!.Owner!;
+        double strength = Roads.HiredStrength(side, kind);
+        if (kind == PartyKind.Blockader)
+        {
+            var roads = _run.BusiestRoads(target);
+            if (roads.Count == 0) return "the town has no road with caravans to block.";
+
+            var road = roads[Math.Min(1, roads.Count - 1)];
+            Roads.Hold(kind, side, strength, road, day, BlockadeDays, faction);
+            Of(faction).Contracts++;
+            return $"{_run.Name(side)} blockade {_run.NodeName(road.Item1)} to {_run.NodeName(road.Item2)} for {BlockadeDays} days ({strength:N0} points).";
+        }
+
+        Roads.March(kind, side, strength, camp, target, day, faction);
+        if (kind == PartyKind.Assassin) Of(faction).Assassins++;
+        else Of(faction).Contracts++;
+        return $"{_run.Name(side)} march from {_run.NodeName(camp)} ({kind}, {strength:N0} points), setting out tomorrow.";
     }
 
     /// <summary>
@@ -999,6 +1083,15 @@ public sealed class RaidRun
         foreach (string b in buyers.Where(_run.Majors.Contains)) Of(b).RoadTaken++;
         if (_run.Majors.Contains(source)) Of(source).SpoilsLost += units;
         if (party.Kind == PartyKind.Ambusher) Of(Player!.Faction).Ambushed++;
+    }
+
+    /// <summary>
+    /// Crime took a caravan on the road (<see cref="Criminality"/>): its buyers count it lost, its sender the goods.
+    /// </summary>
+    internal void CaravanTakenByCrime(string source, IEnumerable<string> buyers, double units)
+    {
+        foreach (string b in buyers.Where(_run.Majors.Contains)) Of(b).RoadCrime++;
+        if (_run.Majors.Contains(source)) Of(source).SpoilsLost += units;
     }
 
     /// <summary>
@@ -1341,9 +1434,10 @@ public sealed class RaidRun
         public double SpoilsLost, SpoilsTaken, Salvaged;
 
         /// <summary>
-        /// Caravans bound for it taken on the road, caravans bound for it that beat off an attack, and caravans lost at a town being raided.
+        /// Caravans bound for it taken on the road, caravans bound for it that beat off an attack, caravans lost at a town being raided, and
+        /// caravans bound for it that crime took (<see cref="Criminality"/>).
         /// </summary>
-        public int RoadTaken, RoadHeld, StoppedAtRaid;
+        public int RoadTaken, RoadHeld, StoppedAtRaid, RoadCrime;
 
         /// <summary>
         /// Caravans bound for it that outran a party on the road.
@@ -1431,7 +1525,7 @@ public sealed class RaidRun
                 + $"from day {p.From} for {p.Days} days.").AppendLine();
         text.AppendLine("| Faction | Raids on it (bands / minors / wild / player / contracts) | Won | Wrecked | Deposits failed "
             + "| Spoils lost / taken | Bands lost | Caravans ambushed | Lowest fed (7 days) | Fed at the end | Collapsed "
-            + "| Caravans taken on the road / beat off / lost at a raid | Patrol fights won / lost | Leader fights | Towns lost | Starved |");
+            + "| Caravans taken on the road / beat off / lost at a raid / to crime | Patrol fights won / lost | Leader fights | Towns lost | Starved |");
         text.AppendLine("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
         foreach (string f in _run.Majors)
         {
@@ -1439,7 +1533,7 @@ public sealed class RaidRun
             text.AppendLine($"| {_run.Name(f)} | {t.Bands} / {t.Minors} / {t.Wild} / {t.Player} / {t.Contracts} | {t.Won} | {t.Wrecked} "
                 + $"| {t.DepositsFailed} | {N(t.SpoilsLost)} / {N(t.SpoilsTaken)} | {t.BandsLost} | {t.Ambushed} "
                 + $"| {Pct(t.LowestFed)} (day {t.LowestDay}) | {Pct(FedAt(f, days))} | {(t.CollapsedAt is { } c ? $"day {c}" : "no")} "
-                + $"| {t.RoadTaken} / {t.RoadHeld} / {t.StoppedAtRaid} | {t.PatrolWon} / {t.PatrolLost} | {t.LeaderFights} | {Towns(t)} | {(t.StarvedAt is { } s ? $"day {s}" : "no")} |");
+                + $"| {t.RoadTaken} / {t.RoadHeld} / {t.StoppedAtRaid} / {t.RoadCrime} | {t.PatrolWon} / {t.PatrolLost} | {t.LeaderFights} | {Towns(t)} | {(t.StarvedAt is { } s ? $"day {s}" : "no")} |");
         }
 
         text.AppendLine();

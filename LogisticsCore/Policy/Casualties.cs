@@ -1,4 +1,4 @@
-namespace Logistics.Runner;
+namespace Logistics.Core.Policy;
 
 /// <summary>
 /// Who falls in a town raid, measured from SquadArena's Logistics Core fights (results/lcv-values; 2,064 decided fights, every fighter's

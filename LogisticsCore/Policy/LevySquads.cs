@@ -1,7 +1,7 @@
 using Logistics.Core;
 using Meitou.Simulation;
 
-namespace Logistics.Runner;
+namespace Logistics.Core.Policy;
 
 /// <summary>
 /// Each major's levy squads (docs/balance-runner.md "Squads"): <see cref="FreeSquads"/> free squads that cost nothing and come back
@@ -113,6 +113,13 @@ public sealed class LevySquads
         /// </summary>
         public bool Shoddy { get; set; }
     }
+
+    /// <summary>
+    /// The squads with people now, for the debug tools.
+    /// </summary>
+    internal IReadOnlyList<DebugSquad> View() => [.. _squads
+        .Where(s => s.People.Count > 0)
+        .Select(s => new DebugSquad(s.Faction, s.Node, s.Role?.ToString(), s.Free, s.Shoddy, s.People.Count))];
 
     /// <summary>
     /// A faction's standing paid squads that pay gear, in the order raised: the k-th pays k weapons and k armour a week.

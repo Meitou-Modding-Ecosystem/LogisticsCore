@@ -1,7 +1,7 @@
 using System.Text;
 using Logistics.Core;
 
-namespace Logistics.Runner;
+namespace Logistics.Core.Policy;
 
 /// <summary>
 /// The signature goods in a trade run (docs/balance-runner.md "Signature goods"): each maker makes them on a 14-day cycle and holds at most one
@@ -738,6 +738,7 @@ public sealed class Signatures
         bool am = _run.Majors.Contains(a), bm = _run.Majors.Contains(b);
         if (am && bm) return _run.Relation(a, b) == 2;
         if (am == bm) return false;
+        if (_run.Hostility is { } hostile) return hostile(a, b);
         return SignatureCatalog.MinorHostile(_run.Name(am ? b : a), _run.Name(am ? a : b));
     }
 

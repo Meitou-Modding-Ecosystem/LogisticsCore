@@ -7,7 +7,7 @@ using Meitou.Simulation;
 namespace Logistics.Core;
 
 /// <summary>
-/// The debug tools (docs/logistics-core.md "Debug tools"): the dev console's <c>lc</c> command and the F10 menu's Logistics rows. They read the
+/// The debug tools (docs/testing.md): the dev console's <c>lc</c> command and the F10 menu's Logistics rows. They read the
 /// running system's <see cref="DebugView"/> on the host's thread and queue <see cref="LogisticsAdvance"/> and <see cref="LogisticsTrade"/> for
 /// the world to apply.
 /// </summary>
@@ -36,6 +36,12 @@ public static class LogisticsDebug
         lc day [days]               run 1 (or up to 30) days of the economy at once
         lc buy <good> <units> [node]   the selected character buys from the node's stock at the good's price
         lc sell <good> <units> [node]  the selected character sells carried items into the node's stock
+        lc trade [node]             caravans on the road (to or from the node): where they left, each drop, its day
+        lc raids [node]             raids of the last weeks, parties on the road (bands, raiders, patrols)
+        lc minors                   minor factions: capital, food, treasury, squads
+        lc squads [faction]         majors' levy and defence squads
+        lc crime [node]             crime each node feels, its defence, the chance a passing weak caravan is taken
+        lc contract <raid|sabotage|blockade|assassinate> [node]   hire the nearest minor raider against the node's holder
         """;
 
     /// <summary>
@@ -43,7 +49,7 @@ public static class LogisticsDebug
     /// </summary>
     public static void Register(ModContext context, Func<DebugView?> view)
     {
-        context.AddConsoleCommand(Command, "lc <nodes|node|faction|goods|day|buy|sell> ...", "Logistics Core: economy status, advance days, quartermaster",
+        context.AddConsoleCommand(Command, "lc <nodes|node|faction|goods|day|buy|sell|trade|raids|minors|squads|crime|contract> ...", "Logistics Core: economy status, advance days, quartermaster",
             c => Run(view(), c.Arguments, c.Selected, c.Target, c.Tick, c.Enqueue));
         context.AddDebugCommand("Logistics: node status (name; empty = nearest)", c => Status(view(), c.Field, c.Target), hasField: true);
         context.AddDebugCommand("Logistics: advance days (number; empty = 1)",
@@ -82,9 +88,20 @@ public static class LogisticsDebug
             "day" or "days" => Advance(rest, tick, enqueue),
             "buy" => Trade(view, rest, buy: true, selected, target, tick, enqueue),
             "sell" => Trade(view, rest, buy: false, selected, target, tick, enqueue),
+            "trade" or "caravans" => PolicyText.Caravans(view, Joined(rest), target),
+            "raids" => PolicyText.Raids(view, Joined(rest), target),
+            "minors" => PolicyText.Minors(view),
+            "squads" => PolicyText.Squads(view, Joined(rest)),
+            "crime" => PolicyText.Crime(view, Joined(rest), target),
+            "contract" => Contract(view, rest, target, tick, enqueue),
             _ => Help,
         };
     }
+
+    /// <summary>
+    /// The words after the command as one text; null when none.
+    /// </summary>
+    static string? Joined(IReadOnlyList<string> rest) => rest.Count == 0 ? null : string.Join(' ', rest);
 
     /// <summary>
     /// The F10 status line of one node.
@@ -127,6 +144,32 @@ public static class LogisticsDebug
 
         enqueue(new LogisticsTrade(node.Info.Id, good.Id, units, buy, selected[0]) { Tick = tick });
         return $"{(buy ? "Buying" : "Selling")} {units:0.#} {good.Name} {(buy ? "from" : "to")} {node.Info.Name} at {good.Cats:0.#} cats each.";
+    }
+
+    /// <summary>
+    /// The party each <c>lc contract</c> word hires.
+    /// </summary>
+    static readonly Dictionary<string, Policy.PartyKind> Contracts = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["raid"] = Policy.PartyKind.Contractor,
+        ["sabotage"] = Policy.PartyKind.Saboteur,
+        ["blockade"] = Policy.PartyKind.Blockader,
+        ["assassinate"] = Policy.PartyKind.Assassin,
+    };
+
+    /// <summary>
+    /// <c>lc contract &lt;kind&gt; [node]</c>: queues the contract against the node named or nearest.
+    /// </summary>
+    static string Contract(DebugView view, IReadOnlyList<string> rest, Vector3 target, long tick, Action<SimCommand> enqueue)
+    {
+        if (view.Policy is null) return "The trade and war simulation is off (setting \"Simulate trade and war\"), or has not started yet.";
+        if (rest.Count == 0 || !Contracts.TryGetValue(rest[0], out var kind)) return "lc contract <raid|sabotage|blockade|assassinate> [node]";
+
+        string text = string.Join(' ', rest.Skip(1));
+        if (view.Node(text, target) is not { } node) return $"No single node matches \"{text}\".";
+
+        enqueue(new LogisticsContract(kind, node.Info.Id) { Tick = tick });
+        return $"Hiring a {rest[0].ToLowerInvariant()} against {node.Info.Name} ({node.OwnerName}); lc raids shows the party.";
     }
 
     #endregion
@@ -224,7 +267,7 @@ public static class LogisticsDebug
     /// <summary>
     /// The day and hour, and how far the debug advance ran ahead of the world.
     /// </summary>
-    static string Clock(DebugView view) =>
+    internal static string Clock(DebugView view) =>
         $"Day {view.Hour / 24}, hour {view.Hour % 24}" + (view.Ahead > 0 ? $" (economy {view.Ahead / 24} days ahead of the world)." : ".");
 
     /// <summary>
@@ -250,7 +293,7 @@ public static class LogisticsDebug
     /// <summary>
     /// A good's name.
     /// </summary>
-    static string GoodName(DebugView view, string id) => view.Goods.FirstOrDefault(g => g.Id == id)?.Name ?? id;
+    internal static string GoodName(DebugView view, string id) => view.Goods.FirstOrDefault(g => g.Id == id)?.Name ?? id;
 
     /// <summary>
     /// A node's name.
@@ -260,7 +303,7 @@ public static class LogisticsDebug
     /// <summary>
     /// <paramref name="text"/> cut to <paramref name="width"/> characters.
     /// </summary>
-    static string Cut(string text, int width) => text.Length <= width ? text : text[..(width - 1)] + "~";
+    internal static string Cut(string text, int width) => text.Length <= width ? text : text[..(width - 1)] + "~";
 
     #endregion
 }

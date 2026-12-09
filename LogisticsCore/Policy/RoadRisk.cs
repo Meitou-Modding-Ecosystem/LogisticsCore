@@ -1,4 +1,4 @@
-namespace Logistics.Runner;
+namespace Logistics.Core.Policy;
 
 /// <summary>
 /// What each road has done to the caravans on it over the last <see cref="RiskDays"/> days (passed or intercepted), and from it the risk a

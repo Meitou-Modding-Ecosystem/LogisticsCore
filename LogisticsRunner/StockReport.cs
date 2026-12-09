@@ -1,3 +1,4 @@
+using Logistics.Core.Policy;
 using System.Globalization;
 using System.Text;
 using Logistics.Core;
@@ -24,7 +25,13 @@ public static class StockReport
     /// <summary>
     /// The real map's network, the vanilla squad types it was built from, and its population data (towns, roads, factions).
     /// </summary>
-    public sealed record RealMap(LogisticsNetwork Network, IReadOnlyList<VanillaSquadType> Vanilla, GameDatabase Db, bool Mods, PopulationData Data);
+    public sealed record RealMap(LogisticsNetwork Network, IReadOnlyList<VanillaSquadType> Vanilla, GameDatabase Db, bool Mods, PopulationData Data)
+    {
+        /// <summary>
+        /// The map as the trade policy takes it.
+        /// </summary>
+        public static implicit operator PolicyMap(RealMap map) => new(map.Network, map.Db, map.Data);
+    }
 
     /// <summary>
     /// The install's map under the base game (<paramref name="mods"/> false) or its mod list, with <paramref name="squadRules"/> (none when null).

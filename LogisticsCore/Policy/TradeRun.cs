@@ -5,7 +5,7 @@ using Logistics.Edges;
 using Meitou.Data.Gameplay;
 using Meitou.Simulation;
 
-namespace Logistics.Runner;
+namespace Logistics.Core.Policy;
 
 /// <summary>
 /// The <c>economy --trade</c> run (docs/balance-runner.md "Economy with trade, building and squads"): the real map's economy under a stand-in for
@@ -334,7 +334,7 @@ public sealed class TradeRun
     /// <summary>
     /// The squad type musters raise.
     /// </summary>
-    public const string Levy = "runner:levy";
+    public const string Levy = "logistics.core:levy";
 
     /// <summary>
     /// The registration that defines the levy: a basic five, a recruit's 270 points a head.
@@ -342,9 +342,14 @@ public sealed class TradeRun
     public static SquadRules Rules()
     {
         var rules = new SquadRules();
-        rules.Define("runner", Levy, "Levy", null, null, SquadSize, 270, Tier.Recruit);
+        DefineLevy(rules);
         return rules;
     }
+
+    /// <summary>
+    /// Defines the levy in <paramref name="rules"/> (Logistics Core does so for every world, so the policy can raise levies in game).
+    /// </summary>
+    public static void DefineLevy(SquadRules rules) => rules.Define("logistics.core", Levy, "Levy", null, null, SquadSize, 270, Tier.Recruit);
 
     /// <summary>
     /// How much more the majors' food deposits yield than Logistics Core's (1 = as seeded).
@@ -355,7 +360,7 @@ public sealed class TradeRun
     /// A run of <paramref name="map"/> (loaded with <see cref="Rules"/>). <paramref name="calibrate"/> raises the majors' farm yields until their
     /// food covers 1.1 times what their stocked people eat (as the plan's stress tests did); otherwise the draft yields stand.
     /// </summary>
-    public TradeRun(StockReport.RealMap map, bool calibrate, bool stores) : this(map, calibrate, stores, false, null, RepeatHit.Wreck)
+    public TradeRun(PolicyMap map, bool calibrate, bool stores) : this(map, calibrate, stores, false, null, RepeatHit.Wreck)
     {
     }
 
@@ -363,7 +368,7 @@ public sealed class TradeRun
     /// A run as above with raids and shocks when <paramref name="raids"/> (<see cref="RaidRun"/>), and <paramref name="player"/> pressing on one
     /// faction; <paramref name="repeats"/> says what a node's repeat loss does.
     /// </summary>
-    public TradeRun(StockReport.RealMap map, bool calibrate, bool stores, bool raids, PlayerPlan? player, RepeatHit repeats)
+    public TradeRun(PolicyMap map, bool calibrate, bool stores, bool raids, PlayerPlan? player, RepeatHit repeats)
         : this(map, calibrate, stores, raids, player, repeats, 0)
     {
     }
@@ -371,7 +376,7 @@ public sealed class TradeRun
     /// <summary>
     /// As above, with the raids' dice rolled from <paramref name="seed"/> (0: the usual rolls), so a balance can be checked over several runs.
     /// </summary>
-    public TradeRun(StockReport.RealMap map, bool calibrate, bool stores, bool raids, PlayerPlan? player, RepeatHit repeats, ulong seed)
+    public TradeRun(PolicyMap map, bool calibrate, bool stores, bool raids, PlayerPlan? player, RepeatHit repeats, ulong seed)
     {
         _network = map.Network;
         Levies = new LevySquads(this);
@@ -383,7 +388,7 @@ public sealed class TradeRun
             .Select(n => n.Owner!)
             .Distinct()
             .OrderBy(f => f, StringComparer.Ordinal)];
-        _minors = new MinorFactions(this);
+        _minors = new MinorFactions(this, stores);
         var extra = (raids ? RaidRun.RaiderNodes(this) : []).Concat(_minors.All.Select(m => m.Capital)).Distinct();
         Distances(VanillaEdges.Build(map.Data), [.. extra]);
         foreach (string f in _majors)
@@ -411,6 +416,16 @@ public sealed class TradeRun
     /// default, off with the runner's <c>--no-signatures</c>.
     /// </summary>
     public bool UseSignatures { get; init; } = true;
+
+    /// <summary>
+    /// Whether the raid run has criminality (docs/balance-runner.md "Criminality"); on by default, off with the runner's <c>--no-crime</c>.
+    /// </summary>
+    public bool UseCrime { get; init; } = true;
+
+    /// <summary>
+    /// Caravans crime took, by sending faction (empty without criminality).
+    /// </summary>
+    internal IReadOnlyDictionary<string, int> CrimeTaken => _raids?.Crime?.Taken ?? new Dictionary<string, int>();
 
     /// <summary>
     /// The signature goods, when the run has them.
@@ -645,6 +660,7 @@ public sealed class TradeRun
     internal int Relation(string a, string b)
     {
         if (a == b) return 0;
+        if (Hostility is { } hostile) return hostile(a, b) ? 2 : 1;
 
         string na = _name(a), nb = _name(b);
         return na == "Cannibals" || nb == "Cannibals" || Hostile(na, nb) ? 2 : 1;
@@ -886,9 +902,90 @@ public sealed class TradeRun
     public bool MarketAware { get; init; } = true;
 
     /// <summary>
-    /// One day of the policy.
+    /// The debug tools' copy of the policy now.
+    /// </summary>
+    public PolicyView View() => new(_today,
+        [.. _transit
+            .GroupBy(t => t.Trip)
+            .Select(g => new DebugCaravan(g.Key, _sent.FirstOrDefault(s => s.Trip.Id == g.Key).From ?? "",
+                [.. g.Select(t => new DebugDrop(t.Day, t.Node, t.Good, t.Amount))]))],
+        _raids?.Roads.View() ?? [], _raids?.RaidView(_today) ?? [], Minors?.View() ?? [], Levies.View())
+    {
+        Crime = _raids?.Crime?.View() ?? [],
+    };
+
+    /// <summary>
+    /// The caravans on the road today for dependents (<see cref="ILogisticsApi.Caravans"/>): each trip's sender, stops, guard, goods and road.
+    /// </summary>
+    public IReadOnlyList<RoadCaravan> RoadCaravans()
+    {
+        if (_raids is null) return [];
+
+        var goods = _transit
+            .GroupBy(t => t.Trip)
+            .ToDictionary(g => g.Key, g => (IReadOnlyDictionary<string, double>)g
+                .GroupBy(t => t.Good, StringComparer.Ordinal)
+                .ToDictionary(e => e.Key, e => e.Sum(t => t.Amount), StringComparer.Ordinal));
+        return [.. _raids.Roads.Caravans(_today).Select(c => new RoadCaravan(c.Trip, c.Source, _sent.FirstOrDefault(s => s.Trip.Id == c.Trip).From ?? "",
+            c.Stops, c.Guarded, c.Guard, goods.GetValueOrDefault(c.Trip) ?? new Dictionary<string, double>(), c.Road?.Item1, c.Road?.Item2))];
+    }
+
+    /// <summary>
+    /// The parties on the road today for dependents (<see cref="ILogisticsApi.Parties"/>).
+    /// </summary>
+    public IReadOnlyList<RoadParty> RoadParties() => _raids?.Roads.RoadParties(_today) ?? [];
+
+    /// <summary>
+    /// Buys a contract against <paramref name="target"/> for the debug tools (<see cref="RaidRun.Contract"/>): a raid (<see cref="PartyKind.Contractor"/>),
+    /// sabotage, a blockade or an assassination. Returns what was sent.
+    /// </summary>
+    public string Contract(PartyKind kind, string target) =>
+        _raids is null ? "off-screen raids are off (setting \"Off-screen raids\")." : _raids.Contract(kind, target, Math.Max(1, _today));
+
+    /// <summary>
+    /// One day of the policy: its <see cref="StepCount"/> steps in order.
     /// </summary>
     void Day(int day)
+    {
+        for (int step = 0; step < StepCount; step++) Step(step, day);
+    }
+
+    /// <summary>
+    /// How many steps a day has (<see cref="Step"/>); the game runs one a tick, so no tick carries a whole day.
+    /// </summary>
+    public const int StepCount = 4;
+
+    /// <summary>
+    /// One step of day <paramref name="day"/> (1 for the policy's first): the day's start (stock, arrivals, building, eating, squads, minors),
+    /// signature goods, drill, raids and the forecast, then shipping and judging.
+    /// </summary>
+    public void Step(int step, int day)
+    {
+        switch (step)
+        {
+            case 0:
+                Start(day);
+                break;
+            case 1:
+                Signatures?.Day(day);
+                break;
+            case 2:
+                Train(day);
+                _raids?.Raids(day);
+                Risk.Forget(day);
+                Forecast();
+                break;
+            default:
+                Ship(day);
+                _raids?.Judge(day);
+                break;
+        }
+    }
+
+    /// <summary>
+    /// The day's first step.
+    /// </summary>
+    void Start(int day)
     {
         if (day == 1) StartLedger();
         _madeGoods = MadeGoods();
@@ -908,13 +1005,6 @@ public sealed class TradeRun
         Defenders.Day();
         Levies.Day(day);
         Minors?.Day(day);
-        Signatures?.Day(day);
-        Train(day);
-        _raids?.Raids(day);
-        Risk.Forget(day);
-        Forecast();
-        Ship(day);
-        _raids?.Judge(day);
     }
 
     /// <summary>
@@ -2088,7 +2178,13 @@ public sealed class TradeRun
     /// everyone (nobody marches into the Cannibal Plains; the Cannibal Hunters raid them).
     /// </summary>
     internal bool AtWar(string raider, string target) =>
-        raider != target && (Hostile(_name(raider), _name(target)) || _name(raider) == "Cannibals");
+        raider != target && (Hostility is { } hostile ? hostile(raider, target) : Hostile(_name(raider), _name(target)) || _name(raider) == "Cannibals");
+
+    /// <summary>
+    /// Whether two factions (ids) are hostile now, in the game the world's faction relations (decided 2026-12-09); null: the runner's fixed
+    /// pairs (<see cref="HostileNames"/>, the Cannibals against everyone, the minors' tables).
+    /// </summary>
+    public Func<string, string, bool>? Hostility { get; init; }
 
     /// <summary>
     /// Road days between two nodes the run measured (30 when it didn't).

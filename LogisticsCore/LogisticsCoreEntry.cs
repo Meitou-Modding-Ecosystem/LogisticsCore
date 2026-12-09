@@ -1,6 +1,8 @@
+using Logistics.Core.Policy;
 using Logistics.Seed;
 using Meitou.Modding;
 using Meitou.Simulation;
+using Meitou.Data.Gameplay;
 using Meitou.Simulation.Population;
 
 namespace Logistics.Core;
@@ -63,6 +65,7 @@ public sealed class LogisticsCoreEntry : IMod, ILogisticsApi, IModDependents
     public void Initialize(ModContext context)
     {
         _log = context.Log;
+        TradeRun.DefineLevy(_squadRules);
         context.AddSettings(Settings);
         context.AddSystem("network", Build, SystemAnchor.AfterPart(StandardParts.Population));
         LogisticsDebug.Register(context, () => _current?.View);
@@ -75,7 +78,34 @@ public sealed class LogisticsCoreEntry : IMod, ILogisticsApi, IModDependents
     LogisticsSystem Build(SystemBuildContext context)
     {
         var network = NetworkFor(context.Data);
-        return Build(network, DebugFor(context.Data, network));
+        return Build(network, DebugFor(context.Data, network), Settings.Simulation ? PolicyFor(context.Data, network) : null, ShopFor(context.Data));
+    }
+
+    /// <summary>
+    /// How a world builds its trade policy (docs/logistics-core.md "Simulation"): on the real map with the settings' raids and caravans, the
+    /// world's live faction relations deciding who is hostile, with the starting stores when asked (a new policy, not one from the save).
+    /// </summary>
+    internal Func<bool, TradeRun> PolicyFor(PopulationData data, LogisticsNetwork network) => stores =>
+        new TradeRun(new PolicyMap(network, data.Db, data), calibrate: false, stores, Settings.Raids, player: null, RepeatHit.Wreck, seed: 0)
+        {
+            CaravansPerDay = Settings.CaravansPerDay,
+            Hostility = (a, b) => Hostile(data, a, b),
+        };
+
+    /// <summary>
+    /// How a world finds the town a trader stands in (the game's own town lookup) and whether a faction is the player's.
+    /// </summary>
+    internal static ShopSales ShopFor(PopulationData data) => new(
+        at => data.TownAt(at) is >= 0 and var site && data.Sites[site].InstanceId is { Length: > 0 } ? VanillaNodes.NodeId(data.Sites[site]) : null,
+        faction => data.Relations.Contains(faction) && data.Relations.Factions[faction].Id == FactionData.PlayerId);
+
+    /// <summary>
+    /// Whether two factions (record ids) are hostile in the world now, either way round (at or below the game's hostile threshold).
+    /// </summary>
+    static bool Hostile(PopulationData data, string a, string b)
+    {
+        int ia = data.Relations.IndexOf(a), ib = data.Relations.IndexOf(b);
+        return ia >= 0 && ib >= 0 && (data.Relations.IsHostile(ia, ib) || data.Relations.IsHostile(ib, ia));
     }
 
     /// <summary>
@@ -122,13 +152,13 @@ public sealed class LogisticsCoreEntry : IMod, ILogisticsApi, IModDependents
     /// <summary>
     /// The system of <paramref name="network"/>, which becomes the running world's (also how the tests and the runner build one).
     /// </summary>
-    internal LogisticsSystem Build(LogisticsNetwork network, DebugSetup? debug = null)
+    internal LogisticsSystem Build(LogisticsNetwork network, DebugSetup? debug = null, Func<bool, TradeRun>? policy = null, ShopSales? shop = null)
     {
         _rules.Freeze();
         _squadRules.Freeze();
         _economyRules.Freeze();
         _subscriptions.Freeze();
-        _current = new LogisticsSystem(network, _subscriptions.ForWorld(_log), _log, debug);
+        _current = new LogisticsSystem(network, _subscriptions.ForWorld(_log), _log, debug, policy, shop);
         return _current;
     }
 
@@ -208,6 +238,12 @@ public sealed class LogisticsCoreEntry : IMod, ILogisticsApi, IModDependents
 
     /// <inheritdoc />
     public string? EstateParent(string nodeId) => _current?.Network.Economy.Setup.ParentOf(nodeId);
+
+    /// <inheritdoc />
+    public IReadOnlyList<RoadCaravan> Caravans() => _current?.Policy?.Run.RoadCaravans() ?? [];
+
+    /// <inheritdoc />
+    public IReadOnlyList<RoadParty> Parties() => _current?.Policy?.Run.RoadParties() ?? [];
 
     /// <inheritdoc />
     public void DependentFailed(string modId)
