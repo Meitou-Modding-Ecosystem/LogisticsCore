@@ -215,7 +215,7 @@ public class RealMapTests
     {
         string report = ShekRun(null, days: 90);
 
-        var rows = Regex.Matches(report, @"\| (\d+) / (\d+) / (\d+) \| \d+ / \d+ \| \d+ \| (\d+) \| (?:day \d+|no) \|\r?\n");
+        var rows = Regex.Matches(report, @"\| (\d+) / (\d+) / (\d+) / \d+ \| \d+ / \d+ \| \d+ \| (\d+) \| (?:day \d+|no) \|\r?\n");
         Assert.Equal(8, rows.Count);
         Assert.True(rows.Sum(r => int.Parse(r.Groups[1].Value)) > 0, report);
         Assert.True(rows.Sum(r => int.Parse(r.Groups[2].Value)) > 0, report);
@@ -246,7 +246,7 @@ public class RealMapTests
     {
         string report = ShekRun(new PlayerPlan(ShekKingdom, Pressure.Person, 11, 30), days: 90);
 
-        var row = Regex.Match(report, @"\| Shek Kingdom \| \d+ / \d+ / \d+ / 15 / 0 \| (\d+) \|[^\n]*\| (\d+)% \| (?:day \d+|no) \| \d+ / \d+ / (\d+) \| \d+ / \d+ \| 0 \| 0 \| (?:day \d+|no) \|");
+        var row = Regex.Match(report, @"\| Shek Kingdom \| \d+ / \d+ / \d+ / 15 / 0 \| (\d+) \|[^\n]*\| (\d+)% \| (?:day \d+|no) \| \d+ / \d+ / (\d+) / \d+ \| \d+ / \d+ \| 0 \| 0 \| (?:day \d+|no) \|");
         Assert.True(row.Success, report);
         Assert.True(int.Parse(row.Groups[1].Value) > 0, row.Value);
         Assert.True(int.Parse(row.Groups[2].Value) >= 50, row.Value);
@@ -260,7 +260,7 @@ public class RealMapTests
         string report = ShekRun(new PlayerPlan(ShekKingdom, Pressure.Campaign, 11, 60), days: 90, signatures: false);
 
         Assert.Contains("(campaign: contract, blockade, hold, assassinate)", report);
-        var row = Regex.Match(report, @"\| Shek Kingdom \| [^\n]*\| (\d+) / \d+ / \d+ \| \d+ / \d+ \| (\d+) \| (\d+): [^|]+ day \d+ \| (?:day \d+|no) \|");
+        var row = Regex.Match(report, @"\| Shek Kingdom \| [^\n]*\| (\d+) / \d+ / \d+ / \d+ \| \d+ / \d+ \| (\d+) \| (\d+): [^|]+ day \d+ \| (?:day \d+|no) \|");
         Assert.True(row.Success, report);
         Assert.True(int.Parse(row.Groups[1].Value) > 0, row.Value);
         Assert.True(int.Parse(row.Groups[2].Value) >= int.Parse(row.Groups[3].Value), row.Value);
@@ -285,8 +285,9 @@ public class RealMapTests
     {
         double Spoils(bool sack)
         {
-            // Without signature goods: the minors' raids they bring would blur the spoils the player's raids take.
-            var row = Regex.Match(ShekRun(new PlayerPlan(ShekKingdom, Pressure.Person, 11, 30), days: 30, sack, signatures: false),
+            // Without signature goods or crime: the minors' raids they bring and the caravans crime takes would blur the spoils the player's
+            // raids take.
+            var row = Regex.Match(ShekRun(new PlayerPlan(ShekKingdom, Pressure.Person, 11, 30), days: 30, sack, signatures: false, crime: false),
                 @"\| Shek Kingdom \| [\d /]+ \| \d+ \| \d+ \| \d+ \| ([\d,]+) / ");
             Assert.True(row.Success);
             return double.Parse(row.Groups[1].Value, NumberStyles.AllowThousands, CultureInfo.InvariantCulture);
@@ -302,9 +303,9 @@ public class RealMapTests
 
     /// <summary>
     /// A raid run on the base game, with the player following <paramref name="plan"/> (its faction named <see cref="ShekKingdom"/>) or no player,
-    /// with signature goods unless <paramref name="signatures"/> is false.
+    /// with signature goods unless <paramref name="signatures"/> is false and criminality unless <paramref name="crime"/> is false.
     /// </summary>
-    static string ShekRun(PlayerPlan? plan, int days, bool sack = false, bool signatures = true)
+    static string ShekRun(PlayerPlan? plan, int days, bool sack = false, bool signatures = true, bool crime = true)
     {
         var install = GameInstall.Locate();
         Assert.SkipWhen(install is null, "No Kenshi install.");
@@ -315,6 +316,7 @@ public class RealMapTests
         {
             Sack = sack,
             UseSignatures = signatures,
+            UseCrime = crime,
         }.Run(days, [days]);
     }
 

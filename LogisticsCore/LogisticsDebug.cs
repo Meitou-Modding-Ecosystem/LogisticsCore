@@ -7,7 +7,7 @@ using Meitou.Simulation;
 namespace Logistics.Core;
 
 /// <summary>
-/// The debug tools (docs/logistics-core.md "Debug tools"): the dev console's <c>lc</c> command and the F10 menu's Logistics rows. They read the
+/// The debug tools (docs/testing.md): the dev console's <c>lc</c> command and the F10 menu's Logistics rows. They read the
 /// running system's <see cref="DebugView"/> on the host's thread and queue <see cref="LogisticsAdvance"/> and <see cref="LogisticsTrade"/> for
 /// the world to apply.
 /// </summary>

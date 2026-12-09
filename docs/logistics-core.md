@@ -2,8 +2,8 @@
 
 The `logistics.core` mod (folder `LogisticsCore/`, Meitou-Modding-Ecosystem/LogisticsCore#32): the node network that War Orchestration and its
 implementations build on. Neutral machinery: nodes, their allowed owners, captures, the refused-flip penalty, squad stock
-([squad-stock.md](squad-stock.md)), the economy of goods, deposits and facilities ([economy.md](economy.md)), events and the save. Transports come
-with LogisticsCore #33.
+([squad-stock.md](squad-stock.md)), the economy of goods, deposits and facilities ([economy.md](economy.md)), the trade and war simulation on top
+of them (Simulation below), events and the save.
 
 ## Assemblies
 
@@ -22,7 +22,7 @@ Each merge into `beta` that changes the mod publishes prerelease `logistics-core
 ([framework lock](https://github.com/TheIvoryDisaster/GutenStructure/blob/beta/docs/framework-lock.md)), which references the exported ones.
 
 ```csharp
-// meitou.json: "dependencies": { "logistics.core": ">=0.3.0 <0.4.0" }; reference LogisticsCore.Contracts with Private="false".
+// meitou.json: "dependencies": { "logistics.core": ">=0.4.0 <0.5.0" }; reference LogisticsCore.Contracts with Private="false".
 public void Initialize(ModContext c)
 {
     var logistics = c.Dependency<ILogisticsApi>("logistics.core")!.For(c.Id);
@@ -43,7 +43,7 @@ public void Initialize(ModContext c)
 - `RequestCapture`, the squad commands (`AddPeople`, `KnockOut`, `Kill`, `Move`, `SetTier`) and the economy commands (`AddGoods`, `TakeGoods`,
   `MoveGoods`, `QueueFacility`, `RebuildFacility`, `ConvertFacility`, `WreckFacility`, `RemoveFacility`, `HitWorkers`) are for a serial phase of
   a running world; they throw when no world runs. `Nodes()`, `Node(id)`, `IsPenalized(id)`, the squad reads and the economy reads read the
-  running world and are empty before one exists.
+  running world and are empty before one exists, as are `Caravans()` and `Parties()` (Simulation).
 
 ## Nodes and owners
 
@@ -79,8 +79,9 @@ nothing while it lasts. `PenaltyEnded` is raised when it runs out.
 ## Events
 
 `OwnerChanged`, `CaptureRefused`, `PenaltyStarted`, `PenaltyEnded`, the squad stock's `PeopleAdded`, `PersonKnockedOut`,
-`PersonRecovered`, `PersonDied`, `PersonMoved`, `TierChanged`, and the economy's `FacilityStarted`, `FacilityReady`, `FacilityWrecked`,
-`FacilityRemoved`, `WorkersHit`, `WorkerBack`, `UpkeepMissed` (each with the game hour and node id). Queued when they happen and delivered
+`PersonRecovered`, `PersonDied`, `PersonMoved`, `TierChanged`, the economy's `FacilityStarted`, `FacilityReady`, `FacilityWrecked`,
+`FacilityRemoved`, `WorkersHit`, `WorkerBack`, `UpkeepMissed`, and the simulation's `PartySent`, `CaravanTaken` (each with the game hour and
+node id). Queued when they happen and delivered
 in Logistics Core's serial step, in queue order, to every handler in (`order`, handler id) order. Handlers may only queue commands. One that throws
 is logged and dropped for that world.
 
@@ -88,60 +89,48 @@ is logged and dropped for that world.
 
 One system, `logistics.core/network`, after the population (`SystemAnchor.AfterPart(StandardParts.Population)`). `IWorldReady` sets its clock to
 the world's game hour; each slow-world step moves the clock to the whole game hour (ending penalties, recovering knocked-out people, running the
-economy's hours and days) and delivers the queued events. Its state (clock, every node's owner, state and penalty, the squad stock, the economy,
-the queued events) enters `World.StateHash` (`IStateHashed`). The clock it steps to is the world's hour plus `Ahead`, the hours the debug
+economy's hours and days), runs a step of the trade policy (Simulation) and delivers the queued events. Its state (clock, every node's owner,
+state and penalty, the squad stock, the economy, the policy, the queued events) enters `World.StateHash` (`IStateHashed`). The clock it steps to is the world's hour plus `Ahead`, the hours the debug
 tools ran the economy ahead.
 
 ## Debug tools
 
-For play-testing. Insert (or Ctrl+`) opens the dev console; F10 opens the debug menu. Both read a copy of the network that the system makes
-each new game hour and after each debug command, so they are cheap and safe while the game runs.
+The `lc` console command and the F10 Logistics rows, for play-testing: [testing.md](testing.md).
 
-| Console | F10 row | Does |
-| --- | --- | --- |
-| `lc nodes [faction]` | | every node (or one faction's): holder, state, food, weapons and armour in stock, facilities working, people ready |
-| `lc node [name]` | Logistics: node status | one node: holder and factor, slots, stock and its worth, deposits, each facility, people. No name: the node nearest the camera |
-| `lc faction <name>` | | a faction's nodes, the summed stock of the nodes that keep their own, facilities, people |
-| `lc goods` | | every good, its tier and price |
-| `lc day [days]` | Logistics: advance days | runs 1 to 30 whole days of the economy at once, also while paused |
-| `lc buy <good> <units> [node]` | Logistics: buy | the first selected character buys whole items out of the node's stock |
-| `lc sell <good> <units> [node]` | Logistics: sell | the first selected character sells carried items (grids only, never worn) into the node's stock |
+## Simulation
 
-- Names: a node or good by id or name, or a unique part of it (`lc node squin`, `lc buy weap 2`); a faction by id or the start of its name.
-- `lc day` keeps the economy that many days ahead of the world's clock (saved as `ahead`); the economy then goes on hour by hour from there.
-- The quartermaster pays and charges the good's catalogue price (`lc goods`) in the player's cats. A buy rounds to whole items and refuses when
-  the node holds too little or the cats are short; what does not fit the inventory drops at the character's feet. A sale takes items that
-  count as the good (`GoodForItem`). Items handed out: Bread (1.5 food each), Katana (weapons), Mercenary Leather Armour (armour), and the
-  first item the game has for each other good (Iron Plates, Leather, Raw Iron, ...). Meat has none: raw meat items count as food.
-- Results show as game messages ("Logistics: Bought 10 x Iron Plates (10 plating) from Admag for 300 cats.").
+With the setting **Simulate trade and war** on (default; read at load), the system runs the trade policy that the
+[balance runner](balance-runner.md) measures (`Logistics.Core.Policy`) on the world's network:
 
-Sample (base game, a new world, after `lc day 3`; the faction reply shortened):
+- After each economy day it runs the policy's day in four steps, one per slow-world step, so no tick carries a whole day: the day's start
+  (arrivals, building, eating, levies and defence squads, minors), signature goods, drill, raids and the forecast, then shipping. The debug tools'
+  `lc day` runs whole days at once. A gap of more than 7 days (a long sleep) skips to the newest day, as the economy does.
+- A world that starts without a saved policy (a new game, or the mod added mid-game) gets the starting stores first: food for the store days at
+  every stock node, building goods for the facilities the majors lack, and each minor's food at its capital.
+- Hostility comes from the world's live faction relations (at or below -30 either way), so a war the player starts or ends changes who trades
+  and who raids; a faction the relations don't know is hostile to nobody.
+- **Off-screen raids** (default on; read at load) adds war bands, minor raiders, patrols, contracts and criminality; off, caravans only meet
+  nobody on the road.
+- What the player sells to a town's trader in the trade window goes into that town's stock (the item's good, docs/economy.md "Items"); a buy-back
+  takes it out again. The player's own raids and kills reach the policy only as losses (people killed, facilities wrecked); contracts are the
+  debug tools' `lc contract`.
 
-```text
-> lc node admag
-Day 13, hour 0 (economy 3 days ahead of the world).
-Admag (town:43-rebirth-INGAME): Ownable, Standing, held by Shek Kingdom (factor 1.00). Slots 2/3.
-Stock: plating 12, stone 12 (worth 396 cats).
-Deposits: iron 4/day, stone 4/day.
-Facilities:
-  #70 refinery: Working, workers 2/2, made 4 today
-  #71 mill: Working, workers 2/2, made 0 today
-People: 55 ready, 0 knocked out, 11,600 points.
-> lc faction shek
-Shek Kingdom: 7 nodes, factor 1.00.
-Stock: food 135, meat 99, drink 48, plating 24, fabric 18, stone 12, grain 12 (worth 4,308 cats).
-```
-
-The mill makes nothing there: it needs copper, and the mod has no caravans yet (trade, raids, minors and signature goods run only in the
-[balance runner](balance-runner.md)).
+Dependents read the policy's caravans and parties on the road (`Caravans()`, `Parties()`: trip or id, faction, stops or target, guard or points,
+goods, and today's road) and hear `PartySent` and `CaravanTaken` (`By` a faction, `player` or `crime`); War Orchestration fields them near
+the player.
 
 ## Save
 
-An `IModSaveData` sidecar, JSON: `schema` (3), `hour`, `ahead` (debug tools; 0 when absent), `nextPerson`, `nextFacility`, `lastDay`, `nodes` (`id`, `owner`, `state`,
+An `IModSaveData` sidecar, JSON: `schema` (3), `hour`, `ahead` (debug tools; 0 when absent), `policy` (Simulation: below), `nextPerson`, `nextFacility`, `lastDay`, `nodes` (`id`, `owner`, `state`,
 `penaltyUntil`, `people`: `id`, `type`, `faction`, `tier`, `recoversAt`; `goods`: good id to amount; `facilities`: `id`, `type`, `state`,
 `readyAt`, `convertingTo`, `neglected`, `madeToday`, `workers`: `outUntil`, `dead`) and the queued `events`. Deposits are not saved: they come
 from the seeding each load.
 
+- `policy`: `firstDay` (the economy day the policy started after), `done` (policy days run), `step` (the next step of the day in progress, -1
+  between days) and `state`, the policy's fields by part (`TradeRun`, `RaidRun`, `Roads`, ...), shared objects written once with `$id` and
+  referred to with `$ref`. Hash collections are written in their own order and rebuilt in it, so a loaded game runs on exactly as the saved one
+  would have. The roads and faction lists are measured again at load. Absent (a save from before, or with the setting off): the policy starts
+  fresh with the starting stores.
 - A saved node the world lacks (its mod is gone) is kept verbatim, people and facilities included, and written with the next save.
 - A schema 1 save (before squad stock) keeps the stock as seeded; a schema 1 or 2 save (before the economy) keeps the economy as seeded. A saved
   person of a squad type, a good, or a facility of a type the world lacks is dropped, logged.

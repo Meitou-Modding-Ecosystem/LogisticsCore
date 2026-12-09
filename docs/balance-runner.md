@@ -117,6 +117,7 @@ the runner's assumptions, not Logistics Core's rules.
 | `--no-prices` | factions build without checking market prices (Building, above) |
 | `--seed N` | rolls the raids' dice from seed N (0, the default, rolls the usual ones), to judge a balance over several runs |
 | `--no-signatures` | leaves out signature goods and the minors' treasuries (Signature goods, below): minors raid for free |
+| `--no-crime` | leaves out criminality (Criminality, below) |
 | `--stress NAME` | every 3 days a strong raid (`--stress-extra`, 1,800 points) and a raid that fights to the end (`--stress-player`, 0) hit the faction's busiest town together, from day `--stress-from` (11) for `--stress-for` days (the run) |
 
 The base game's run: [vanilla-economy-trade.md](vanilla-economy-trade.md).
@@ -265,3 +266,21 @@ long (14 days unless it says). `Signatures` runs them:
 - Raids on a minor's capital fight all its squads; a won raid takes spoils and the signature goods it holds. A major's band may raid the
   capital of a minor hostile to it within its range, for the loot, what the minor took from it over the last 14 days and the goods it holds.
 
+### Criminality
+
+`Criminality` (with `--raids`) runs War Orchestration #40's crime pressure:
+
+- **Bases:** every node a minor raider faction holds, destroyable headquarters too. Each mines 3,800 points a day (a band of bandit raiders, a
+  desperate squad and a warlords' squad) times the share of its stocked people that are ready; a base with nobody stocked counts as fully ready.
+  Its stock is the mean of the last 14 days, so a base whose people are knocked out or killed fades over two weeks.
+- **Field:** a node feels its own stock plus each base one road away times 1 / (1 + the road's days). Nothing moves.
+- **Encounters:** every 3 days (towns take turns) each major town meets crime once: one caravan on a road into or out of it that day, picked
+  by the dice, is taken with the chance C / (C + D + G), the crime it feels against its defence (the raids' defence) and the caravan's guard.
+  Its goods are gone; the report counts it under "lost ... to crime" for its buyers.
+
+Sweep (3 seeds x 150 days, base game, `--trade --stores --raids`): crime takes 30 to 200 caravans per major over the run (the Tech Hunters
+most, 175 to 197; the Swampers least, about 30), against 0 to 36 taken by parties. 1 major of 24 starved (the Cannibals, seed 1, day 117)
+against none with `--no-crime`; majors end 61 to 100% fed against 62 to 100%.
+
+The policy (`TradeRun` and its parts) lives in `LogisticsCore/Policy` and runs in game too (docs/logistics-core.md "Simulation"); the runner
+drives the same classes day by day.

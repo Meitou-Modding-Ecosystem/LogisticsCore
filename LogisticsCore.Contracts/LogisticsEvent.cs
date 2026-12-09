@@ -25,6 +25,8 @@ namespace Logistics;
 [JsonDerivedType(typeof(WorkersHit), "workers-hit")]
 [JsonDerivedType(typeof(WorkerBack), "worker-back")]
 [JsonDerivedType(typeof(UpkeepMissed), "upkeep-missed")]
+[JsonDerivedType(typeof(PartySent), "party-sent")]
+[JsonDerivedType(typeof(CaravanTaken), "caravan-taken")]
 public abstract record LogisticsEvent(long Hour, string NodeId);
 
 /// <summary>
@@ -124,3 +126,17 @@ public sealed record WorkerBack(long Hour, string NodeId, long Facility, bool Re
 /// next upkeep is paid.
 /// </summary>
 public sealed record UpkeepMissed(long Hour, string NodeId, long Facility, string Good, double Short) : LogisticsEvent(Hour, NodeId);
+
+/// <summary>
+/// The trade policy sent a party from the node (docs/logistics-core.md "Simulation"): <paramref name="Kind"/> as <see cref="RoadParty.Kind"/>,
+/// fighting for <paramref name="Faction"/>, marching on <paramref name="Target"/> (null: it holds a road), with <paramref name="Points"/> points.
+/// <see cref="ILogisticsApi.Parties"/> has its road.
+/// </summary>
+public sealed record PartySent(long Hour, string NodeId, long Party, string Kind, string Faction, string? Target, double Points)
+    : LogisticsEvent(Hour, NodeId);
+
+/// <summary>
+/// A caravan of the trade policy was taken on a road ending at the node: by <paramref name="By"/>'s party (a faction id, or <c>player</c>), or by
+/// crime (<paramref name="By"/> = <c>crime</c>); its <paramref name="Units"/> units of goods are gone.
+/// </summary>
+public sealed record CaravanTaken(long Hour, string NodeId, long Trip, string Faction, string By, double Units) : LogisticsEvent(Hour, NodeId);

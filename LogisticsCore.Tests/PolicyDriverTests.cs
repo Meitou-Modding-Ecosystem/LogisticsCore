@@ -72,6 +72,28 @@ public class PolicyDriverTests
     }
 
     [Fact]
+    public void Dependents_read_the_caravans_and_parties_on_the_road_and_hear_parties_set_out_and_caravans_taken()
+    {
+        var map = Map();
+        var heard = new List<LogisticsEvent>();
+        var subscriptions = new Subscriptions();
+        subscriptions.Add("test", "test:all", 0, heard.Add);
+        var system = new LogisticsSystem(map.Network, subscriptions.ForWorld(_ => { }), _ => { }, null,
+            stores => new TradeRun(map, calibrate: false, stores, raids: true, player: null, RepeatHit.Wreck));
+        system.Start(0);
+        Hours(system, 1, 24 * 12 + 1);
+
+        var caravans = system.Policy!.Run.RoadCaravans();
+        var parties = system.Policy.Run.RoadParties();
+
+        Assert.NotEmpty(caravans);
+        Assert.Contains(caravans, c => c.From.Length > 0 && c.Stops.Count > 0 && c.Goods.Values.Sum() > 0 && c.RoadFrom is not null);
+        Assert.Contains(parties, p => p.Kind == "patrol" && p.RoadFrom is not null);
+        Assert.Contains(heard, e => e is PartySent { Kind: "patrol" });
+        Assert.Contains(heard, e => e is CaravanTaken { By: "crime", Units: > 0 });
+    }
+
+    [Fact]
     public void A_debug_contract_hires_the_nearest_minor_raider_to_sabotage_or_blockade_a_town()
     {
         var map = Map();

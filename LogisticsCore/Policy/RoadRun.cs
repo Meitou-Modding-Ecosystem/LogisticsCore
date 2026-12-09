@@ -268,6 +268,46 @@ public sealed class Roads
         [.. _parties.Where(p => p.Alive).Select(p => new DebugParty(p.Id, p.Kind, p.Side, p.Target, p.Strength, p.Home))];
 
     /// <summary>
+    /// The caravans on the road on <paramref name="day"/>, by trip: trip, sender, stops, guarded, guard points and the road walked that day.
+    /// </summary>
+    internal IEnumerable<(long Trip, string Source, IReadOnlyList<string> Stops, bool Guarded, double Guard, (string, string)? Road)> Caravans(int day) =>
+        _caravans.Values
+            .OrderBy(c => c.Trip)
+            .Select(c => (c.Trip, c.Source, (IReadOnlyList<string>)[.. c.Walks.Select(w => w.Path[^1])], c.Guarded, c.Strength, RoadOn(c.Legs, day)));
+
+    /// <summary>
+    /// The parties on the road on <paramref name="day"/> for dependents (<see cref="ILogisticsApi.Parties"/>).
+    /// </summary>
+    internal IReadOnlyList<RoadParty> RoadParties(int day) => [.. _parties
+        .Where(p => p.Alive)
+        .Select(p => (Party: p, Road: RoadOn(p.Legs, day)))
+        .Select(e => new RoadParty(e.Party.Id, KindName(e.Party.Kind), e.Party.Side, e.Party.Home, e.Party.Target, e.Party.Strength, e.Road?.Item1,
+            e.Road?.Item2))];
+
+    /// <summary>
+    /// A party kind as dependents read it.
+    /// </summary>
+    internal static string KindName(PartyKind kind) => kind.ToString().ToLowerInvariant();
+
+    /// <summary>
+    /// The road walked on <paramref name="day"/>; null before setting out.
+    /// </summary>
+    static (string, string)? RoadOn(List<(int Day, (string, string) Road, int Way)> legs, int day) =>
+        legs.Where(l => l.Day <= day).Select(l => ((string, string)?)l.Road).LastOrDefault();
+
+    /// <summary>
+    /// Tells dependents a party set out.
+    /// </summary>
+    void Sent(Party party) =>
+        _run.Network.Raise(new PartySent(_run.Network.Hour, party.Home, party.Id, KindName(party.Kind), party.Side, party.Target, party.Strength));
+
+    /// <summary>
+    /// Tells dependents a caravan was taken on <paramref name="road"/> by <paramref name="by"/>.
+    /// </summary>
+    void Lost(Caravan caravan, (string, string) road, string by, double units) =>
+        _run.Network.Raise(new CaravanTaken(_run.Network.Hour, road.Item2, caravan.Trip, caravan.Source, by, units));
+
+    /// <summary>
     /// The roads of <paramref name="run"/>, raided by <paramref name="raids"/>.
     /// </summary>
     internal Roads(TradeRun run, RaidRun raids)
@@ -293,6 +333,7 @@ public sealed class Roads
         };
         party.Until = Walk(party.Legs, path, day + 1, party.PerDay);
         _parties.Add(party);
+        Sent(party);
         return party;
     }
 
@@ -318,6 +359,7 @@ public sealed class Roads
         party.Legs.AddRange(legs);
         party.Until = legs.Max(l => l.Day);
         _parties.Add(party);
+        Sent(party);
         return party;
     }
 
@@ -343,6 +385,7 @@ public sealed class Roads
         for (int d = day + 1; d <= day + days; d++) party.Legs.Add((d, road, 0));
         party.Until = day + days;
         _parties.Add(party);
+        Sent(party);
         return party;
     }
 
@@ -517,6 +560,7 @@ public sealed class Roads
         _caravans.Remove(trip);
         _run.Risk.Taken(road, day);
         _raids.CaravanTakenByCrime(caravan.Source, caravan.Buyers, units);
+        Lost(caravan, road, "crime", units);
         return caravan.Source;
     }
 
@@ -557,6 +601,7 @@ public sealed class Roads
             _caravans.Remove(caravan.Trip);
             _run.Risk.Taken(road, day);
             _raids.CaravanTaken(party, caravan.Source, caravan.Buyers, units);
+            Lost(caravan, road, party.Side, units);
             return;
         }
 

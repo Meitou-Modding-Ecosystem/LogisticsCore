@@ -5,7 +5,7 @@ using Meitou.Simulation;
 namespace Logistics.Core.Tests;
 
 /// <summary>
-/// The debug tools (docs/logistics-core.md "Debug tools"): the view the system publishes, the <c>lc</c> console text, the advance that runs whole
+/// The debug tools (docs/testing.md): the view the system publishes, the <c>lc</c> console text, the advance that runs whole
 /// days ahead of the world (saved), and the quartermaster's buying and selling at catalogue prices. Rebirth (slavers) digs iron and stone and sits
 /// at the origin; the Holy Farm grows grain and fibre 10,000 units east.
 /// </summary>

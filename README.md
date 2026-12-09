@@ -5,12 +5,14 @@ transports, which War Orchestration and its implementations build on (design: Me
 mod holds the node network: allowed owners, captures, the refused-flip penalty, events and the save ([docs/logistics-core.md](docs/logistics-core.md)),
 squad stock: every vanilla squad template priced in points and cats, the towns' resident squads as people with tiers
 ([docs/squad-stock.md](docs/squad-stock.md)), and the economy: goods at nodes, deposits, facilities with workers that raids can hit, wrecks and
-rebuilds ([docs/economy.md](docs/economy.md)).
+rebuilds ([docs/economy.md](docs/economy.md)), and the trade and war simulation on top: caravans, raids, minor factions, signature goods and
+crime ([docs/logistics-core.md](docs/logistics-core.md) "Simulation").
 It seeds nodes from every placed town ([docs/vanilla-nodes.md](docs/vanilla-nodes.md)); vanilla edge seeding finds which places the game's own
 roads join, and each trip's cost ([docs/vanilla-edges.md](docs/vanilla-edges.md)). The headless balance runner runs a network without the game
 ([docs/balance-runner.md](docs/balance-runner.md)).
 Owners: @aaallleeeccc and @TheIvoryDisaster. GPL-3.0-or-later.
 
+- Debug commands and settings for play-testing: [docs/testing.md](docs/testing.md).
 - Build and run locally with Visual Studio, VS Code or the terminal (this repo's engine or the installed launcher, deployed to the game): [docs/play.md](docs/play.md).
 - Setting up the repos on your machine: [docs/local-development.md](docs/local-development.md).
 - Instructing agents on a change that spans repos: [docs/agents-across-repos.md](docs/agents-across-repos.md).

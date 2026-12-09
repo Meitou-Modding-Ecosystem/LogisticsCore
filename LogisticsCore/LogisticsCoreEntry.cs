@@ -240,6 +240,12 @@ public sealed class LogisticsCoreEntry : IMod, ILogisticsApi, IModDependents
     public string? EstateParent(string nodeId) => _current?.Network.Economy.Setup.ParentOf(nodeId);
 
     /// <inheritdoc />
+    public IReadOnlyList<RoadCaravan> Caravans() => _current?.Policy?.Run.RoadCaravans() ?? [];
+
+    /// <inheritdoc />
+    public IReadOnlyList<RoadParty> Parties() => _current?.Policy?.Run.RoadParties() ?? [];
+
+    /// <inheritdoc />
     public void DependentFailed(string modId)
     {
         _rules.Remove(modId);

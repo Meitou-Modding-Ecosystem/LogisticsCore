@@ -3,7 +3,7 @@ using System.Numerics;
 namespace Logistics.Core;
 
 /// <summary>
-/// What the debug tools show (docs/logistics-core.md "Debug tools"): a copy of the network that the system makes after each step that changed it, so
+/// What the debug tools show (docs/testing.md): a copy of the network that the system makes after each step that changed it, so
 /// the console and the F10 rows read it on the host's thread while a tick runs.
 /// </summary>
 public sealed record DebugView(long Hour, long Ahead, IReadOnlyList<GoodType> Goods, IReadOnlyList<DebugNode> Nodes)

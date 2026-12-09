@@ -915,6 +915,27 @@ public sealed class TradeRun
     };
 
     /// <summary>
+    /// The caravans on the road today for dependents (<see cref="ILogisticsApi.Caravans"/>): each trip's sender, stops, guard, goods and road.
+    /// </summary>
+    public IReadOnlyList<RoadCaravan> RoadCaravans()
+    {
+        if (_raids is null) return [];
+
+        var goods = _transit
+            .GroupBy(t => t.Trip)
+            .ToDictionary(g => g.Key, g => (IReadOnlyDictionary<string, double>)g
+                .GroupBy(t => t.Good, StringComparer.Ordinal)
+                .ToDictionary(e => e.Key, e => e.Sum(t => t.Amount), StringComparer.Ordinal));
+        return [.. _raids.Roads.Caravans(_today).Select(c => new RoadCaravan(c.Trip, c.Source, _sent.FirstOrDefault(s => s.Trip.Id == c.Trip).From ?? "",
+            c.Stops, c.Guarded, c.Guard, goods.GetValueOrDefault(c.Trip) ?? new Dictionary<string, double>(), c.Road?.Item1, c.Road?.Item2))];
+    }
+
+    /// <summary>
+    /// The parties on the road today for dependents (<see cref="ILogisticsApi.Parties"/>).
+    /// </summary>
+    public IReadOnlyList<RoadParty> RoadParties() => _raids?.Roads.RoadParties(_today) ?? [];
+
+    /// <summary>
     /// Buys a contract against <paramref name="target"/> for the debug tools (<see cref="RaidRun.Contract"/>): a raid (<see cref="PartyKind.Contractor"/>),
     /// sabotage, a blockade or an assassination. Returns what was sent.
     /// </summary>
