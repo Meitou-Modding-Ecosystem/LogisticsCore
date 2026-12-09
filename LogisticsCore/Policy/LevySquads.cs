@@ -1,7 +1,7 @@
 using Logistics.Core;
 using Meitou.Simulation;
 
-namespace Logistics.Runner;
+namespace Logistics.Core.Policy;
 
 /// <summary>
 /// Each major's levy squads (docs/balance-runner.md "Squads"): <see cref="FreeSquads"/> free squads that cost nothing and come back

@@ -1,7 +1,7 @@
 using Logistics.Core;
 using Meitou.Simulation;
 
-namespace Logistics.Runner;
+namespace Logistics.Core.Policy;
 
 /// <summary>
 /// What a party on the road is out to do.

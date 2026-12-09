@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Text;
 using Logistics.Core;
 
-namespace Logistics.Runner;
+namespace Logistics.Core.Policy;
 
 /// <summary>
 /// Each major's goods over a whole run (<c>--balance</c>): what its deposits dug, what its facilities made, what it bought and sold to other

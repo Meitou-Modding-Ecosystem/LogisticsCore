@@ -1,7 +1,7 @@
 using System.Text;
 using Logistics.Core;
 
-namespace Logistics.Runner;
+namespace Logistics.Core.Policy;
 
 /// <summary>
 /// The signature goods in a trade run (docs/balance-runner.md "Signature goods"): each maker makes them on a 14-day cycle and holds at most one

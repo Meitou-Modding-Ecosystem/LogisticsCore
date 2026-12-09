@@ -1,6 +1,6 @@
 using Logistics.Core;
 
-namespace Logistics.Runner;
+namespace Logistics.Core.Policy;
 
 /// <summary>
 /// The 15-day review of each major's nodes (decided 2026-12-05): a node whose facilities have gone short of inputs while nothing at it was built

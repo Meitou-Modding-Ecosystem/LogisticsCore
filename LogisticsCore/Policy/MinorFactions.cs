@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Text;
 using Logistics.Core;
 
-namespace Logistics.Runner;
+namespace Logistics.Core.Policy;
 
 /// <summary>
 /// The minor factions in a trade run (docs/balance-runner.md "Minor treasury"): each keeps its goods at its capital as a treasury, turns part of

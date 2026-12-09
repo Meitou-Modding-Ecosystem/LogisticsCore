@@ -3,7 +3,7 @@ using System.Text;
 using Logistics.Core;
 using Meitou.Simulation;
 
-namespace Logistics.Runner;
+namespace Logistics.Core.Policy;
 
 /// <summary>
 /// How the player presses on one faction: presets of <see cref="PlayerActions"/>.
@@ -636,12 +636,40 @@ public sealed class RaidRun
         if (_run.Owner(town) is not { } faction || !_run.Majors.Contains(faction)) return 0;
 
         double strength = Strength(town, faction, _run.Levies.BandAt(town), factor, extra);
-        Func<string, double> price = g => _run.Price(town, g);
-        return BandTargets(faction, town)
-            .Where(n => _run.Minors?.At(n) is not null || Working(n).Any())
-            .Select(n => Roads.WinChance(strength, Defence(n)) * (Loot(n, price) + Bonus(faction, n, day, held: false)))
+        return BandValues(faction, town, day)
+            .Select(t => Roads.WinChance(strength, t.Defence) * t.Value)
             .DefaultIfEmpty(0)
             .Max();
+    }
+
+    /// <summary>
+    /// The day <see cref="_bandValues"/> holds.
+    /// </summary>
+    int _bandDay = -1;
+
+    /// <summary>
+    /// Each town's war band targets with their defence and worth (loot and bonus), as first priced today.
+    /// </summary>
+    readonly Dictionary<string, (double Defence, double Value)[]> _bandValues = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The targets a town's war band could raid, each with its defence and what a won raid is worth to the band's faction; priced once a day,
+    /// as signature goods' worth is (<see cref="Signatures.Worth"/>).
+    /// </summary>
+    (double Defence, double Value)[] BandValues(string faction, string town, int day)
+    {
+        if (_bandDay != day)
+        {
+            _bandDay = day;
+            _bandValues.Clear();
+        }
+
+        if (_bandValues.TryGetValue(town, out var values)) return values;
+
+        Func<string, double> price = g => _run.Price(town, g);
+        return _bandValues[town] = [.. BandTargets(faction, town)
+            .Where(n => _run.Minors?.At(n) is not null || Working(n).Any())
+            .Select(n => (Defence(n), Loot(n, price) + Bonus(faction, n, day, held: false)))];
     }
 
     /// <summary>

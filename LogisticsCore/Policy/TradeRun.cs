@@ -5,7 +5,7 @@ using Logistics.Edges;
 using Meitou.Data.Gameplay;
 using Meitou.Simulation;
 
-namespace Logistics.Runner;
+namespace Logistics.Core.Policy;
 
 /// <summary>
 /// The <c>economy --trade</c> run (docs/balance-runner.md "Economy with trade, building and squads"): the real map's economy under a stand-in for
@@ -355,7 +355,7 @@ public sealed class TradeRun
     /// A run of <paramref name="map"/> (loaded with <see cref="Rules"/>). <paramref name="calibrate"/> raises the majors' farm yields until their
     /// food covers 1.1 times what their stocked people eat (as the plan's stress tests did); otherwise the draft yields stand.
     /// </summary>
-    public TradeRun(StockReport.RealMap map, bool calibrate, bool stores) : this(map, calibrate, stores, false, null, RepeatHit.Wreck)
+    public TradeRun(PolicyMap map, bool calibrate, bool stores) : this(map, calibrate, stores, false, null, RepeatHit.Wreck)
     {
     }
 
@@ -363,7 +363,7 @@ public sealed class TradeRun
     /// A run as above with raids and shocks when <paramref name="raids"/> (<see cref="RaidRun"/>), and <paramref name="player"/> pressing on one
     /// faction; <paramref name="repeats"/> says what a node's repeat loss does.
     /// </summary>
-    public TradeRun(StockReport.RealMap map, bool calibrate, bool stores, bool raids, PlayerPlan? player, RepeatHit repeats)
+    public TradeRun(PolicyMap map, bool calibrate, bool stores, bool raids, PlayerPlan? player, RepeatHit repeats)
         : this(map, calibrate, stores, raids, player, repeats, 0)
     {
     }
@@ -371,7 +371,7 @@ public sealed class TradeRun
     /// <summary>
     /// As above, with the raids' dice rolled from <paramref name="seed"/> (0: the usual rolls), so a balance can be checked over several runs.
     /// </summary>
-    public TradeRun(StockReport.RealMap map, bool calibrate, bool stores, bool raids, PlayerPlan? player, RepeatHit repeats, ulong seed)
+    public TradeRun(PolicyMap map, bool calibrate, bool stores, bool raids, PlayerPlan? player, RepeatHit repeats, ulong seed)
     {
         _network = map.Network;
         Levies = new LevySquads(this);
