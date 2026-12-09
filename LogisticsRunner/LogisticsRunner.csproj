@@ -15,6 +15,11 @@
   <ItemGroup>
     <ProjectReference Include="$(MeitouEngineDir)src/Meitou.Simulation/Meitou.Simulation.csproj" />
     <ProjectReference Include="../LogisticsCore/LogisticsCore.csproj" />
+    <ProjectReference Include="../LogisticsEdges/LogisticsEdges.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="LogisticsCore.Tests" />
   </ItemGroup>
 
 </Project>

@@ -30,6 +30,7 @@ A `SquadType` has its template, faction, `Heads` (expected size), `PointsPerHead
   it wears, so SquadArena found they barely improve on stats and race (spread x1.56 against x1.67). A template with no member found gets a
   recruit's 270.
 - **Base tier**: the ladder tier nearest the value by ratio.
+- **Pricing a new squad**: [point-buy.md](point-buy.md) gives the formula, factor tables and the SquadArena runs behind them.
 - **A dependent's value** (`SetSquadValue`) overwrites any type, vanilla ones included; the last mod wins, and overwriting another mod's value is
   logged.
 
@@ -48,12 +49,44 @@ Bandits on Meitou 0.26.3 (6 heads, 357 a head), so **1 Dust Bandit = 93 cats** (
 
 - A person's worth is their type's points per head scaled by their tier's factor over the type's base tier's: a Mercenary (357, a recruit by
   the ladder) promoted to veteran is worth 893. Hire price = worth x 0.93 cats.
-- Maintenance is reported per node (`StockSummary.MaintenanceCatsPerWeek`) before the faction factor; Logistics Core charges nothing until goods
-  exist (LogisticsCore #47). Food upkeep is by heads and comes with goods too.
+- Maintenance is reported per node (`StockSummary.MaintenanceCatsPerWeek`) before the faction factor; Logistics Core charges nothing. Drink and
+  food upkeep by heads are not charged yet either: goods exist ([economy.md](economy.md)) but people don't eat them before Logistics Core 0.3.
+
+## Roles
+
+Squads are balanced on SquadArena points, not on vanilla templates (`SquadRoles`). Every producing faction (one holding a deposit) gets one
+type per town role, every other faction holding a node one per bandit role, id `role:<faction>:<Role>`, source `Role`, points per head =
+points / heads. Its template is the faction's strongest vanilla template by points per head (the weakest for workers).
+
+Each role also has the stats (every combat stat, athletics and strength) and kit that make a squad of Greenlanders worth its points on the
+SquadArena fit (SquadArena results/lcv-values: per head in a 5-man squad stats 10 177, 20 270, 30 507, 50 1,158, 70 2,233; value grows as
+heads^1.30; at stats 10 to 20 light armour x0.85 and no armour with Rusted Junk x0.67 against medium). Roles cheaper than any ladder squad
+are the vanilla Dust Bandit fighter (stats 15, junk blades, rags), measured at 121 points a head in its squad of 10.7. The weak caravan's
+runners alone have athletics 76 (`RoleSpec.Athletics`), so a full load runs 18 mph; athletics doesn't change arena points.
+
+| Role | Points | Heads | Stats | Kit |
+| --- | --- | --- | --- | --- |
+| `GuardedCaravan` | 2,000 | 8 | 15 | medium |
+| `WeakCaravan` | 800 | 3 | 26 (athletics 76) | light |
+| `CityGuard` | 2,000 | 8 | 15 | medium |
+| `LeaderRetinue` | 3,000 | 6 | 29 | medium |
+| `CityWatch` | 1,500 | 12 | 15 | Dust Bandit |
+| `EdgePatrol` | 1,200 | 5 | 17 | medium |
+| `CityRaiders` | 1,000 | 6 | 11 | light |
+| `Assassins` | 1,000 | 3 | 30 | light |
+| `Workers` | 200 | 2 | 15 | Dust Bandit |
+| `BanditRaiders` | 1,200 | 8 | 12 | no armour, Rusted Junk |
+| `DesperateRaiders` | 800 | 8 | 15 | Dust Bandit |
+| `Warlords` | 1,800 | 6 | 21 | medium |
 
 ## Garrisons
 
-Each ownable node with a holder starts a new world with its town's resident table (`ResidentHomes.Entries`: the faction's `residents` unless
+A producing faction's node is defended by its strategic value (`Defences`), never by its vanilla residents: value = facility slots + 2 per
+deposit at the node and its estates. It starts with city guard and city watch squads worth value x 1,000 points (half each, the nearest whole
+number of squads, at least one of each), one edge patrol, one workers squad per starting facility and, unless it is an estate, one leader
+retinue.
+
+Every other ownable node with a holder starts with its town's resident table (`ResidentHomes.Entries`: the faction's `residents` unless
 `residents override`, then the town's; v0 squads per template). Roaming squads are not stocked: their v0 is a pool weight, not a count (800 for
 the slavers' caravans). World-state gates are not tested. Each person fights for the type's faction, else the node's holder.
 
@@ -77,5 +110,5 @@ Each answers a `StockResult` (`Done`, `UnknownNode`, `UnknownSquadType`, `Unknow
 `FindSquadType(id)`, `People(node)`, `Person(id)`, `Stock(node)` (ready and knocked out, points, cats, maintenance, counts by type and tier).
 A capture leaves the stock where it is: the war layer decides what happens to the old holder's people.
 
-The stock enters the state hash and the save (schema 2: each node's people, the next id). A saved person of a type the world lacks is dropped,
+The stock enters the state hash and the save (schema 2 and later: each node's people, the next id). A saved person of a type the world lacks is dropped,
 logged; a saved node the world lacks keeps its people verbatim.
