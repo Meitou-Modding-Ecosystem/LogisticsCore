@@ -85,11 +85,55 @@ is logged and dropped for that world.
 One system, `logistics.core/network`, after the population (`SystemAnchor.AfterPart(StandardParts.Population)`). `IWorldReady` sets its clock to
 the world's game hour; each slow-world step moves the clock to the whole game hour (ending penalties, recovering knocked-out people, running the
 economy's hours and days) and delivers the queued events. Its state (clock, every node's owner, state and penalty, the squad stock, the economy,
-the queued events) enters `World.StateHash` (`IStateHashed`).
+the queued events) enters `World.StateHash` (`IStateHashed`). The clock it steps to is the world's hour plus `Ahead`, the hours the debug
+tools ran the economy ahead.
+
+## Debug tools
+
+For play-testing. Insert (or Ctrl+`) opens the dev console; F10 opens the debug menu. Both read a copy of the network that the system makes
+each new game hour and after each debug command, so they are cheap and safe while the game runs.
+
+| Console | F10 row | Does |
+| --- | --- | --- |
+| `lc nodes [faction]` | | every node (or one faction's): holder, state, food, weapons and armour in stock, facilities working, people ready |
+| `lc node [name]` | Logistics: node status | one node: holder and factor, slots, stock and its worth, deposits, each facility, people. No name: the node nearest the camera |
+| `lc faction <name>` | | a faction's nodes, the summed stock of the nodes that keep their own, facilities, people |
+| `lc goods` | | every good, its tier and price |
+| `lc day [days]` | Logistics: advance days | runs 1 to 30 whole days of the economy at once, also while paused |
+| `lc buy <good> <units> [node]` | Logistics: buy | the first selected character buys whole items out of the node's stock |
+| `lc sell <good> <units> [node]` | Logistics: sell | the first selected character sells carried items (grids only, never worn) into the node's stock |
+
+- Names: a node or good by id or name, or a unique part of it (`lc node squin`, `lc buy weap 2`); a faction by id or the start of its name.
+- `lc day` keeps the economy that many days ahead of the world's clock (saved as `ahead`); the economy then goes on hour by hour from there.
+- The quartermaster pays and charges the good's catalogue price (`lc goods`) in the player's cats. A buy rounds to whole items and refuses when
+  the node holds too little or the cats are short; what does not fit the inventory drops at the character's feet. A sale takes items that
+  count as the good (`GoodForItem`). Items handed out: Bread (1.5 food each), Katana (weapons), Mercenary Leather Armour (armour), and the
+  first item the game has for each other good (Iron Plates, Leather, Raw Iron, ...). Meat has none: raw meat items count as food.
+- Results show as game messages ("Logistics: Bought 10 x Iron Plates (10 plating) from Admag for 300 cats.").
+
+Sample (base game, a new world, after `lc day 3`; the faction reply shortened):
+
+```text
+> lc node admag
+Day 13, hour 0 (economy 3 days ahead of the world).
+Admag (town:43-rebirth-INGAME): Ownable, Standing, held by Shek Kingdom (factor 1.00). Slots 2/3.
+Stock: plating 12, stone 12 (worth 396 cats).
+Deposits: iron 4/day, stone 4/day.
+Facilities:
+  #70 refinery: Working, workers 2/2, made 4 today
+  #71 mill: Working, workers 2/2, made 0 today
+People: 55 ready, 0 knocked out, 11,600 points.
+> lc faction shek
+Shek Kingdom: 7 nodes, factor 1.00.
+Stock: food 135, meat 99, drink 48, plating 24, fabric 18, stone 12, grain 12 (worth 4,308 cats).
+```
+
+The mill makes nothing there: it needs copper, and the mod has no caravans yet (trade, raids, minors and signature goods run only in the
+[balance runner](balance-runner.md)).
 
 ## Save
 
-An `IModSaveData` sidecar, JSON: `schema` (3), `hour`, `nextPerson`, `nextFacility`, `lastDay`, `nodes` (`id`, `owner`, `state`,
+An `IModSaveData` sidecar, JSON: `schema` (3), `hour`, `ahead` (debug tools; 0 when absent), `nextPerson`, `nextFacility`, `lastDay`, `nodes` (`id`, `owner`, `state`,
 `penaltyUntil`, `people`: `id`, `type`, `faction`, `tier`, `recoversAt`; `goods`: good id to amount; `facilities`: `id`, `type`, `state`,
 `readyAt`, `convertingTo`, `neglected`, `madeToday`, `workers`: `outUntil`, `dead`) and the queued `events`. Deposits are not saved: they come
 from the seeding each load.

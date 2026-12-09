@@ -302,6 +302,25 @@ public sealed class LogisticsNetwork
     /// </summary>
     internal void SetHour(long hour) => Hour = hour;
 
+    /// <summary>
+    /// Hours the debug tools moved the network ahead of the world's clock (<see cref="AdvanceDays"/>); the system steps to the world's hour plus
+    /// this. Saved.
+    /// </summary>
+    public long Ahead { get; internal set; }
+
+    /// <summary>
+    /// Runs <paramref name="days"/> whole days at once (the debug tools' "advance"), a day at a time so every day produces, and keeps the network
+    /// that far ahead of the world's clock (<see cref="Ahead"/>).
+    /// </summary>
+    public void AdvanceDays(int days)
+    {
+        for (int d = 0; d < days; d++)
+        {
+            Ahead += 24;
+            AdvanceTo(Hour + 24);
+        }
+    }
+
     #endregion
 
     #region Hash
@@ -313,6 +332,7 @@ public sealed class LogisticsNetwork
     public void Hash(ref StateHasher hasher)
     {
         hasher.Add(Hour);
+        hasher.Add(Ahead);
         foreach (var node in _nodes.Values)
         {
             hasher.Add(Rng.StableHash(node.Seed.Id));

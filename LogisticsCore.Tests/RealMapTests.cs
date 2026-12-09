@@ -495,4 +495,25 @@ public class RealMapTests
         Assert.Equal(EconomyCatalog.Id("armour"), setup.ItemGoodOf(map.Db.OfType(Meitou.Data.Fcs.FcsRecordType.Armour).First().StringId)!.Good);
         Assert.Null(setup.ItemGoodOf("581-gamedata.base")); // Hacksaw
     }
+
+    [Fact]
+    public void The_debug_tools_name_every_town_and_faction_and_the_quartermaster_has_an_item_for_every_good_but_meat()
+    {
+        var install = GameInstall.Locate();
+        Assert.SkipWhen(install is null, "No Kenshi install.");
+
+        var map = StockReport.Load(install!, mods: false, _ => { });
+        var debug = LogisticsCoreEntry.DebugFor(map.Data, map.Network);
+        var system = new LogisticsSystem(map.Network, new Subscriptions().ForWorld(_ => { }), _ => { }, debug);
+        system.Step(240);
+        var admag = system.View!.Node("Admag", System.Numerics.Vector3.Zero)!;
+
+        Assert.Equal(["meat"], map.Network.Economy.Catalog.Goods.Where(g => !debug.Items.ContainsKey(g.Id)).Select(g => g.Name));
+        Assert.Equal(("Wheatstraw", "Bread", "Katana"),
+            (debug.Items[EconomyCatalog.Id("grain")].Name, debug.Items[EconomyCatalog.Food].Name, debug.Items[EconomyCatalog.Id("weapons")].Name));
+        Assert.Equal("Shek Kingdom", admag.OwnerName);
+        Assert.Same(admag, system.View.Nearest(admag.Position!.Value + new System.Numerics.Vector3(100, 0, 100)));
+        Assert.Contains("Admag", LogisticsDebug.Run(system.View, ["nodes", "shek"], [], default, 0, _ => { }));
+        Assert.NotNull(debug.Make!(debug.Items[EconomyCatalog.Food].Record, 3));
+    }
 }

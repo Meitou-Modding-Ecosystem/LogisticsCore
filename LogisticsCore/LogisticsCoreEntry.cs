@@ -65,13 +65,30 @@ public sealed class LogisticsCoreEntry : IMod, ILogisticsApi, IModDependents
         _log = context.Log;
         context.AddSettings(Settings);
         context.AddSystem("network", Build, SystemAnchor.AfterPart(StandardParts.Population));
+        LogisticsDebug.Register(context, () => _current?.View);
     }
 
     /// <summary>
     /// A world's system: registration closes, the vanilla towns are seeded with the dependents' owner changes, the squad stock with the vanilla
     /// garrisons and the dependents' squad registrations, and the economy with the vanilla deposits and the dependents' economy registrations.
     /// </summary>
-    LogisticsSystem Build(SystemBuildContext context) => Build(NetworkFor(context.Data));
+    LogisticsSystem Build(SystemBuildContext context)
+    {
+        var network = NetworkFor(context.Data);
+        return Build(network, DebugFor(context.Data, network));
+    }
+
+    /// <summary>
+    /// What the debug tools take from a world's data: factions' record names, the vanilla towns' places, the quartermaster's items and the
+    /// world's item factory.
+    /// </summary>
+    internal static DebugSetup DebugFor(PopulationData data, LogisticsNetwork network)
+    {
+        var positions = VanillaNodes.Build(data).ToDictionary(n => n.Id, n => n.Position, StringComparer.Ordinal);
+        var items = Quartermaster.Items(data.Db, network.Economy.Setup.Items ?? new Dictionary<string, ItemGood>());
+        return new DebugSetup(id => data.Db.Find(id)?.Name is { Length: > 0 } name ? name : id, positions, items,
+            (record, quantity) => data.Items.Create(record, quantity));
+    }
 
     /// <summary>
     /// The network of a world's population data, at its first hour unknown (0) until the system's first step.
@@ -105,13 +122,13 @@ public sealed class LogisticsCoreEntry : IMod, ILogisticsApi, IModDependents
     /// <summary>
     /// The system of <paramref name="network"/>, which becomes the running world's (also how the tests and the runner build one).
     /// </summary>
-    internal LogisticsSystem Build(LogisticsNetwork network)
+    internal LogisticsSystem Build(LogisticsNetwork network, DebugSetup? debug = null)
     {
         _rules.Freeze();
         _squadRules.Freeze();
         _economyRules.Freeze();
         _subscriptions.Freeze();
-        _current = new LogisticsSystem(network, _subscriptions.ForWorld(_log), _log);
+        _current = new LogisticsSystem(network, _subscriptions.ForWorld(_log), _log, debug);
         return _current;
     }
 

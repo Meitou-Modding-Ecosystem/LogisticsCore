@@ -4,9 +4,9 @@ using System.Text.Json.Nodes;
 namespace Logistics.Core;
 
 /// <summary>
-/// The network's save sidecar (docs/logistics-core.md "Save"): JSON with a schema version, the clock, each node's holder, state, penalty,
-/// stocked people, goods and facilities, the next person and facility ids, the economy's last day, and the queued events. A saved node the world
-/// lacks (its mod is gone) is kept verbatim, people and facilities included, and written again; a saved holder that is no longer allowed (the
+/// The network's save sidecar (docs/logistics-core.md "Save"): JSON with a schema version, the clock (and how far the debug tools ran it ahead),
+/// each node's holder, state, penalty, stocked people, goods and facilities, the next person and facility ids, the economy's last day, and the
+/// queued events. A saved node the world lacks (its mod is gone) is kept verbatim, people and facilities included, and written again; a saved holder that is no longer allowed (the
 /// dependent that allowed it is gone) reverts to the node's seeded holder, logged. A schema 1 save (before squad stock)
 /// keeps the stock as seeded; a schema 1 or 2 save (before the economy) keeps the economy as seeded.
 /// </summary>
@@ -37,6 +37,7 @@ public static class NetworkSave
         {
             ["schema"] = Schema,
             ["hour"] = network.Hour,
+            ["ahead"] = network.Ahead,
             ["nextPerson"] = network.Squads.NextId,
             ["nextFacility"] = network.Economy.NextFacilityId,
             ["lastDay"] = network.Economy.LastDay,
@@ -103,6 +104,7 @@ public static class NetworkSave
         }
 
         network.SetHour(root["hour"]?.GetValue<long>() ?? network.Hour);
+        network.Ahead = root["ahead"]?.GetValue<long>() ?? 0;
         bool hasStock = schema >= 2, hasEconomy = schema >= 3;
         if (hasStock) network.Squads.Clear(root["nextPerson"]?.GetValue<long>() ?? 1);
         if (hasEconomy) network.Economy.Clear(root["nextFacility"]?.GetValue<long>() ?? 1, root["lastDay"]?.GetValue<long>() ?? network.Hour / 24);
