@@ -1,0 +1,35 @@
+# Publishes Logistics Core from beta as GitHub prereleases for dependents (War Orchestration) to lock and test against:
+# logistics-core-<version>-beta.<commit> per framework change (never moved) and rolling logistics-core-beta (LogisticsCore-beta.zip). The zip keeps
+# the exported contract (LogisticsCore.Contracts.dll, listed in meitou.json) and the private LogisticsSeed.dll. Packaging: GutenStructure
+# package-meitou-mod.yml, pinned to a commit that keeps manifest and private assemblies.
+name: Logistics Core beta
+
+on:
+  push:
+    branches: [beta]
+    paths:
+      - LogisticsCore/**
+      - LogisticsCore.Contracts/**
+      - LogisticsSeed/**
+      - engine
+      - Directory.Build.props
+      - Directory.Build.rsp
+      - .github/workflows/logistics-core-beta.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  logistics-core:
+    if: github.ref == 'refs/heads/beta'
+    permissions:
+      contents: write
+    uses: TheIvoryDisaster/GutenStructure/.github/workflows/package-meitou-mod.yml@e679d059aac48f25b813b90a1598106e7184c6cf
+    with:
+      mod-folder: LogisticsCore
+      slug: logistics-core
+      channel: beta
+      test-project: LogisticsCore.Tests
+      private-assemblies: LogisticsSeed.dll
+      empty-data-mod: true
