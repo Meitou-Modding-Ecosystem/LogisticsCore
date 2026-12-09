@@ -16,6 +16,10 @@ A breaking change to `LogisticsCore.Contracts` is a major version bump (a minor 
 
 ## Using Logistics Core
 
+Each merge into `beta` that changes the mod publishes prerelease `logistics-core-<version>-beta.<commit>` and rolling `logistics-core-beta`
+(`.github/workflows/logistics-core-beta.yml`); the zip holds the three assemblies above. A dependent locks one in its `meitou.lock.json`
+([framework lock](https://github.com/TheIvoryDisaster/GutenStructure/blob/beta/docs/framework-lock.md)), which references the exported ones.
+
 ```csharp
 // meitou.json: "dependencies": { "logistics.core": ">=0.2.0 <0.3.0" }; reference LogisticsCore.Contracts with Private="false".
 public void Initialize(ModContext c)
