@@ -115,6 +115,13 @@ public sealed class LevySquads
     }
 
     /// <summary>
+    /// The squads with people now, for the debug tools.
+    /// </summary>
+    internal IReadOnlyList<DebugSquad> View() => [.. _squads
+        .Where(s => s.People.Count > 0)
+        .Select(s => new DebugSquad(s.Faction, s.Node, s.Role?.ToString(), s.Free, s.Shoddy, s.People.Count))];
+
+    /// <summary>
     /// A faction's standing paid squads that pay gear, in the order raised: the k-th pays k weapons and k armour a week.
     /// </summary>
     List<Squad> GearPaid(string faction) => [.. _squads.Where(s => s.Faction == faction && !s.Free && !s.Shoddy && s.People.Count > 0)];

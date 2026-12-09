@@ -643,6 +643,16 @@ public sealed class RaidRun
     }
 
     /// <summary>
+    /// The raids of the last <see cref="RaidMemoryDays"/> days by node, for the debug tools.
+    /// </summary>
+    internal IReadOnlyList<DebugRaid> RaidView(int day) =>
+        [.. _raidLog
+            .OrderBy(e => e.Key, StringComparer.Ordinal)
+            .SelectMany(e => e.Value
+                .Where(r => r.Day > day - RaidMemoryDays)
+                .Select(r => new DebugRaid(e.Key, r.Day, r.Points, _lostAt.GetValueOrDefault(e.Key, int.MinValue) == r.Day)))];
+
+    /// <summary>
     /// The day <see cref="_bandValues"/> holds.
     /// </summary>
     int _bandDay = -1;
@@ -733,7 +743,8 @@ public sealed class RaidRun
     {
         string side = _run.Network.Node(raider)!.Owner!;
         double strength = Roads.HiredStrength(side, PartyKind.Raider);
-        var majors = _run.MajorNodes().Where(n => victims.Contains(_run.Name(_run.Owner(n)!)));
+        var majors = _run.MajorNodes().Where(n => _run.Hostility is { } hostile ? hostile(_run.Owner(raider)!, _run.Owner(n)!)
+            : victims.Contains(_run.Name(_run.Owner(n)!)));
         var targets = majors.Concat(MinorPrey(side)).Where(n => _run.RoadDays(raider, n) <= MinorRange);
         if (BestLoot(targets, strength, CataloguePrice, Roll(raider, day, 9)) is not { } target) return;
 
@@ -794,8 +805,8 @@ public sealed class RaidRun
     /// <summary>
     /// Whether a minor faction preys on a major (it raids its towns and caravans).
     /// </summary>
-    internal bool Preys(string minor, string major) =>
-        Raiders.TryGetValue(_run.Name(minor), out var victims) && victims.Contains(_run.Name(major));
+    internal bool Preys(string minor, string major) => _run.Hostility is { } hostile ? hostile(minor, major)
+        : Raiders.TryGetValue(_run.Name(minor), out var victims) && victims.Contains(_run.Name(major));
 
     /// <summary>
     /// Wild beasts or roaming bandits may raid a working node.

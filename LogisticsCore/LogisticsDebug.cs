@@ -36,6 +36,10 @@ public static class LogisticsDebug
         lc day [days]               run 1 (or up to 30) days of the economy at once
         lc buy <good> <units> [node]   the selected character buys from the node's stock at the good's price
         lc sell <good> <units> [node]  the selected character sells carried items into the node's stock
+        lc trade [node]             caravans on the road (to or from the node): where they left, each drop, its day
+        lc raids [node]             raids of the last weeks, parties on the road (bands, raiders, patrols)
+        lc minors                   minor factions: capital, food, treasury, squads
+        lc squads [faction]         majors' levy and defence squads
         """;
 
     /// <summary>
@@ -43,7 +47,7 @@ public static class LogisticsDebug
     /// </summary>
     public static void Register(ModContext context, Func<DebugView?> view)
     {
-        context.AddConsoleCommand(Command, "lc <nodes|node|faction|goods|day|buy|sell> ...", "Logistics Core: economy status, advance days, quartermaster",
+        context.AddConsoleCommand(Command, "lc <nodes|node|faction|goods|day|buy|sell|trade|raids|minors|squads> ...", "Logistics Core: economy status, advance days, quartermaster",
             c => Run(view(), c.Arguments, c.Selected, c.Target, c.Tick, c.Enqueue));
         context.AddDebugCommand("Logistics: node status (name; empty = nearest)", c => Status(view(), c.Field, c.Target), hasField: true);
         context.AddDebugCommand("Logistics: advance days (number; empty = 1)",
@@ -82,9 +86,18 @@ public static class LogisticsDebug
             "day" or "days" => Advance(rest, tick, enqueue),
             "buy" => Trade(view, rest, buy: true, selected, target, tick, enqueue),
             "sell" => Trade(view, rest, buy: false, selected, target, tick, enqueue),
+            "trade" or "caravans" => PolicyText.Caravans(view, Joined(rest), target),
+            "raids" => PolicyText.Raids(view, Joined(rest), target),
+            "minors" => PolicyText.Minors(view),
+            "squads" => PolicyText.Squads(view, Joined(rest)),
             _ => Help,
         };
     }
+
+    /// <summary>
+    /// The words after the command as one text; null when none.
+    /// </summary>
+    static string? Joined(IReadOnlyList<string> rest) => rest.Count == 0 ? null : string.Join(' ', rest);
 
     /// <summary>
     /// The F10 status line of one node.
@@ -224,7 +237,7 @@ public static class LogisticsDebug
     /// <summary>
     /// The day and hour, and how far the debug advance ran ahead of the world.
     /// </summary>
-    static string Clock(DebugView view) =>
+    internal static string Clock(DebugView view) =>
         $"Day {view.Hour / 24}, hour {view.Hour % 24}" + (view.Ahead > 0 ? $" (economy {view.Ahead / 24} days ahead of the world)." : ".");
 
     /// <summary>
@@ -250,7 +263,7 @@ public static class LogisticsDebug
     /// <summary>
     /// A good's name.
     /// </summary>
-    static string GoodName(DebugView view, string id) => view.Goods.FirstOrDefault(g => g.Id == id)?.Name ?? id;
+    internal static string GoodName(DebugView view, string id) => view.Goods.FirstOrDefault(g => g.Id == id)?.Name ?? id;
 
     /// <summary>
     /// A node's name.
@@ -260,7 +273,7 @@ public static class LogisticsDebug
     /// <summary>
     /// <paramref name="text"/> cut to <paramref name="width"/> characters.
     /// </summary>
-    static string Cut(string text, int width) => text.Length <= width ? text : text[..(width - 1)] + "~";
+    internal static string Cut(string text, int width) => text.Length <= width ? text : text[..(width - 1)] + "~";
 
     #endregion
 }

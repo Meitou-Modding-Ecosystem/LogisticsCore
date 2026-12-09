@@ -175,10 +175,16 @@ public sealed class MinorFactions
     readonly Dictionary<string, Minor> _minors = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// The minors of <paramref name="run"/>'s map (every faction of <see cref="SignatureCatalog.MinorHostility"/> holding a node), each
-    /// starting with the food it wants at its capital and its free squads standing.
+    /// The minors now, for the debug tools.
     /// </summary>
-    public MinorFactions(TradeRun run)
+    internal IReadOnlyList<DebugMinor> View() => [.. _minors.Values.Select(m => new DebugMinor(m.Id, m.Name, m.Capital,
+        _run.Network.Economy.Amount(m.Capital, EconomyCatalog.Food), Treasury(m), m.Weak, m.Guard, m.Strong))];
+
+    /// <summary>
+    /// The minors of <paramref name="run"/>'s map (every faction of <see cref="SignatureCatalog.MinorHostility"/> holding a node), each
+    /// with its free squads standing; with <paramref name="stores"/> (a new game, not a load) it also starts with the food it wants at its capital.
+    /// </summary>
+    public MinorFactions(TradeRun run, bool stores)
     {
         _run = run;
         var nodes = run.Network.Nodes()
@@ -192,7 +198,7 @@ public sealed class MinorFactions
                 .ThenBy(n => n.Id, StringComparer.Ordinal)
                 .First().Id;
             _minors[g.Key] = new Minor { Id = g.Key, Name = run.Name(g.Key), Capital = capital, Weak = WeakHeads, Guard = StrongHeads };
-            run.Network.Economy.AddGoods(capital, EconomyCatalog.Food, Need);
+            if (stores) run.Network.Economy.AddGoods(capital, EconomyCatalog.Food, Need);
         }
     }
 

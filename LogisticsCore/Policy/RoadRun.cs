@@ -113,6 +113,7 @@ public sealed class Roads
 
     #region Parties
 
+
     /// <summary>
     /// One party on the road.
     /// </summary>
@@ -259,6 +260,12 @@ public sealed class Roads
     /// The last party id.
     /// </summary>
     long _lastParty;
+
+    /// <summary>
+    /// The parties on the road now, for the debug tools.
+    /// </summary>
+    internal IReadOnlyList<DebugParty> View() =>
+        [.. _parties.Where(p => p.Alive).Select(p => new DebugParty(p.Id, p.Kind, p.Side, p.Target, p.Strength, p.Home))];
 
     /// <summary>
     /// The roads of <paramref name="run"/>, raided by <paramref name="raids"/>.

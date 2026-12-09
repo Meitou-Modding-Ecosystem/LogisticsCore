@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using Meitou.Modding;
 using Meitou.Simulation;
 using Meitou.Simulation.Items;
+using Logistics.Core.Policy;
 
 namespace Logistics.Core;
 
@@ -10,8 +11,8 @@ namespace Logistics.Core;
 /// world's whole game hour (ending penalties) and delivers the queued events to the dependents' handlers. Hashed and saved. It applies the debug
 /// tools' commands, also while paused, and publishes their <see cref="DebugView"/>.
 /// </summary>
-public sealed class LogisticsSystem(LogisticsNetwork network, Subscriptions.Delivery delivery, Action<string> log, DebugSetup? debug = null)
-    : IWorldReady, IStateHashed, IModSaveData, IPausedCommandHandler
+public sealed class LogisticsSystem(LogisticsNetwork network, Subscriptions.Delivery delivery, Action<string> log, DebugSetup? debug = null,
+    Func<bool, TradeRun>? policy = null) : IWorldReady, IStateHashed, IModSaveData, IPausedCommandHandler
 {
     /// <summary>
     /// What the debug tools need from the world's data.
@@ -41,9 +42,15 @@ public sealed class LogisticsSystem(LogisticsNetwork network, Subscriptions.Deli
     /// <summary>
     /// Sets the clock to the world's hour before the first tick, so a capture in the first tick counts its penalty from the world's time.
     /// </summary>
-    public void Ready(World world, bool fromSave)
+    public void Ready(World world, bool fromSave) => Start(HourOf(world));
+
+    /// <summary>
+    /// Sets the clock to <paramref name="hour"/> (plus what the debug tools ran ahead), starts the trade policy and publishes the first view.
+    /// </summary>
+    public void Start(long hour)
     {
-        Network.AdvanceTo(HourOf(world) + Network.Ahead);
+        Network.AdvanceTo(hour + Network.Ahead);
+        StartPolicy();
         Publish();
     }
 
@@ -58,9 +65,38 @@ public sealed class LogisticsSystem(LogisticsNetwork network, Subscriptions.Deli
     {
         long before = Network.Hour;
         Network.AdvanceTo(hour + Network.Ahead);
+        bool stepped = Policy?.Busy(Network.Economy.LastDay) == true;
+        Policy?.Tick(Network.Economy.LastDay);
         Deliver();
-        if (Network.Hour != before || _view is null) Publish();
+        if (Network.Hour != before || stepped || _view is null) Publish();
     }
+
+    #region Policy
+
+    /// <summary>
+    /// The trade policy's driver, once the world is ready; null when the setting is off or no world data built one.
+    /// </summary>
+    public PolicyDriver? Policy { get; private set; }
+
+    /// <summary>
+    /// The policy's saved state, read before the world is ready.
+    /// </summary>
+    JsonObject? _savedPolicy;
+
+    /// <summary>
+    /// Starts the policy: from the save when it holds one, else fresh with the starting stores (a new game, or a save made without it).
+    /// </summary>
+    void StartPolicy()
+    {
+        if (policy is null || Policy is not null) return;
+
+        var run = policy(_savedPolicy is null);
+        Policy = new PolicyDriver(run, Network.Economy.LastDay);
+        if (_savedPolicy is not null) Policy.Read(_savedPolicy);
+        _savedPolicy = null;
+    }
+
+    #endregion
 
     /// <summary>
     /// Delivers the queued events.
@@ -108,7 +144,13 @@ public sealed class LogisticsSystem(LogisticsNetwork network, Subscriptions.Deli
     public string Advance(int days)
     {
         days = Math.Clamp(days, 1, LogisticsDebug.MaxDays);
-        Network.AdvanceDays(days);
+        Policy?.CatchUp(Network.Economy.LastDay);
+        for (int d = 0; d < days; d++)
+        {
+            Network.AdvanceDays(1);
+            Policy?.CatchUp(Network.Economy.LastDay);
+        }
+
         Deliver();
         Publish();
         return $"Logistics: ran {days} day{(days == 1 ? "" : "s")}; the economy is now {Network.Ahead / 24} days ahead of the world.";
@@ -194,16 +236,20 @@ public sealed class LogisticsSystem(LogisticsNetwork network, Subscriptions.Deli
     /// <summary>
     /// Makes and publishes a new view.
     /// </summary>
-    void Publish() => Volatile.Write(ref _view, DebugView.Of(Network, _debug.Names, _debug.Positions));
+    void Publish() => Volatile.Write(ref _view, DebugView.Of(Network, _debug.Names, _debug.Positions, Policy?.Run.View()));
 
     #endregion
 
     /// <inheritdoc />
-    public void Hash(ref StateHasher hasher) => Network.Hash(ref hasher);
+    public void Hash(ref StateHasher hasher)
+    {
+        Network.Hash(ref hasher);
+        if (Policy is not null) hasher.Add(Rng.StableHash(Policy.Write().ToJsonString()));
+    }
 
     /// <inheritdoc />
-    public void Write(Stream stream) => NetworkSave.Write(Network, _kept, stream);
+    public void Write(Stream stream) => NetworkSave.Write(Network, _kept, stream, Policy?.Write() ?? _savedPolicy);
 
     /// <inheritdoc />
-    public void Read(Stream stream) => _kept = NetworkSave.Read(Network, stream, log);
+    public void Read(Stream stream) => _kept = NetworkSave.Read(Network, stream, log, out _savedPolicy);
 }

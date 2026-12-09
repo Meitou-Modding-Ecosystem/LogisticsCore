@@ -9,16 +9,38 @@ namespace Logistics.Core;
 public sealed record DebugView(long Hour, long Ahead, IReadOnlyList<GoodType> Goods, IReadOnlyList<DebugNode> Nodes)
 {
     /// <summary>
+    /// The trade policy's copy, when the policy runs.
+    /// </summary>
+    public Policy.PolicyView? Policy { get; init; }
+
+    /// <summary>
+    /// A faction's shown name by its id.
+    /// </summary>
+    public Func<string, string> FactionName { get; init; } = id => id;
+
+    /// <summary>
     /// The view of <paramref name="network"/> now; <paramref name="names"/> gives a faction's shown name, <paramref name="positions"/> a node's place.
     /// </summary>
-    public static DebugView Of(LogisticsNetwork network, Func<string, string> names, IReadOnlyDictionary<string, Vector3> positions)
+    public static DebugView Of(LogisticsNetwork network, Func<string, string> names, IReadOnlyDictionary<string, Vector3> positions) =>
+        Of(network, names, positions, null);
+
+    /// <summary>
+    /// The view as above, with the trade policy's copy <paramref name="policy"/>.
+    /// </summary>
+    public static DebugView Of(LogisticsNetwork network, Func<string, string> names, IReadOnlyDictionary<string, Vector3> positions,
+        Policy.PolicyView? policy)
     {
         var economy = network.Economy;
         var nodes = network.Nodes()
             .Select(n => NodeOf(network, economy, n, names, positions))
             .ToList();
-        return new DebugView(network.Hour, network.Ahead, [.. economy.Catalog.Goods], nodes);
+        return new DebugView(network.Hour, network.Ahead, [.. economy.Catalog.Goods], nodes) { Policy = policy, FactionName = names };
     }
+
+    /// <summary>
+    /// A node's name by its id (the id when unknown).
+    /// </summary>
+    public string NodeName(string id) => Nodes.FirstOrDefault(n => n.Info.Id == id)?.Info.Name ?? id;
 
     /// <summary>
     /// One node's copy.
