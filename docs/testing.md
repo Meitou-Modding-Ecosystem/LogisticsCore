@@ -72,4 +72,23 @@ Shek Kingdom: 7 nodes, factor 1.00.
 Stock: food 135, meat 99, drink 48, plating 24, fabric 18, stone 12, grain 12 (worth 4,308 cats).
 ```
 
+## In the world (War Orchestration)
+
+Without War Orchestration the stock is a ledger only: fighting a town's own residents does not change it. With War Orchestration 0.4.1 or
+later, at a node held by a producing faction (one holding a deposit):
+
+- Its ledger defenders (guard, watch, edge patrol) are fielded when the town loads, and their knockouts and deaths reach the stock as they
+  happen (`lc node` shows them on the next hour).
+- The town's own guard members stand down (police count as the watch; leaders, the jail, the bounty board, shops, uniques and squads at work
+  stay), and the barracks' storage boxes are filled from the node's weapons and armour. Both need an engine with MeitouClientSandbox PRs
+  226 and 227 until upstream releases them; on another build War Orchestration logs it once and leaves the town's guards.
+- The settings and what stands down: War Orchestration `docs/war-orchestration.md`.
+
+| To see | Do |
+| --- | --- |
+| an assault wearing a town down | `lc node <town>`, fight its defenders, `lc node <town>` again: fewer ready, more knocked out, fewer points |
+| the town's guards replaced | load the town, look in the log for `<town>: N town guards stood down` |
+| looting a barracks draining the town | `lc node <town>`, empty its barracks' boxes, wait for the refill (`barracks of ... filled from stock` in the log), `lc node <town>`: less weapons and armour |
+| softening a town before an assault | `lc contract raid <town>`, `lc day 3`, `lc raids <town>`; `lc buy food <units> <town>` leaves it nothing to raise defenders with |
+
 Balance and determinism runs without the game: [balance-runner.md](balance-runner.md).
