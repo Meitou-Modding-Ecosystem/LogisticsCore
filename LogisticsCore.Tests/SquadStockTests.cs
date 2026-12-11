@@ -218,6 +218,23 @@ public class SquadStockTests
     }
 
     [Fact]
+    public void A_node_lists_its_people_by_id_whatever_order_they_came_and_went_in()
+    {
+        var squads = Network().Squads;
+        squads.Move(9, Hub);
+        squads.Move(2, Hub);
+        squads.Move(9, Stack);
+        squads.Move(5, Hub);
+        squads.Kill(3);
+        squads.Add(Hub, Bandits, 1);
+
+        Assert.Equal([2L, 5L, 13L], squads.People(Hub).Select(p => p.Id));
+        Assert.Equal([1L, 4L, 6L, 7L, 8L, 9L, 10L, 11L, 12L], squads.People(Stack).Select(p => p.Id));
+        Assert.Equal((9, 3), (squads.Summary(Stack)!.Ready, squads.Summary(Hub)!.Ready));
+        Assert.Empty(squads.People("town:missing"));
+    }
+
+    [Fact]
     public void A_promotion_raises_worth_and_maintenance_and_is_an_event()
     {
         var network = Network();

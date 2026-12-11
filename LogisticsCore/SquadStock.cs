@@ -16,6 +16,11 @@ public sealed class SquadStock
     readonly SortedDictionary<long, Person> _people = [];
 
     /// <summary>
+    /// Each node's stocked people by id: <see cref="_people"/> sorted by where they are, so asking for one node does not walk the world.
+    /// </summary>
+    readonly Dictionary<string, SortedDictionary<long, Person>> _byNode = new(StringComparer.Ordinal);
+
+    /// <summary>
     /// The network the stock belongs to (nodes, holders, clock, events).
     /// </summary>
     readonly LogisticsNetwork _network;
@@ -89,7 +94,35 @@ public sealed class SquadStock
     /// <summary>
     /// The people at <paramref name="nodeId"/>, by id.
     /// </summary>
-    public IReadOnlyList<StockedPerson> People(string nodeId) => [.. _people.Values.Where(p => p.Node == nodeId).Select(p => p.Info())];
+    public IReadOnlyList<StockedPerson> People(string nodeId) => [.. At(nodeId).Select(p => p.Info())];
+
+    /// <summary>
+    /// The people at <paramref name="nodeId"/> as the stock keeps them, by id.
+    /// </summary>
+    IReadOnlyCollection<Person> At(string nodeId) => _byNode.TryGetValue(nodeId, out var here) ? here.Values : [];
+
+    /// <summary>
+    /// Puts a person in the stock at their node.
+    /// </summary>
+    void Insert(Person p)
+    {
+        _people.Add(p.Id, p);
+        Arrive(p);
+    }
+
+    /// <summary>
+    /// Lists a person at the node they are at.
+    /// </summary>
+    void Arrive(Person p)
+    {
+        if (!_byNode.TryGetValue(p.Node, out var here)) _byNode[p.Node] = here = [];
+        here.Add(p.Id, p);
+    }
+
+    /// <summary>
+    /// Takes a person off the list of the node they are at.
+    /// </summary>
+    void Leave(Person p) => _byNode[p.Node].Remove(p.Id);
 
     /// <summary>
     /// The person with <paramref name="id"/>; null when there is none.
@@ -103,7 +136,7 @@ public sealed class SquadStock
     {
         if (_network.Node(nodeId) is null) return null;
 
-        var here = _people.Values.Where(p => p.Node == nodeId).ToList();
+        var here = At(nodeId);
         var counts = here
             .GroupBy(p => (p.Type, p.Tier))
             .OrderBy(g => g.Key.Type, StringComparer.Ordinal)
@@ -150,7 +183,7 @@ public sealed class SquadStock
     long Stock(string node, string type, string? faction, Tier tier)
     {
         long id = NextId++;
-        _people.Add(id, new Person(id, node, type, faction, tier));
+        Insert(new Person(id, node, type, faction, tier));
         return id;
     }
 
@@ -195,6 +228,7 @@ public sealed class SquadStock
     {
         if (!_people.Remove(id, out var p)) return StockResult.UnknownPerson;
 
+        Leave(p);
         _network.Raise(new PersonDied(_network.Hour, p.Node, id, p.Type, p.Tier));
         return StockResult.Done;
     }
@@ -209,7 +243,9 @@ public sealed class SquadStock
         if (p.Node == toNodeId) return StockResult.NoChange;
 
         string from = p.Node;
+        Leave(p);
         p.Node = toNodeId;
+        Arrive(p);
         _network.Raise(new PersonMoved(_network.Hour, from, id, toNodeId));
         return StockResult.Done;
     }
@@ -252,6 +288,7 @@ public sealed class SquadStock
     internal void Clear(long nextId)
     {
         _people.Clear();
+        _byNode.Clear();
         NextId = Math.Max(1, nextId);
     }
 
@@ -262,7 +299,7 @@ public sealed class SquadStock
     {
         if (id < 1 || _people.ContainsKey(id)) return false;
 
-        _people.Add(id, new Person(id, node, type, faction, tier) { RecoversAt = recoversAt });
+        Insert(new Person(id, node, type, faction, tier) { RecoversAt = recoversAt });
         NextId = Math.Max(NextId, id + 1);
         return true;
     }
