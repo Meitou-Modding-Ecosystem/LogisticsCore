@@ -2,7 +2,7 @@
 
   <!--
     Vanilla node seeding for Logistics Core (Meitou-Modding-Ecosystem/RivalryCore#59, docs/vanilla-nodes.md): every placed town as a node with its
-    stable id, its owner and the owners the game's own town versions allow. A library, not a mod: the Logistics Core framework builds on it. Built
+    stable id, its owner and the owners the game's own town versions allow; and the vanilla squad types and garrisons (docs/squad-stock.md). A library, not a mod: the Logistics Core framework builds on it. Built
     against the game's assemblies.
   -->
 
@@ -15,6 +15,11 @@
     <ProjectReference Include="$(MeitouEngineDir)src/Meitou.Core/Meitou.Core.csproj" Private="false" />
     <ProjectReference Include="$(MeitouEngineDir)src/Meitou.Data/Meitou.Data.csproj" Private="false" />
     <ProjectReference Include="$(MeitouEngineDir)src/Meitou.Simulation/Meitou.Simulation.csproj" Private="false" />
+    <ProjectReference Include="../LogisticsCore.Contracts/LogisticsCore.Contracts.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="vanilla-squad-points.json" LogicalName="Logistics.Seed.vanilla-squad-points.json" />
   </ItemGroup>
 
 </Project>
