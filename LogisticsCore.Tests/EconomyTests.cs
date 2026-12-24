@@ -436,6 +436,25 @@ public class EconomyTests
         Assert.Equal(EconomyResult.NoChange, economy.AddGoods(Fort, G("food"), 0));
     }
 
+    /// <summary>
+    /// Catches a take of a good the node has none of, within the rounding allowance of nothing, throwing a KeyNotFoundException out of the stock.
+    /// </summary>
+    [Theory]
+    [InlineData(1e-9)]
+    [InlineData(1.0000000001e-9)]
+    [InlineData(2e-9)]
+    public void Taking_a_hair_of_a_good_the_node_lacks_never_throws(double amount)
+    {
+        var economy = Network().Economy;
+        economy.AddGoods(Farm, G("bmat"), 3);
+
+        Assert.Contains(economy.TakeGoods(Farm, G("food"), amount), (EconomyResult[])[EconomyResult.Done, EconomyResult.NotEnoughGoods]);
+        Assert.Contains(economy.TakeGoods(Fort, G("food"), amount), (EconomyResult[])[EconomyResult.Done, EconomyResult.NotEnoughGoods]);
+        Assert.Contains(economy.MoveGoods(Fort, Farm, G("food"), amount), (EconomyResult[])[EconomyResult.Done, EconomyResult.NotEnoughGoods]);
+        Assert.Equal(0, economy.Amount(Farm, G("food")), 6);
+        Assert.Equal(3, economy.Amount(Farm, G("bmat")));
+    }
+
     [Fact]
     public void Goods_facilities_workers_and_jobs_come_back_from_a_save_with_the_same_hash()
     {

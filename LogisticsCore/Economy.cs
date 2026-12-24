@@ -200,8 +200,11 @@ public sealed class Economy
     void Draw(string nodeId, string good, double amount)
     {
         nodeId = Home(nodeId);
-        var goods = _stock[nodeId];
-        double left = goods[good] - amount;
+
+        // A take within the rounding allowance of nothing passes the stock check with none of the good there.
+        if (!_stock.TryGetValue(nodeId, out var goods) || !goods.TryGetValue(good, out double had)) return;
+
+        double left = had - amount;
         if (left < Epsilon) goods.Remove(good);
         else goods[good] = left;
 
