@@ -147,6 +147,7 @@ from the seeding each load.
   would have. The roads and faction lists are measured again at load. Absent (a save from before, or with the setting off): the policy starts
   fresh with the starting stores.
 - A saved node the world lacks (its mod is gone) is kept verbatim, people and facilities included, and written with the next save.
+- A node the save lacks (its mod is new) starts with its seeded garrison and facilities, their ids after the saved ones.
 - A schema 1 save (before squad stock) keeps the stock as seeded; a schema 1 or 2 save (before the economy) keeps the economy as seeded. A saved
   person of a squad type, a good, or a facility of a type the world lacks is dropped, logged.
 - A saved owner that is no longer allowed (the dependent that allowed it is gone) reverts to the node's seeded owner, logged.

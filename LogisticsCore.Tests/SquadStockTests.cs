@@ -317,6 +317,19 @@ public class SquadStockTests
     }
 
     [Fact]
+    public void A_node_the_save_lacks_keeps_its_seeded_garrison_with_new_ids()
+    {
+        using var stream = new MemoryStream("""{"schema":3,"hour":150,"nextPerson":40,"nextFacility":1,"lastDay":6,"nodes":[{"id":"town:10-test","owner":null,"state":"Standing","people":[{"id":39,"type":"vanilla:bandits","tier":"Recruit"}]}],"events":[]}"""u8.ToArray());
+        var loaded = Network();
+
+        NetworkSave.Read(loaded, stream, _ => { });
+
+        Assert.Equal(12, loaded.Squads.People(Stack).Count);
+        Assert.Equal(Enumerable.Range(40, 12).Select(i => (long)i), loaded.Squads.People(Stack).Select(p => p.Id));
+        Assert.Equal([39L], loaded.Squads.People(Hub).Select(p => p.Id));
+    }
+
+    [Fact]
     public void Stock_events_survive_save_and_load()
     {
         var network = Network();

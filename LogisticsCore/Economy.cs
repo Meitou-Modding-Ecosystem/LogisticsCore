@@ -54,8 +54,7 @@ public sealed class Economy
         _heldAtStart = HeldNow();
         LastDay = network.Hour / 24;
         foreach (var d in setup.Deposits.Where(d => network.Node(d.NodeId) is not null)) DepositsAt(d.NodeId).Add(new Deposit(d.Good, d.PerDay));
-        foreach (var f in setup.Facilities.Where(f => network.Node(f.NodeId) is not null && Catalog.Facility(f.Type) is not null))
-            NewFacility(f.NodeId, f.Type, FacilityState.Working);
+        Seed(setup.Facilities);
     }
 
     #endregion
@@ -832,6 +831,20 @@ public sealed class Economy
     #endregion
 
     #region Save and hash
+
+    /// <summary>
+    /// Builds the seeded facilities of <paramref name="seeds"/> whose node and type the world has, working.
+    /// </summary>
+    void Seed(IEnumerable<FacilitySeed> seeds)
+    {
+        foreach (var f in seeds.Where(f => _network.Node(f.NodeId) is not null && Catalog.Facility(f.Type) is not null))
+            NewFacility(f.NodeId, f.Type, FacilityState.Working);
+    }
+
+    /// <summary>
+    /// Builds <paramref name="nodeId"/>'s seeded facilities again with new ids (load: a node the save lacks starts as seeded).
+    /// </summary>
+    internal void Reseed(string nodeId) => Seed(Setup.Facilities.Where(f => f.NodeId == nodeId));
 
     /// <summary>
     /// Empties the stocks, cut-offs and facilities and sets the counters (load, before the saved ones are put back).

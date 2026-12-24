@@ -6,7 +6,8 @@ namespace Logistics.Core;
 /// <summary>
 /// The network's save sidecar (docs/logistics-core.md "Save"): JSON with a schema version, the clock (and how far the debug tools ran it ahead),
 /// each node's holder, state, penalty, stocked people, goods, whether it is cut off from its parent and facilities, the next person and facility ids, the economy's last day, and the
-/// queued events. A saved node the world lacks (its mod is gone) is kept verbatim, people and facilities included, and written again; a saved holder that is no longer allowed (the
+/// queued events. A saved node the world lacks (its mod is gone) is kept verbatim, people and facilities included, and written again; a node the save
+/// lacks (its mod is new) gets its seeded garrison and facilities; a saved holder that is no longer allowed (the
 /// dependent that allowed it is gone) reverts to the node's seeded holder, logged. A schema 1 save (before squad stock)
 /// keeps the stock as seeded; a schema 1 or 2 save (before the economy) keeps the economy as seeded.
 /// </summary>
@@ -133,6 +134,7 @@ public static class NetworkSave
     static List<JsonObject> ReadNodes(LogisticsNetwork network, JsonArray nodes, bool hasStock, bool hasEconomy, Action<string> log)
     {
         var kept = new List<JsonObject>();
+        var saved = new HashSet<string>(StringComparer.Ordinal);
         foreach (var entry in nodes.OfType<JsonObject>())
         {
             string? id = entry["id"]?.GetValue<string>();
@@ -144,6 +146,8 @@ public static class NetworkSave
                 continue;
             }
 
+            saved.Add(id);
+
             Restore(node, entry, log);
             if (hasStock) RestorePeople(network.Squads, id, entry["people"]?.AsArray() ?? [], log);
             if (!hasEconomy) continue;
@@ -153,8 +157,22 @@ public static class NetworkSave
             RestoreFacilities(network.Economy, id, entry["facilities"]?.AsArray() ?? [], log);
         }
 
+        Reseed(network, saved, hasStock, hasEconomy);
         network.Economy.Rehome();
         return kept;
+    }
+
+    /// <summary>
+    /// Seeds the nodes the save lacks (their mod is new) as a new game would: their garrisons and facilities, with ids after the saved ones.
+    /// </summary>
+    static void Reseed(LogisticsNetwork network, HashSet<string> saved, bool hasStock, bool hasEconomy)
+    {
+        foreach (var node in network.All.Where(n => !saved.Contains(n.Seed.Id)))
+        {
+            string id = node.Seed.Id;
+            if (hasStock) network.Squads.Seed(network.Garrisons.Where(g => g.NodeId == id));
+            if (hasEconomy) network.Economy.Reseed(id);
+        }
     }
 
     /// <summary>
