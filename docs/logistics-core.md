@@ -22,7 +22,7 @@ Each merge into `beta` that changes the mod publishes prerelease `logistics-core
 ([framework lock](https://github.com/TheIvoryDisaster/GutenStructure/blob/beta/docs/framework-lock.md)), which references the exported ones.
 
 ```csharp
-// meitou.json: "dependencies": { "logistics.core": ">=0.4.0 <0.5.0" }; reference LogisticsCore.Contracts with Private="false".
+// meitou.json: "dependencies": { "logistics.core": ">=0.5.0 <0.6.0" }; reference LogisticsCore.Contracts with Private="false".
 public void Initialize(ModContext c)
 {
     var logistics = c.Dependency<ILogisticsApi>("logistics.core")!.For(c.Id);
@@ -116,8 +116,19 @@ With the setting **Simulate trade and war** on (default; read at load), the syst
   debug tools' `lc contract`.
 
 Dependents read the policy's caravans and parties on the road (`Caravans()`, `Parties()`: trip or id, faction, stops or target, guard or points,
-goods, and today's road) and hear `PartySent` and `CaravanTaken` (`By` a faction, `player` or `crime`); War Orchestration fields them near
-the player.
+goods, today's road, `Along` that road at the end of today's walk, the end it walks `Toward`, and `FieldedBy`) and hear `PartySent` and `CaravanTaken` (`By` a faction,
+`player` or `crime`).
+
+### Fielded on the road
+
+A dependent that puts a caravan or party in the world as real people (War Orchestration, near the player) calls `Field(unit, id)` first:
+
+- One dependent fields it at a time (`FieldedElsewhere` for the next); `Field(unit, id, false)` hands it back. The flag is saved with the policy.
+- While fielded it keeps its walk, its arrival and its goods' delivery days, but the policy never fights it on the road, stops it at a raided
+  town, hands it to crime or intercepts its goods. Its arrival at a raid target is still judged by the policy.
+- The dependent reports its fights: `SettleCaravan(trip, guardShare, goodsLeft, takenBy)` scales the guard points and cuts each good to what
+  is left (never up); a share of 0 takes the caravan (`CaravanTaken`, `By` = `takenBy` or `player`). `SettleParty(id, share)` scales the
+  points; 0 beats it (off the road, a war band's levies lost).
 
 ## Save
 

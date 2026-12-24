@@ -93,6 +93,118 @@ public class PolicyDriverTests
         Assert.Contains(heard, e => e is CaravanTaken { By: "crime", Units: > 0 });
     }
 
+    /// <summary>
+    /// A system that has run <paramref name="days"/> days with raids, its events heard into <paramref name="heard"/>.
+    /// </summary>
+    static LogisticsSystem Ran(StockReport.RealMap map, int days, List<LogisticsEvent> heard)
+    {
+        var subscriptions = new Subscriptions();
+        subscriptions.Add("test", "test:all", 0, heard.Add);
+        var system = new LogisticsSystem(map.Network, subscriptions.ForWorld(_ => { }), _ => { }, null,
+            stores => new TradeRun(map, calibrate: false, stores, raids: true, player: null, RepeatHit.Wreck));
+        system.Start(0);
+        Hours(system, 1, 24 * days + 1);
+        return system;
+    }
+
+    [Fact]
+    public void A_dependent_fields_a_caravan_or_party_once_and_its_record_says_who_and_how_far_along_its_road()
+    {
+        var run = Ran(Map(), 12, []).Policy!.Run;
+        var caravan = run.RoadCaravans().First(c => c.RoadFrom is not null);
+        var party = run.RoadParties().First(p => p.RoadFrom is not null);
+
+        var first = run.Field(RoadUnit.Caravan, caravan.Trip, "war.orchestration", fielded: true);
+        var again = run.Field(RoadUnit.Caravan, caravan.Trip, "war.orchestration", fielded: true);
+        var other = run.Field(RoadUnit.Caravan, caravan.Trip, "dustlife", fielded: true);
+        var partyField = run.Field(RoadUnit.Party, party.Id, "war.orchestration", fielded: true);
+        var gone = run.Field(RoadUnit.Party, -1, "war.orchestration", fielded: true);
+
+        Assert.Equal(RoadResult.Done, first);
+        Assert.Equal(RoadResult.NoChange, again);
+        Assert.Equal(RoadResult.FieldedElsewhere, other);
+        Assert.Equal(RoadResult.Done, partyField);
+        Assert.Equal(RoadResult.NotOnRoad, gone);
+        Assert.Equal("war.orchestration", run.RoadCaravans().Single(c => c.Trip == caravan.Trip).FieldedBy);
+        Assert.Equal("war.orchestration", run.RoadParties().Single(p => p.Id == party.Id).FieldedBy);
+        Assert.All(run.RoadCaravans(), c => Assert.InRange(c.Along, 0, 1));
+        Assert.All(run.RoadParties(), p => Assert.InRange(p.Along, 0, 1));
+        Assert.All(run.RoadCaravans().Where(c => c.Toward is not null), c => Assert.Contains(c.Toward, new[] { c.RoadFrom, c.RoadTo }));
+        Assert.Contains(run.RoadCaravans(), c => c.Toward is not null);
+
+        Assert.Equal(RoadResult.Done, run.Field(RoadUnit.Caravan, caravan.Trip, "war.orchestration", fielded: false));
+        Assert.Null(run.RoadCaravans().Single(c => c.Trip == caravan.Trip).FieldedBy);
+    }
+
+    [Fact]
+    public void Settling_a_fielded_caravan_cuts_its_guard_and_goods_and_with_no_guard_left_it_is_taken_by_the_player()
+    {
+        var heard = new List<LogisticsEvent>();
+        var system = Ran(Map(), 12, heard);
+        var run = system.Policy!.Run;
+        var caravans = run.RoadCaravans().Where(c => c.RoadFrom is not null && c.Goods.Values.Sum() > 0).Take(2).ToList();
+        var (hurt, taken) = (caravans[0], caravans[1]);
+        var half = hurt.Goods.ToDictionary(g => g.Key, g => g.Value / 2);
+
+        var unfielded = run.SettleCaravan(hurt.Trip, "war.orchestration", 0.5, half, null);
+        run.Field(RoadUnit.Caravan, hurt.Trip, "war.orchestration", fielded: true);
+        run.Field(RoadUnit.Caravan, taken.Trip, "war.orchestration", fielded: true);
+        var settled = run.SettleCaravan(hurt.Trip, "war.orchestration", 0.5, half, null);
+        var lost = run.SettleCaravan(taken.Trip, "war.orchestration", 0, new Dictionary<string, double>(), null);
+        var after = run.RoadCaravans().Single(c => c.Trip == hurt.Trip);
+        Hours(system, 24 * 12 + 2, 24 * 12 + 2);
+
+        Assert.Equal(RoadResult.NotFielded, unfielded);
+        Assert.Equal(RoadResult.Done, settled);
+        Assert.Equal(RoadResult.Done, lost);
+        Assert.Equal(hurt.Guard / 2, after.Guard, 6);
+        Assert.Equal(hurt.Goods.Values.Sum() / 2, after.Goods.Values.Sum(), 6);
+        Assert.DoesNotContain(run.RoadCaravans(), c => c.Trip == taken.Trip);
+        Assert.Contains(heard, e => e is CaravanTaken { By: "player" } t && t.Trip == taken.Trip);
+    }
+
+    [Fact]
+    public void Settling_a_fielded_party_cuts_its_points_and_with_none_left_it_leaves_the_road()
+    {
+        var run = Ran(Map(), 12, []).Policy!.Run;
+        var parties = run.RoadParties().Where(p => p.RoadFrom is not null).Take(2).ToList();
+        run.Field(RoadUnit.Party, parties[0].Id, "war.orchestration", fielded: true);
+        run.Field(RoadUnit.Party, parties[1].Id, "war.orchestration", fielded: true);
+
+        var hurt = run.SettleParty(parties[0].Id, "war.orchestration", 0.25);
+        var beaten = run.SettleParty(parties[1].Id, "war.orchestration", 0);
+
+        Assert.Equal(RoadResult.Done, hurt);
+        Assert.Equal(RoadResult.Done, beaten);
+        Assert.Equal(parties[0].Points / 4, run.RoadParties().Single(p => p.Id == parties[0].Id).Points, 6);
+        Assert.DoesNotContain(run.RoadParties(), p => p.Id == parties[1].Id);
+    }
+
+    [Fact]
+    public void The_simulation_never_takes_a_fielded_caravan_and_the_flag_survives_a_save()
+    {
+        var system = Ran(Map(), 12, []);
+        var fielded = system.Policy!.Run.RoadCaravans().Select(c => c.Trip).ToHashSet();
+        foreach (long trip in fielded) system.Policy.Run.Field(RoadUnit.Caravan, trip, "war.orchestration", fielded: true);
+        byte[] saved = Save(system);
+
+        var mapB = Map();
+        var heard = new List<LogisticsEvent>();
+        var subscriptions = new Subscriptions();
+        subscriptions.Add("test", "test:all", 0, heard.Add);
+        var loaded = new LogisticsSystem(mapB.Network, subscriptions.ForWorld(_ => { }), _ => { }, null,
+            stores => new TradeRun(mapB, calibrate: false, stores, raids: true, player: null, RepeatHit.Wreck));
+        using (var stream = new MemoryStream(saved)) loaded.Read(stream);
+        loaded.Start(24 * 12 + 1);
+        var still = loaded.Policy!.Run.RoadCaravans().Where(c => fielded.Contains(c.Trip)).ToList();
+        Hours(loaded, 24 * 12 + 2, 24 * 20 + 1);
+
+        Assert.NotEmpty(fielded);
+        Assert.Equal(fielded.Count, still.Count);
+        Assert.All(still, c => Assert.Equal("war.orchestration", c.FieldedBy));
+        Assert.DoesNotContain(heard, e => e is CaravanTaken t && fielded.Contains(t.Trip));
+    }
+
     [Fact]
     public void A_debug_contract_hires_the_nearest_minor_raider_to_sabotage_or_blockade_a_town()
     {

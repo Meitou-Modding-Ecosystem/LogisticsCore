@@ -197,6 +197,11 @@ public sealed class Roads
         /// Whether it is still on the road.
         /// </summary>
         public bool Alive = true;
+
+        /// <summary>
+        /// The dependent fielding it in the world (<see cref="ILogisticsMod.Field"/>); null while the simulation fights it.
+        /// </summary>
+        public string? Fielded;
     }
 
     /// <summary>
@@ -248,6 +253,11 @@ public sealed class Roads
         /// Each stop's walk: the route and the day it sets out.
         /// </summary>
         public List<(List<string> Path, int Start)> Walks = [];
+
+        /// <summary>
+        /// The dependent fielding it in the world (<see cref="ILogisticsMod.Field"/>); null while the simulation fights it.
+        /// </summary>
+        public string? Fielded;
     }
 
     /// <summary>
@@ -289,10 +299,12 @@ public sealed class Roads
     /// <summary>
     /// The caravans on the road on <paramref name="day"/>, by trip: trip, sender, stops, guarded, guard points and the road walked that day.
     /// </summary>
-    internal IEnumerable<(long Trip, string Source, IReadOnlyList<string> Stops, bool Guarded, double Guard, (string, string)? Road)> Caravans(int day) =>
+    internal IEnumerable<(long Trip, string Source, IReadOnlyList<string> Stops, bool Guarded, double Guard, (string, string)? Road, double Along,
+        string? Toward, string? Fielded)> Caravans(int day) =>
         _caravans.Values
             .OrderBy(c => c.Trip)
-            .Select(c => (c.Trip, c.Source, (IReadOnlyList<string>)[.. c.Walks.Select(w => w.Path[^1])], c.Guarded, c.Strength, RoadOn(c.Legs, day)));
+            .Select(c => (c.Trip, c.Source, (IReadOnlyList<string>)[.. c.Walks.Select(w => w.Path[^1])], c.Guarded, c.Strength, RoadOn(c.Legs, day),
+                AlongOn(c.Legs, day), TowardOn(c.Legs, day), c.Fielded));
 
     /// <summary>
     /// The parties on the road on <paramref name="day"/> for dependents (<see cref="ILogisticsApi.Parties"/>).
@@ -301,7 +313,7 @@ public sealed class Roads
         .Where(p => p.Alive)
         .Select(p => (Party: p, Road: RoadOn(p.Legs, day)))
         .Select(e => new RoadParty(e.Party.Id, KindName(e.Party.Kind), e.Party.Side, e.Party.Home, e.Party.Target, e.Party.Strength, e.Road?.Item1,
-            e.Road?.Item2))];
+            e.Road?.Item2, AlongOn(e.Party.Legs, day), TowardOn(e.Party.Legs, day), e.Party.Fielded))];
 
     /// <summary>
     /// A party kind as dependents read it.
@@ -313,6 +325,29 @@ public sealed class Roads
     /// </summary>
     static (string, string)? RoadOn(List<(int Day, (string, string) Road, int Way)> legs, int day) =>
         legs.Where(l => l.Day <= day).Select(l => ((string, string)?)l.Road).LastOrDefault();
+
+    /// <summary>
+    /// The end of the road walked on <paramref name="day"/> that the walker faces; null holding a road or before setting out.
+    /// </summary>
+    static string? TowardOn(List<(int Day, (string, string) Road, int Way)> legs, int day) =>
+        legs.LastOrDefault(l => l.Day <= day) is { Road.Item1: not null } leg ? leg.Way switch { > 0 => leg.Road.Item2, < 0 => leg.Road.Item1, _ => null }
+            : null;
+
+    /// <summary>
+    /// How far along the road walked on <paramref name="day"/> (<see cref="RoadOn"/>) from its first end a walker is at the end of that day: the
+    /// share of its days on that road walked so far, from the end it set out from; 0.5 holding a road, 0 before setting out.
+    /// </summary>
+    static double AlongOn(List<(int Day, (string, string) Road, int Way)> legs, int day)
+    {
+        if (legs.Where(l => l.Day <= day).Select(l => ((int Day, (string, string) Road, int Way)?)l).LastOrDefault() is not { } leg) return 0;
+        if (leg.Way == 0) return 0.5;
+
+        int first = leg.Day, last = leg.Day;
+        while (legs.Contains((first - 1, leg.Road, leg.Way))) first--;
+        while (legs.Contains((last + 1, leg.Road, leg.Way))) last++;
+        double walked = (Math.Min(day, last) - first + 1.0) / (last - first + 1);
+        return leg.Way > 0 ? walked : 1 - walked;
+    }
 
     /// <summary>
     /// Tells dependents a party set out.
@@ -507,9 +542,12 @@ public sealed class Roads
     internal void Move(int day)
     {
         Patrol(day);
-        foreach (var patrol in _parties.Where(p => p.Alive && p.Kind == PartyKind.Patrol && p.Legs.Any(l => l.Day == day)).ToList()) Challenge(patrol, day);
+        foreach (var patrol in _parties.Where(p => p.Alive && p.Fielded is null && p.Kind == PartyKind.Patrol && p.Legs.Any(l => l.Day == day)).ToList())
+            Challenge(patrol, day);
         foreach (var party in _parties.Where(p => p.Alive && p.Target is not null && p.Until == day).ToList()) Arrive(party, day);
-        foreach (var party in _parties.Where(p => p.Alive && p.Kind != PartyKind.Patrol && p.Legs.Any(l => l.Day == day)).OrderBy(p => p.Id).ToList())
+        foreach (var party in _parties.Where(p => p.Alive && p.Fielded is null && p.Kind != PartyKind.Patrol && p.Legs.Any(l => l.Day == day))
+                     .OrderBy(p => p.Id)
+                     .ToList())
             Meet(party, day);
         _raids.Crime?.Mine();
         _raids.Crime?.Encounters(day);
@@ -546,7 +584,7 @@ public sealed class Roads
     void Meet(Party party, int day)
     {
         var roads = party.Legs.Where(l => l.Day == day).ToList();
-        foreach (var caravan in _caravans.Values.OrderBy(c => c.Trip).ToList())
+        foreach (var caravan in _caravans.Values.Where(c => c.Fielded is null).OrderBy(c => c.Trip).ToList())
         {
             if (!party.Alive) return;
             if (!Hostile(party, caravan)) continue;
@@ -561,7 +599,7 @@ public sealed class Roads
     /// The caravans on a road into or out of <paramref name="node"/> today, by trip, with their guard points.
     /// </summary>
     internal List<(long Trip, double Guard)> Passing(string node, int day) => [.. _caravans.Values
-        .Where(c => c.Legs.Any(l => l.Day == day && (l.Road.Item1 == node || l.Road.Item2 == node)))
+        .Where(c => c.Fielded is null && c.Legs.Any(l => l.Day == day && (l.Road.Item1 == node || l.Road.Item2 == node)))
         .OrderBy(c => c.Trip)
         .Select(c => (c.Trip, c.Strength))];
 
@@ -655,7 +693,7 @@ public sealed class Roads
         var raided = _raided.Where(r => r.Value == day).Select(r => r.Key).ToHashSet(StringComparer.Ordinal);
         if (raided.Count == 0) return;
 
-        foreach (var caravan in _caravans.Values.OrderBy(c => c.Trip).ToList())
+        foreach (var caravan in _caravans.Values.Where(c => c.Fielded is null).OrderBy(c => c.Trip).ToList())
         {
             var at = caravan.Legs.Where(l => l.Day == day).SelectMany(l => new[] { l.Road.Item1, l.Road.Item2 }).FirstOrDefault(raided.Contains);
             if (at is null) continue;
@@ -664,6 +702,98 @@ public sealed class Roads
             _caravans.Remove(caravan.Trip);
             _raids.CaravanStopped(at, caravan.Buyers, units);
         }
+    }
+
+    #endregion
+
+    #region Fielded
+
+    /// <summary>
+    /// Fields a caravan or party for <paramref name="modId"/>, or hands it back (<see cref="ILogisticsMod.Field"/>).
+    /// </summary>
+    internal RoadResult Field(RoadUnit unit, long id, string modId, bool fielded)
+    {
+        if (!TryFielded(unit, id, out string? by)) return RoadResult.NotOnRoad;
+        if (by is not null && by != modId) return RoadResult.FieldedElsewhere;
+        if ((by is not null) == fielded) return RoadResult.NoChange;
+
+        SetFielded(unit, id, fielded ? modId : null);
+        return RoadResult.Done;
+    }
+
+    /// <summary>
+    /// Settles a fielded party's fights for <paramref name="modId"/> (<see cref="ILogisticsMod.SettleParty"/>).
+    /// </summary>
+    internal RoadResult SettleParty(long id, string modId, double share)
+    {
+        if (_parties.FirstOrDefault(p => p.Alive && p.Id == id) is not { } party) return RoadResult.NotOnRoad;
+        if (party.Fielded != modId) return RoadResult.NotFielded;
+
+        party.Strength *= Math.Clamp(share, 0, 1);
+        if (share > 0) return RoadResult.Done;
+
+        party.Alive = false;
+        foreach (long levy in party.Levies) _run.LoseLevy(levy);
+        _parties.Remove(party);
+        return RoadResult.Done;
+    }
+
+    /// <summary>
+    /// Settles a fielded caravan's fights for <paramref name="modId"/> on <paramref name="day"/> (<see cref="ILogisticsMod.SettleCaravan"/>).
+    /// </summary>
+    internal RoadResult SettleCaravan(long trip, string modId, double guardShare, IReadOnlyDictionary<string, double> goodsLeft, string? takenBy,
+        int day)
+    {
+        if (!_caravans.TryGetValue(trip, out var caravan)) return RoadResult.NotOnRoad;
+        if (caravan.Fielded != modId) return RoadResult.NotFielded;
+
+        _run.ShrinkTrip(trip, goodsLeft);
+        caravan.Strength *= Math.Clamp(guardShare, 0, 1);
+        if (guardShare > 0) return RoadResult.Done;
+
+        var road = RoadOn(caravan.Legs, day) ?? (caravan.Source, caravan.Source);
+        string by = takenBy ?? TradeRun.PlayerSide;
+        _run.Signatures?.Taken(trip, by, day);
+        double units = _run.DropTrip(trip);
+        _caravans.Remove(trip);
+        _run.Risk.Taken(road, day);
+        _raids.CaravanTakenByCrime(caravan.Source, caravan.Buyers, units);
+        Lost(caravan, road, by, units);
+        return RoadResult.Done;
+    }
+
+    /// <summary>
+    /// Whether a dependent fields the caravan carrying <paramref name="trip"/>.
+    /// </summary>
+    internal bool IsFielded(long trip) => _caravans.TryGetValue(trip, out var c) && c.Fielded is not null;
+
+    /// <summary>
+    /// Whether the caravan or party is on the road, with the dependent fielding it.
+    /// </summary>
+    bool TryFielded(RoadUnit unit, long id, out string? by)
+    {
+        by = null;
+        if (unit == RoadUnit.Caravan)
+        {
+            if (!_caravans.TryGetValue(id, out var caravan)) return false;
+
+            by = caravan.Fielded;
+            return true;
+        }
+
+        if (_parties.FirstOrDefault(p => p.Alive && p.Id == id) is not { } party) return false;
+
+        by = party.Fielded;
+        return true;
+    }
+
+    /// <summary>
+    /// Sets who fields a caravan or party on the road.
+    /// </summary>
+    void SetFielded(RoadUnit unit, long id, string? modId)
+    {
+        if (unit == RoadUnit.Caravan) _caravans[id].Fielded = modId;
+        else _parties.First(p => p.Alive && p.Id == id).Fielded = modId;
     }
 
     #endregion
@@ -704,7 +834,7 @@ public sealed class Roads
     void Challenge(Party patrol, int day)
     {
         var roads = patrol.Legs.Where(l => l.Day == day).ToList();
-        foreach (var party in _parties.Where(p => p.Alive && p.Kind != PartyKind.Patrol).OrderBy(p => p.Id).ToList())
+        foreach (var party in _parties.Where(p => p.Alive && p.Fielded is null && p.Kind != PartyKind.Patrol).OrderBy(p => p.Id).ToList())
         {
             if (!patrol.Alive) return;
             if (!HostileTo(party, patrol.Side) || !party.Legs.Any(l => l.Day == day && roads.Any(r => Meets(r, l)))) continue;

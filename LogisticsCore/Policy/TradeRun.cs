@@ -289,6 +289,33 @@ public sealed class TradeRun
     }
 
     /// <summary>
+    /// Cuts each good a trip carries to its amount in <paramref name="left"/> (a good left out goes to 0; none rises), spread over its stops in
+    /// proportion. Returns the units dropped.
+    /// </summary>
+    internal double ShrinkTrip(long trip, IReadOnlyDictionary<string, double> left)
+    {
+        double dropped = 0;
+        foreach (var good in _transit.Where(t => t.Trip == trip).GroupBy(t => t.Good, StringComparer.Ordinal).ToList())
+        {
+            double carried = good.Sum(t => t.Amount);
+            double keep = Math.Clamp(left.GetValueOrDefault(good.Key), 0, carried);
+            if (keep >= carried) continue;
+
+            double share = carried > 0 ? keep / carried : 0;
+            for (int i = 0; i < _transit.Count; i++)
+            {
+                var t = _transit[i];
+                if (t.Trip == trip && t.Good == good.Key) _transit[i] = t with { Amount = t.Amount * share };
+            }
+
+            dropped += carried - keep;
+        }
+
+        _transit.RemoveAll(t => t.Trip == trip && t.Amount <= 0);
+        return dropped;
+    }
+
+    /// <summary>
     /// Flips a town to <paramref name="side"/> when it may hold it, else to a major at war with its holder that may, else to any other faction
     /// that may, else to the player's side (<see cref="PlayerSide"/>, outside the economy); estates go with it. Returns who took it.
     /// </summary>
@@ -927,13 +954,31 @@ public sealed class TradeRun
                 .GroupBy(t => t.Good, StringComparer.Ordinal)
                 .ToDictionary(e => e.Key, e => e.Sum(t => t.Amount), StringComparer.Ordinal));
         return [.. _raids.Roads.Caravans(_today).Select(c => new RoadCaravan(c.Trip, c.Source, _sent.FirstOrDefault(s => s.Trip.Id == c.Trip).From ?? "",
-            c.Stops, c.Guarded, c.Guard, goods.GetValueOrDefault(c.Trip) ?? new Dictionary<string, double>(), c.Road?.Item1, c.Road?.Item2))];
+            c.Stops, c.Guarded, c.Guard, goods.GetValueOrDefault(c.Trip) ?? new Dictionary<string, double>(), c.Road?.Item1, c.Road?.Item2, c.Along,
+            c.Toward, c.Fielded))];
     }
 
     /// <summary>
     /// The parties on the road today for dependents (<see cref="ILogisticsApi.Parties"/>).
     /// </summary>
     public IReadOnlyList<RoadParty> RoadParties() => _raids?.Roads.RoadParties(_today) ?? [];
+
+    /// <summary>
+    /// Fields a caravan or party for a dependent, or hands it back (<see cref="ILogisticsMod.Field"/>).
+    /// </summary>
+    public RoadResult Field(RoadUnit unit, long id, string modId, bool fielded) =>
+        _raids?.Roads.Field(unit, id, modId, fielded) ?? RoadResult.NotOnRoad;
+
+    /// <summary>
+    /// Settles a fielded caravan's fights (<see cref="ILogisticsMod.SettleCaravan"/>).
+    /// </summary>
+    public RoadResult SettleCaravan(long trip, string modId, double guardShare, IReadOnlyDictionary<string, double> goodsLeft, string? takenBy) =>
+        _raids?.Roads.SettleCaravan(trip, modId, guardShare, goodsLeft, takenBy, Math.Max(1, _today)) ?? RoadResult.NotOnRoad;
+
+    /// <summary>
+    /// Settles a fielded party's fights (<see cref="ILogisticsMod.SettleParty"/>).
+    /// </summary>
+    public RoadResult SettleParty(long id, string modId, double share) => _raids?.Roads.SettleParty(id, modId, share) ?? RoadResult.NotOnRoad;
 
     /// <summary>
     /// Buys a contract against <paramref name="target"/> for the debug tools (<see cref="RaidRun.Contract"/>): a raid (<see cref="PartyKind.Contractor"/>),
@@ -2246,7 +2291,7 @@ public sealed class TradeRun
     internal double? Intercept(string faction, Func<string, double, double> score)
     {
         var best = _transit
-            .Where(t => Owner(t.Node) == faction)
+            .Where(t => Owner(t.Node) == faction && _raids?.Roads.IsFielded(t.Trip) != true)
             .GroupBy(t => t.Trip)
             .Select(g => (Trip: g.Key, Score: g.Sum(t => score(t.Good, t.Amount)), Units: g.Sum(t => t.Amount)))
             .Where(g => g.Score > 0)
