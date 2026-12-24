@@ -30,7 +30,8 @@ adds its own nodes; `VanillaEdges.Places(populationData)` gives the vanilla ones
 - Each place tries its 6 nearest places (`EdgeOptions.Neighbours`); a pair is tried once, whichever side picked it.
 - A pair `MinTrip` apart or closer is a `Near` edge: the game itself walks that straight.
 - Otherwise the pair asks the engine's own router, `RoadNetwork.Route(a, b, 1)` (full road preference, a caravan's), both ways, since the
-  joins and the search can differ by direction. The cheaper answer counts; no road route means no edge.
+  joins and the search can differ by direction. The cheaper answer counts; no road route means no edge. The router goes straight when both
+  ends join the same segment of one road (Meitou 0.38.0 on, faithful to the game), so such a pair gets no `Road` edge.
 - A trip that passes through a third place's town radius on the way is not an edge: it is two edges, through that place. A third place
   whose circle overlaps one end's circle counts as part of that end (a town and its outskirts), so it never cuts a town off.
 - Islands last: while some group of places is not joined to the rest, the smallest group joins its nearest place outside it with an
@@ -62,6 +63,6 @@ and Abandoned Town to Library Ruins, the places no road reaches. For example:
 ## Tests
 
 `LogisticsEdges.Tests` (places and roads made in memory, no game install): a road between two towns is one `Road` edge costing its length;
-places within `MinTrip` are `Near`; a route through a third town is two edges, not one; nests get no edges and never block; a place in a
+two towns that join one segment of a road get no `Road` edge; places within `MinTrip` are `Near`; a route through a third town is two edges, not one; nests get no edges and never block; a place in a
 town's outskirts does not cut it off; a place no road reaches, and a pair of islands, join the rest `Overland`; `Overland` can be turned
 off; `Neighbours` limits the pairs tried; the input order never changes the result; two places with one id are refused.

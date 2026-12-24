@@ -12,13 +12,41 @@ public class VanillaEdgesTests
     static EdgePlace Town(string id, float x, float z, float radius = TownRadius, bool ownable = true) =>
         new("town:" + id, new Vector2(x, z), radius, ownable);
 
-    /// <summary>A straight road through the points (X/Z), between junction numbers <paramref name="start"/> and <paramref name="end"/>.</summary>
-    static RoadPath Road(string id, int start, int end, params (float X, float Z)[] points)
+    /// <summary>Spacing of the points a test road is drawn with: the level's roads are polylines of many short segments.</summary>
+    const float RoadStep = 2000;
+
+    /// <summary>
+    /// A road through the points (X/Z), straight between them and drawn every <see cref="RoadStep"/> as the level's roads are, between junction
+    /// numbers <paramref name="start"/> and <paramref name="end"/>. The game goes straight when a trip's two ends join one segment, so a road of
+    /// one long segment would never be taken.
+    /// </summary>
+    static RoadPath Road(string id, int start, int end, params (float X, float Z)[] points) => Polyline(id, start, end, Drawn(points));
+
+    /// <summary>A road through exactly these points, one segment between each two.</summary>
+    static RoadPath Polyline(string id, int start, int end, IEnumerable<(float X, float Z)> points)
     {
         var list = points.Select(p => new Vector3(p.X, 0, p.Z)).ToList();
         float length = 0;
         for (int i = 1; i < list.Count; i++) length += Vector3.Distance(list[i - 1], list[i]);
         return new RoadPath(id, 400, start, end, length, list);
+    }
+
+    /// <summary>The points with others put in between every <see cref="RoadStep"/> or less.</summary>
+    static IEnumerable<(float X, float Z)> Drawn((float X, float Z)[] points)
+    {
+        yield return points[0];
+
+        for (int i = 1; i < points.Length; i++)
+        {
+            var (a, b) = (new Vector2(points[i - 1].X, points[i - 1].Z), new Vector2(points[i].X, points[i].Z));
+            int steps = Math.Max(1, (int)MathF.Ceiling(Vector2.Distance(a, b) / RoadStep));
+
+            for (int s = 1; s <= steps; s++)
+            {
+                var p = Vector2.Lerp(a, b, (float)s / steps);
+                yield return (p.X, p.Y);
+            }
+        }
     }
 
     static RoadNetwork Roads(params RoadPath[] paths) => new(paths);
@@ -31,6 +59,17 @@ public class VanillaEdgesTests
         var edge = Assert.Single(edges);
         Assert.Equal(("town:a", "town:b", EdgeKind.Road), (edge.From, edge.To, edge.Kind));
         Assert.Equal(2 * MathF.Sqrt(20000f * 20000 + 10000f * 10000), edge.Cost, 1f);
+    }
+
+    [Fact]
+    public void Two_towns_joining_one_segment_of_a_road_get_no_road_edge()
+    {
+        // The game goes straight when the entry and the exit fall on the same road segment, so the pair is joined only overland.
+        var roads = Roads(Polyline("ab", 1, 2, [(0, 0), (40000, 0)]));
+
+        var edge = Assert.Single(VanillaEdges.Build([Town("a", 0, 0), Town("b", 40000, 0)], roads));
+
+        Assert.Equal(("town:a", "town:b", EdgeKind.Overland), (edge.From, edge.To, edge.Kind));
     }
 
     [Fact]
