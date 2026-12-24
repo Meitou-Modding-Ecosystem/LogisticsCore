@@ -118,7 +118,7 @@ internal sealed class Criminality
         if (passing.Count == 0) return;
 
         var (trip, guard) = passing[(int)(_raids.Roll(town, day, 31) % (ulong)passing.Count)];
-        double chance = crime / (crime + _raids.Defence(town) + guard);
+        double chance = Roads.WinChance(crime, _raids.Defence(town) + guard);
         if (Rng.Float(_raids.Roll(town + trip, day, 32)) >= chance) return;
 
         if (_raids.Roads.TakeByCrime(trip, day) is { } source) _taken[source] = _taken.GetValueOrDefault(source) + 1;

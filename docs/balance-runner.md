@@ -118,6 +118,7 @@ the runner's assumptions, not Logistics Core's rules.
 | `--seed N` | rolls the raids' dice from seed N (0, the default, rolls the usual ones), to judge a balance over several runs |
 | `--no-signatures` | leaves out signature goods and the minors' treasuries (Signature goods, below): minors raid for free |
 | `--no-crime` | leaves out criminality (Criminality, below) |
+| `--odds-power K` | every fight is won with A^K / (A^K + D^K) of both sides' points instead of A / (A + D) (K = 1, the rule), to compare a balance under a steeper curve |
 | `--stress NAME` | every 3 days a strong raid (`--stress-extra`, 1,800 points) and a raid that fights to the end (`--stress-player`, 0) hit the faction's busiest town together, from day `--stress-from` (11) for `--stress-for` days (the run) |
 
 The base game's run: [vanilla-economy-trade.md](vanilla-economy-trade.md).

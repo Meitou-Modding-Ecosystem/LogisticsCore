@@ -5,7 +5,7 @@ using Meitou.Content;
 
 // dotnet run --project LogisticsRunner -- [--days N] [--towns N] [--nests N] [--seed N] [--save-at HOUR]   (docs/balance-runner.md)
 // dotnet run --project LogisticsRunner -- stock [--mods] [--out FILE]   (squad stock on the real map; needs the game install)
-// dotnet run --project LogisticsRunner -- economy [--mods] [--trade [--calibrate] [--stores] [--raids [--ransack] [--sack]] [--player NAME [--pressure person|contract|both|campaign] [--actions raid,ambush,contract,sabotage,blockade,hold,assassinate] [--towns N] [--from DAY] [--for DAYS] [--contracts N]] [--caravans N] [--balance] [--no-signatures] [--no-crime] [--stress NAME [--stress-extra POINTS] [--stress-player POINTS] [--stress-from DAY] [--stress-for DAYS]] [--seed N]] [--days N] [--out FILE]   (the economy on the real map; needs the game install)
+// dotnet run --project LogisticsRunner -- economy [--mods] [--trade [--calibrate] [--stores] [--raids [--ransack] [--sack]] [--player NAME [--pressure person|contract|both|campaign] [--actions raid,ambush,contract,sabotage,blockade,hold,assassinate] [--towns N] [--from DAY] [--for DAYS] [--contracts N]] [--caravans N] [--balance] [--no-signatures] [--no-crime] [--odds-power K] [--stress NAME [--stress-extra POINTS] [--stress-player POINTS] [--stress-from DAY] [--stress-for DAYS]] [--seed N]] [--days N] [--out FILE]   (the economy on the real map; needs the game install)
 if (args.Length > 0 && args[0] == "stock") return Stock(args[1..]);
 if (args.Length > 0 && args[0] == "economy") return Economy(args[1..]);
 
@@ -77,6 +77,7 @@ static int Economy(string[] args)
         return 0;
     }
 
+    if (Option(args, "--odds-power") is { } power) Roads.OddsPower = double.Parse(power, System.Globalization.CultureInfo.InvariantCulture);
     var player = Player(args, map);
     var run = new TradeRun(map, args.Contains("--calibrate"), args.Contains("--stores"), args.Contains("--raids"), player,
         args.Contains("--ransack") ? RepeatHit.Ransack : RepeatHit.Wreck, Option(args, "--seed") is { } seed ? ulong.Parse(seed) : 0)

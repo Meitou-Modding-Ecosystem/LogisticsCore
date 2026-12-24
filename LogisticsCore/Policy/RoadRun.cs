@@ -75,9 +75,28 @@ public sealed class Roads
     public const double EscapeChance = 0.26;
 
     /// <summary>
-    /// The chance the stronger side wins: its share of both sides' points.
+    /// The power on both sides' points in <see cref="WinChance(double, double)"/>: 1 is the decided rule, A / (A + D); a higher power makes the
+    /// stronger side win more often (A^k / (A^k + D^k)), for comparing runs against a steeper measured curve. Only the runner changes it.
     /// </summary>
-    public static double WinChance(double attacker, double defender) => attacker + defender <= 0 ? 0.5 : attacker / (attacker + defender);
+    public static double OddsPower { get; set; } = 1;
+
+    /// <summary>
+    /// The chance the stronger side wins: its share of both sides' points, each raised to <see cref="OddsPower"/>.
+    /// </summary>
+    public static double WinChance(double attacker, double defender) => WinChance(attacker, defender, OddsPower);
+
+    /// <summary>
+    /// The chance the attacker wins: A^k / (A^k + D^k) with k = <paramref name="power"/>, an even chance when neither side has points.
+    /// </summary>
+    public static double WinChance(double attacker, double defender, double power)
+    {
+        if (attacker + defender <= 0) return 0.5;
+        if (power == 1) return attacker / (attacker + defender);
+
+        double a = Math.Pow(Math.Max(attacker, 0), power);
+        double d = Math.Pow(Math.Max(defender, 0), power);
+        return a / (a + d);
+    }
 
     /// <summary>
     /// What one squad of a faction's role is worth (docs/squad-stock.md "Roles"): its type in the catalog (a dependent may have changed it), else
