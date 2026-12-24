@@ -246,6 +246,9 @@ public sealed class LogisticsCoreEntry : IMod, ILogisticsApi, IModDependents
     public IReadOnlyList<RoadParty> Parties() => _current?.Policy?.Run.RoadParties() ?? [];
 
     /// <inheritdoc />
+    public bool Attacks(long partyId, long trip) => _current?.Policy?.Run.Attacks(partyId, trip) ?? false;
+
+    /// <inheritdoc />
     public void DependentFailed(string modId)
     {
         _rules.Remove(modId);
@@ -390,6 +393,9 @@ public sealed class LogisticsCoreEntry : IMod, ILogisticsApi, IModDependents
         /// <inheritdoc />
         public RoadResult SettleCaravan(long trip, double guardShare, IReadOnlyDictionary<string, double> goodsLeft, string? takenBy = null) =>
             Policy?.SettleCaravan(trip, modId, guardShare, goodsLeft, takenBy) ?? RoadResult.NotOnRoad;
+
+        /// <inheritdoc />
+        public RoadResult SettleRaid(long partyId, bool won) => Policy?.SettleRaid(partyId, modId, won) ?? RoadResult.NotOnRoad;
 
         /// <inheritdoc />
         public RoadResult SettleParty(long id, double share) => Policy?.SettleParty(id, modId, share) ?? RoadResult.NotOnRoad;

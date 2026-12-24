@@ -976,6 +976,16 @@ public sealed class TradeRun
         _raids?.Roads.SettleCaravan(trip, modId, guardShare, goodsLeft, takenBy, Math.Max(1, _today)) ?? RoadResult.NotOnRoad;
 
     /// <summary>
+    /// Whether a party would attack a caravan on the road (<see cref="ILogisticsApi.Attacks"/>).
+    /// </summary>
+    public bool Attacks(long partyId, long trip) => _raids?.Roads.Attacks(partyId, trip) ?? false;
+
+    /// <summary>
+    /// Settles a fielded party's raid (<see cref="ILogisticsMod.SettleRaid"/>).
+    /// </summary>
+    public RoadResult SettleRaid(long id, string modId, bool won) => _raids?.Roads.SettleRaid(id, modId, won, Math.Max(1, _today)) ?? RoadResult.NotOnRoad;
+
+    /// <summary>
     /// Settles a fielded party's fights (<see cref="ILogisticsMod.SettleParty"/>).
     /// </summary>
     public RoadResult SettleParty(long id, string modId, double share) => _raids?.Roads.SettleParty(id, modId, share) ?? RoadResult.NotOnRoad;

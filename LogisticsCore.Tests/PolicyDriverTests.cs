@@ -205,6 +205,70 @@ public class PolicyDriverTests
         Assert.DoesNotContain(heard, e => e is CaravanTaken t && fielded.Contains(t.Trip));
     }
 
+    /// <summary>
+    /// A system 3 days in with a contractor raid bought against a Shek Kingdom town and fielded by War Orchestration: the system, the town and the
+    /// party.
+    /// </summary>
+    static (LogisticsSystem System, string Town, RoadParty Party) FieldedRaid(StockReport.RealMap map)
+    {
+        var system = Ran(map, 3, []);
+        string shek = map.Network.Nodes().Select(n => n.Owner).OfType<string>().First(o => map.Db.Find(o)?.Name == "Shek Kingdom");
+        string town = system.Policy!.Run.MajorNodes().First(n => system.Policy.Run.Owner(n) == shek);
+        system.Contract(new LogisticsContract(PartyKind.Contractor, town) { Tick = 0 });
+        var party = system.Policy.Run.RoadParties().Single(p => p.Kind == "contractor" && p.Target == town);
+        Assert.Equal(RoadResult.Done, system.Policy.Run.Field(RoadUnit.Party, party.Id, "war.orchestration", fielded: true));
+        return (system, town, party);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_fielded_raid_waits_at_its_target_until_settled_and_comes_out_as_fought_in_the_world(bool won)
+    {
+        var (system, town, party) = FieldedRaid(Map());
+
+        Hours(system, 24 * 3 + 2, 24 * 12 + 1);
+        var waiting = system.Policy!.Run.RoadParties().SingleOrDefault(p => p.Id == party.Id);
+        bool Ours(DebugRaid r) => r.Node == town && r.Points == party.Points && r.Day == system.Policy!.Run.View().Day;
+        bool judgedEarly = system.Policy.Run.View().Raids.Any(r => r.Node == town && r.Points == party.Points);
+        var settled = system.Policy.Run.SettleRaid(party.Id, "war.orchestration", won);
+        var raid = system.Policy.Run.View().Raids.Single(Ours);
+
+        Assert.NotNull(waiting);
+        Assert.Equal("war.orchestration", waiting.FieldedBy);
+        Assert.False(judgedEarly);
+        Assert.Equal(RoadResult.Done, settled);
+        Assert.Equal(won, raid.Lost);
+        Assert.DoesNotContain(system.Policy.Run.RoadParties(), p => p.Id == party.Id);
+        Assert.Equal(RoadResult.NotOnRoad, system.Policy.Run.SettleRaid(party.Id, "war.orchestration", won));
+    }
+
+    [Fact]
+    public void A_fielded_raid_handed_back_after_its_arrival_day_is_judged_by_the_simulation_the_next_day()
+    {
+        var (system, town, party) = FieldedRaid(Map());
+        Hours(system, 24 * 3 + 2, 24 * 12 + 1);
+
+        system.Policy!.Run.Field(RoadUnit.Party, party.Id, "war.orchestration", fielded: false);
+        Hours(system, 24 * 12 + 2, 24 * 13 + 2);
+
+        Assert.DoesNotContain(system.Policy.Run.RoadParties(), p => p.Id == party.Id);
+        Assert.Contains(system.Policy.Run.View().Raids, r => r.Node == town && r.Points == party.Points);
+    }
+
+    [Fact]
+    public void A_party_never_attacks_its_own_factions_caravans_and_nothing_off_the_road()
+    {
+        var run = Ran(Map(), 12, []).Policy!.Run;
+        var caravans = run.RoadCaravans();
+        var parties = run.RoadParties();
+
+        Assert.All(parties.SelectMany(p => caravans.Where(c => c.Faction == p.Faction).Select(c => (p, c))),
+            pair => Assert.False(run.Attacks(pair.p.Id, pair.c.Trip)));
+        Assert.False(run.Attacks(-1, caravans[0].Trip));
+        Assert.False(run.Attacks(parties[0].Id, -1));
+    }
+
     [Fact]
     public void A_debug_contract_hires_the_nearest_minor_raider_to_sabotage_or_blockade_a_town()
     {
