@@ -129,17 +129,69 @@ public interface ILogisticsApi
 
 /// <summary>
 /// A caravan on the road: its trip, the faction that sent it, where it left, its stops in order, whether it travels guarded and its guard
-/// points, the goods it carries, and the road it walks today (both ends null before it sets out).
+/// points, the goods it carries, the road it walks today (both ends null before it sets out), how far along that road from
+/// <paramref name="RoadFrom"/> it is at the end of today's walk (0 to 1), the end of that road it walks toward, and the dependent fielding it in
+/// the world (null: none, <see cref="ILogisticsMod.Field"/>).
 /// </summary>
 public sealed record RoadCaravan(long Trip, string Faction, string From, IReadOnlyList<string> Stops, bool Guarded, double Guard,
-    IReadOnlyDictionary<string, double> Goods, string? RoadFrom, string? RoadTo);
+    IReadOnlyDictionary<string, double> Goods, string? RoadFrom, string? RoadTo, double Along = 0, string? Toward = null, string? FieldedBy = null);
 
 /// <summary>
 /// A party on the road: its id, kind (<c>band</c>, <c>raider</c>, <c>contractor</c>, <c>saboteur</c>, <c>blockader</c>, <c>ambusher</c>,
 /// <c>assassin</c>, <c>patrol</c>), the faction it fights for (or <c>player</c>), where it set out, the node it marches on (null: it holds a
-/// road), its points, and the road it is on today (both ends null before it sets out).
+/// road), its points, the road it is on today (both ends null before it sets out), how far along that road from <paramref name="RoadFrom"/> it
+/// is at the end of today's walk (0 to 1; 0.5 for a party holding the road), the end of that road it walks toward (null: it holds the road), and
+/// the dependent fielding it in the world (null: none, <see cref="ILogisticsMod.Field"/>).
 /// </summary>
-public sealed record RoadParty(long Id, string Kind, string Faction, string Home, string? Target, double Points, string? RoadFrom, string? RoadTo);
+public sealed record RoadParty(long Id, string Kind, string Faction, string Home, string? Target, double Points, string? RoadFrom, string? RoadTo,
+    double Along = 0, string? Toward = null, string? FieldedBy = null);
+
+/// <summary>
+/// What is on the road: a caravan (by trip) or a party (by id).
+/// </summary>
+public enum RoadUnit
+{
+    /// <summary>
+    /// A caravan, by its trip (<see cref="RoadCaravan.Trip"/>).
+    /// </summary>
+    Caravan,
+
+    /// <summary>
+    /// A party, by its id (<see cref="RoadParty.Id"/>).
+    /// </summary>
+    Party,
+}
+
+/// <summary>
+/// The result of a call that fields or settles a caravan or party.
+/// </summary>
+public enum RoadResult
+{
+    /// <summary>
+    /// Done.
+    /// </summary>
+    Done,
+
+    /// <summary>
+    /// Nothing to do (already fielded by this dependent, or not fielded when handing back).
+    /// </summary>
+    NoChange,
+
+    /// <summary>
+    /// No such caravan or party on the road (it arrived, was taken or was beaten), or the simulation is off.
+    /// </summary>
+    NotOnRoad,
+
+    /// <summary>
+    /// Another dependent fields it.
+    /// </summary>
+    FieldedElsewhere,
+
+    /// <summary>
+    /// The dependent doesn't field it, so it can't settle it.
+    /// </summary>
+    NotFielded,
+}
 
 /// <summary>
 /// One dependent's registrations with Logistics Core. The registering members are for <c>Initialize</c> only (they throw once the first world
@@ -371,6 +423,28 @@ public interface ILogisticsMod
     /// Takes a facility down and frees its slot (<see cref="FacilityRemoved"/>). Serial phases only.
     /// </summary>
     EconomyResult RemoveFacility(long facilityId);
+
+    /// <summary>
+    /// Fields a caravan or party in the world (<paramref name="fielded"/> true) or hands it back to the simulation (false) (docs/logistics-core.md
+    /// "Fielded on the road"). While fielded it keeps its walk, arrival and goods, but the off-screen simulation no longer fights it, stops it at a
+    /// raid or hands it to crime: the dependent's squad does that in the world and reports with <see cref="SettleCaravan"/> or
+    /// <see cref="SettleParty"/>. Not saved as squads: the flag is saved with the policy. Serial phases only.
+    /// </summary>
+    RoadResult Field(RoadUnit unit, long id, bool fielded = true);
+
+    /// <summary>
+    /// Settles a fielded caravan's fights in the world: its guard points scale by <paramref name="guardShare"/> (0 to 1) and each good it carries
+    /// falls to its amount in <paramref name="goodsLeft"/> (a good left out is gone; it never rises). A share of 0 or less means no guard is left:
+    /// the caravan is taken by <paramref name="takenBy"/> (a faction id, else <c>player</c>), never arrives, and <see cref="CaravanTaken"/> is
+    /// raised. Serial phases only.
+    /// </summary>
+    RoadResult SettleCaravan(long trip, double guardShare, IReadOnlyDictionary<string, double> goodsLeft, string? takenBy = null);
+
+    /// <summary>
+    /// Settles a fielded party's fights in the world: its points scale by <paramref name="share"/> (0 to 1). A share of 0 or less means it is
+    /// beaten: it leaves the road and a war band's levies are lost. Serial phases only.
+    /// </summary>
+    RoadResult SettleParty(long id, double share);
 
     /// <summary>
     /// Hits a facility's ready workers: <paramref name="knockOut"/> knocked out for <paramref name="hours"/> and <paramref name="kill"/> killed

@@ -384,6 +384,21 @@ public sealed class LogisticsCoreEntry : IMod, ILogisticsApi, IModDependents
         public EconomyResult HitWorkers(long facilityId, int knockOut, long hours, int kill) =>
             Running.Economy.HitWorkers(facilityId, knockOut, hours, kill);
 
+        /// <inheritdoc />
+        public RoadResult Field(RoadUnit unit, long id, bool fielded = true) => Policy?.Field(unit, id, modId, fielded) ?? RoadResult.NotOnRoad;
+
+        /// <inheritdoc />
+        public RoadResult SettleCaravan(long trip, double guardShare, IReadOnlyDictionary<string, double> goodsLeft, string? takenBy = null) =>
+            Policy?.SettleCaravan(trip, modId, guardShare, goodsLeft, takenBy) ?? RoadResult.NotOnRoad;
+
+        /// <inheritdoc />
+        public RoadResult SettleParty(long id, double share) => Policy?.SettleParty(id, modId, share) ?? RoadResult.NotOnRoad;
+
+        /// <summary>
+        /// The running world's trade policy; null when the simulation is off. Throws when no world runs.
+        /// </summary>
+        Policy.TradeRun? Policy => (core._current ?? throw new InvalidOperationException("No world is running.")).Policy?.Run;
+
         /// <summary>
         /// The running world's network; throws when no world runs.
         /// </summary>
