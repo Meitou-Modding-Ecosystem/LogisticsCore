@@ -618,6 +618,25 @@ public class EconomyTests
     }
 
     [Fact]
+    public void A_node_the_save_lacks_keeps_its_seeded_facilities_with_new_ids()
+    {
+        var network = Network();
+        network.AdvanceTo(300);
+        var stream = new MemoryStream();
+        NetworkSave.Write(network, [], stream);
+        var root = System.Text.Json.Nodes.JsonNode.Parse(stream.ToArray())!.AsObject();
+        var nodes = root["nodes"]!.AsArray();
+        nodes.Remove(nodes.Single(n => n!["id"]!.GetValue<string>() == Grayflayer));
+
+        var loaded = Network();
+        NetworkSave.Read(loaded, new MemoryStream(System.Text.Encoding.UTF8.GetBytes(root.ToJsonString())), _ => { });
+
+        Assert.Equal(Types(Network(), Grayflayer), Types(loaded, Grayflayer));
+        Assert.All(loaded.Economy.Facilities(Grayflayer), f => Assert.True(f.Id >= network.Economy.NextFacilityId));
+        Assert.Equal(Types(network, Fort), Types(loaded, Fort));
+    }
+
+    [Fact]
     public void Dependents_set_and_clear_estates_and_a_parent_that_is_an_estate_itself_is_ignored()
     {
         var rules = new EconomyRules();

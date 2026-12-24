@@ -56,8 +56,9 @@ public sealed class LogisticsNetwork
         foreach (string missing in rules.NodeIds.Where(id => !_nodes.ContainsKey(id)))
             log($"owner changes for {missing} ignored: the world has no such node");
 
+        Garrisons = [.. garrisons ?? []];
         Squads = new SquadStock(this, squads ?? SquadCatalog.Empty);
-        Squads.Seed(garrisons ?? []);
+        Squads.Seed(Garrisons);
         Economy = new Economy(this, economy ?? EconomySetup.Empty);
     }
 
@@ -70,6 +71,11 @@ public sealed class LogisticsNetwork
     /// The network's squad stock (docs/squad-stock.md).
     /// </summary>
     public SquadStock Squads { get; }
+
+    /// <summary>
+    /// The garrisons the stock was seeded with (a node a save lacks is seeded with its own again).
+    /// </summary>
+    internal IReadOnlyList<GarrisonSeed> Garrisons { get; }
 
     /// <summary>
     /// Every node id, sorted.
