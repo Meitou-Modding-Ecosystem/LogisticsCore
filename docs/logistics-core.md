@@ -137,7 +137,7 @@ A dependent that puts a caravan or party in the world as real people (War Orches
 ## Save
 
 An `IModSaveData` sidecar, JSON: `schema` (3), `hour`, `ahead` (debug tools; 0 when absent), `policy` (Simulation: below), `nextPerson`, `nextFacility`, `lastDay`, `nodes` (`id`, `owner`, `state`,
-`penaltyUntil`, `people`: `id`, `type`, `faction`, `tier`, `recoversAt`; `goods`: good id to amount; `facilities`: `id`, `type`, `state`,
+`penaltyUntil`, `people`: `id`, `type`, `faction`, `tier`, `recoversAt`; `goods`: good id to amount; `cutOff`: an estate cut off from its parent, false when absent; `facilities`: `id`, `type`, `state`,
 `readyAt`, `convertingTo`, `neglected`, `madeToday`, `workers`: `outUntil`, `dead`) and the queued `events`. Deposits are not saved: they come
 from the seeding each load.
 
