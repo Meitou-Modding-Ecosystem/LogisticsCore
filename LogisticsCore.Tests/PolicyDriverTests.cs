@@ -140,7 +140,8 @@ public class PolicyDriverTests
     public void Settling_a_fielded_caravan_cuts_its_guard_and_goods_and_with_no_guard_left_it_is_taken_by_the_player()
     {
         var heard = new List<LogisticsEvent>();
-        var run = Ran(Map(), 12, heard).Policy!.Run;
+        var system = Ran(Map(), 12, heard);
+        var run = system.Policy!.Run;
         var caravans = run.RoadCaravans().Where(c => c.RoadFrom is not null && c.Goods.Values.Sum() > 0).Take(2).ToList();
         var (hurt, taken) = (caravans[0], caravans[1]);
         var half = hurt.Goods.ToDictionary(g => g.Key, g => g.Value / 2);
@@ -151,6 +152,7 @@ public class PolicyDriverTests
         var settled = run.SettleCaravan(hurt.Trip, "war.orchestration", 0.5, half, null);
         var lost = run.SettleCaravan(taken.Trip, "war.orchestration", 0, new Dictionary<string, double>(), null);
         var after = run.RoadCaravans().Single(c => c.Trip == hurt.Trip);
+        Hours(system, 24 * 12 + 2, 24 * 12 + 2);
 
         Assert.Equal(RoadResult.NotFielded, unfielded);
         Assert.Equal(RoadResult.Done, settled);
@@ -194,11 +196,11 @@ public class PolicyDriverTests
             stores => new TradeRun(mapB, calibrate: false, stores, raids: true, player: null, RepeatHit.Wreck));
         using (var stream = new MemoryStream(saved)) loaded.Read(stream);
         loaded.Start(24 * 12 + 1);
-        Hours(loaded, 24 * 12 + 2, 24 * 20 + 1);
         var still = loaded.Policy!.Run.RoadCaravans().Where(c => fielded.Contains(c.Trip)).ToList();
+        Hours(loaded, 24 * 12 + 2, 24 * 20 + 1);
 
         Assert.NotEmpty(fielded);
-        Assert.NotEmpty(still);
+        Assert.Equal(fielded.Count, still.Count);
         Assert.All(still, c => Assert.Equal("war.orchestration", c.FieldedBy));
         Assert.DoesNotContain(heard, e => e is CaravanTaken t && fielded.Contains(t.Trip));
     }
