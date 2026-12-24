@@ -125,6 +125,13 @@ public interface ILogisticsApi
     /// world exists.
     /// </summary>
     IReadOnlyList<RoadParty> Parties();
+
+    /// <summary>
+    /// Whether the party would attack the caravan if they met on a road (docs/logistics-core.md "Fielded on the road"): never its sender's or a
+    /// buyer's own; a paid party the caravans of the faction it is paid against, a war band an enemy at war's, a minor raider those of a major it
+    /// preys on. False when either is off the road or the simulation is off.
+    /// </summary>
+    bool Attacks(long partyId, long trip);
 }
 
 /// <summary>
@@ -426,9 +433,9 @@ public interface ILogisticsMod
 
     /// <summary>
     /// Fields a caravan or party in the world (<paramref name="fielded"/> true) or hands it back to the simulation (false) (docs/logistics-core.md
-    /// "Fielded on the road"). While fielded it keeps its walk, arrival and goods, but the off-screen simulation no longer fights it, stops it at a
-    /// raid or hands it to crime: the dependent's squad does that in the world and reports with <see cref="SettleCaravan"/> or
-    /// <see cref="SettleParty"/>. Not saved as squads: the flag is saved with the policy. Serial phases only.
+    /// "Fielded on the road"). While fielded it keeps its walk and goods, but the off-screen simulation no longer fights it, stops it at a raid, hands it
+    /// to crime or judges its arrival at a raid target: the dependent's squad does that in the world and reports with <see cref="SettleCaravan"/>,
+    /// <see cref="SettleParty"/> or <see cref="SettleRaid"/>. Not saved as squads: the flag is saved with the policy. Serial phases only.
     /// </summary>
     RoadResult Field(RoadUnit unit, long id, bool fielded = true);
 
@@ -439,6 +446,14 @@ public interface ILogisticsMod
     /// raised. Serial phases only.
     /// </summary>
     RoadResult SettleCaravan(long trip, double guardShare, IReadOnlyDictionary<string, double> goodsLeft, string? takenBy = null);
+
+    /// <summary>
+    /// Settles a fielded party's raid on the town it marched on, fought out in the world: Logistics Core judges its arrival now as it judges the
+    /// simulation's (stores taken, facilities wrecked, defenders hurt, a band's levies lost), with the outcome <paramref name="won"/>, and the party
+    /// leaves the road. A fielded party that reaches its target waits on the road for this, or for being handed back (<see cref="Field"/>), when
+    /// the simulation judges it the next day. <see cref="RoadResult.NoChange"/> for a party holding a road. Serial phases only.
+    /// </summary>
+    RoadResult SettleRaid(long partyId, bool won);
 
     /// <summary>
     /// Settles a fielded party's fights in the world: its points scale by <paramref name="share"/> (0 to 1). A share of 0 or less means it is

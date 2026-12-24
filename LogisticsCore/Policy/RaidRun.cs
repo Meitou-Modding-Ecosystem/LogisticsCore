@@ -990,7 +990,29 @@ public sealed class RaidRun
     /// <summary>
     /// A party reaches its target.
     /// </summary>
-    internal void Arrived(Roads.Party party, int day)
+    internal void Arrived(Roads.Party party, int day, bool? won = null)
+    {
+        Forced = won;
+        try
+        {
+            Judge(party, day);
+        }
+        finally
+        {
+            Forced = null;
+        }
+    }
+
+    /// <summary>
+    /// The outcome a dependent fought out in the world for the arrival being judged (<see cref="ILogisticsMod.SettleRaid"/>): every roll of
+    /// that arrival comes out this way; null between arrivals and for the simulation's own.
+    /// </summary>
+    internal bool? Forced { get; private set; }
+
+    /// <summary>
+    /// Judges a party's arrival at its target (<see cref="Arrived"/>).
+    /// </summary>
+    void Judge(Roads.Party party, int day)
     {
         if (_run.Owner(party.Target!) is not { } owner) return;
         if (party.Kind == PartyKind.Band)
@@ -1067,7 +1089,7 @@ public sealed class RaidRun
 
         var hit = Of(owner);
         hit.LeaderFights++;
-        if (Rng.Float(Roll(town, day, 20)) >= Roads.WinChance(party.Strength, Roads.LeaderStrength(town))) return;
+        if (!(Forced ?? Rng.Float(Roll(town, day, 20)) < Roads.WinChance(party.Strength, Roads.LeaderStrength(town)))) return;
 
         if (_run.Flip(town, party.Side) is not { } taker) return;
 
@@ -1131,7 +1153,7 @@ public sealed class RaidRun
         log.Add((day, attack));
         log.RemoveAll(r => r.Day <= day - RaidMemoryDays);
 
-        bool won = Rng.Float(roll) < Roads.WinChance(attack, Defence(node));
+        bool won = Forced ?? Rng.Float(roll) < Roads.WinChance(attack, Defence(node));
         double dead = won ? Casualties.LostToTheLast : Casualties.WonAtRetreat;
         if (_run.Minors?.At(node) is not null) _run.Minors.Fought(node, won, dead, day, i => Rng.Float(Roll($"{node}:m{i}", day, 32)));
         else _run.Defenders.Fought(node, won, dead, id => Rng.Float(Roll($"{node}:{id}", day, 32)));

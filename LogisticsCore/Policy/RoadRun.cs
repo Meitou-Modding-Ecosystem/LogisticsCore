@@ -544,7 +544,7 @@ public sealed class Roads
         Patrol(day);
         foreach (var patrol in _parties.Where(p => p.Alive && p.Fielded is null && p.Kind == PartyKind.Patrol && p.Legs.Any(l => l.Day == day)).ToList())
             Challenge(patrol, day);
-        foreach (var party in _parties.Where(p => p.Alive && p.Target is not null && p.Until == day).ToList()) Arrive(party, day);
+        foreach (var party in _parties.Where(p => p.Alive && p.Fielded is null && p.Target is not null && p.Until <= day).ToList()) Arrive(party, day);
         foreach (var party in _parties.Where(p => p.Alive && p.Fielded is null && p.Kind != PartyKind.Patrol && p.Legs.Any(l => l.Day == day))
                      .OrderBy(p => p.Id)
                      .ToList())
@@ -554,7 +554,7 @@ public sealed class Roads
         StopAtRaids(day);
         LeaveRoads(day);
 
-        foreach (var p in _parties.Where(p => p.Alive && p.Until <= day)) p.Alive = false;
+        foreach (var p in _parties.Where(p => p.Alive && p.Until <= day && (p.Fielded is null || p.Target is null))) p.Alive = false;
         _parties.RemoveAll(p => !p.Alive);
         foreach (long trip in _caravans.Where(c => c.Value.Legs.All(l => l.Day <= day)).Select(c => c.Key).ToList()) _caravans.Remove(trip);
     }
@@ -739,6 +739,22 @@ public sealed class Roads
     }
 
     /// <summary>
+    /// Settles a fielded party's raid on its target for <paramref name="modId"/> on <paramref name="day"/> (<see cref="ILogisticsMod.SettleRaid"/>):
+    /// its arrival is judged now, every roll coming out as <paramref name="won"/>, and it leaves the road.
+    /// </summary>
+    internal RoadResult SettleRaid(long id, string modId, bool won, int day)
+    {
+        if (_parties.FirstOrDefault(p => p.Alive && p.Id == id) is not { } party) return RoadResult.NotOnRoad;
+        if (party.Fielded != modId) return RoadResult.NotFielded;
+        if (party.Target is null) return RoadResult.NoChange;
+
+        _raids.Arrived(party, day, won);
+        party.Alive = false;
+        _parties.Remove(party);
+        return RoadResult.Done;
+    }
+
+    /// <summary>
     /// Settles a fielded caravan's fights for <paramref name="modId"/> on <paramref name="day"/> (<see cref="ILogisticsMod.SettleCaravan"/>).
     /// </summary>
     internal RoadResult SettleCaravan(long trip, string modId, double guardShare, IReadOnlyDictionary<string, double> goodsLeft, string? takenBy,
@@ -761,6 +777,12 @@ public sealed class Roads
         Lost(caravan, road, by, units);
         return RoadResult.Done;
     }
+
+    /// <summary>
+    /// Whether a party on the road would attack a caravan on the road (<see cref="Hostile"/>); false when either is gone.
+    /// </summary>
+    internal bool Attacks(long partyId, long trip) =>
+        _parties.FirstOrDefault(p => p.Alive && p.Id == partyId) is { } party && _caravans.TryGetValue(trip, out var caravan) && Hostile(party, caravan);
 
     /// <summary>
     /// Whether a dependent fields the caravan carrying <paramref name="trip"/>.
