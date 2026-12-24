@@ -5,7 +5,7 @@ namespace Logistics.Core;
 
 /// <summary>
 /// The network's save sidecar (docs/logistics-core.md "Save"): JSON with a schema version, the clock (and how far the debug tools ran it ahead),
-/// each node's holder, state, penalty, stocked people, goods and facilities, the next person and facility ids, the economy's last day, and the
+/// each node's holder, state, penalty, stocked people, goods, whether it is cut off from its parent and facilities, the next person and facility ids, the economy's last day, and the
 /// queued events. A saved node the world lacks (its mod is gone) is kept verbatim, people and facilities included, and written again; a saved holder that is no longer allowed (the
 /// dependent that allowed it is gone) reverts to the node's seeded holder, logged. A schema 1 save (before squad stock)
 /// keeps the stock as seeded; a schema 1 or 2 save (before the economy) keeps the economy as seeded.
@@ -66,6 +66,7 @@ public static class NetworkSave
         ["penaltyUntil"] = node.PenaltyUntil,
         ["people"] = new JsonArray([.. people.Select(PersonJson)]),
         ["goods"] = new JsonObject(economy.OwnGoods(node.Seed.Id).Select(g => KeyValuePair.Create(g.Key, (JsonNode?)g.Value))),
+        ["cutOff"] = economy.IsCutOff(node.Seed.Id),
         ["facilities"] = new JsonArray([.. facilities.Select(FacilityJson)]),
     };
 
@@ -147,6 +148,7 @@ public static class NetworkSave
             if (hasStock) RestorePeople(network.Squads, id, entry["people"]?.AsArray() ?? [], log);
             if (!hasEconomy) continue;
 
+            network.Economy.CutOff(id, entry["cutOff"]?.GetValue<bool>() ?? false);
             RestoreGoods(network.Economy, id, entry["goods"] as JsonObject ?? [], log);
             RestoreFacilities(network.Economy, id, entry["facilities"]?.AsArray() ?? [], log);
         }

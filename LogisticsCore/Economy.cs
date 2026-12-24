@@ -834,11 +834,12 @@ public sealed class Economy
     #region Save and hash
 
     /// <summary>
-    /// Empties the stocks and facilities and sets the counters (load, before the saved ones are put back).
+    /// Empties the stocks, cut-offs and facilities and sets the counters (load, before the saved ones are put back).
     /// </summary>
     internal void Clear(long nextFacility, long lastDay)
     {
         _stock.Clear();
+        _cutOff.Clear();
         _facilities.Clear();
         NextFacilityId = Math.Max(1, nextFacility);
         LastDay = lastDay;
@@ -866,7 +867,7 @@ public sealed class Economy
     }
 
     /// <summary>
-    /// Adds the economy to a world's state hash: the counters, every node's stock and every facility with its workers.
+    /// Adds the economy to a world's state hash: the counters, every node's stock, the estates cut off and every facility with its workers.
     /// </summary>
     public void Hash(ref StateHasher hasher)
     {
@@ -881,6 +882,9 @@ public sealed class Economy
                 hasher.Add(amount);
             }
         }
+
+        hasher.Add(_cutOff.Count);
+        foreach (string nodeId in _cutOff.Order(StringComparer.Ordinal)) hasher.Add(Rng.StableHash(nodeId));
 
         hasher.Add(_facilities.Count);
         foreach (var f in _facilities.Values) Hash(ref hasher, f);

@@ -598,6 +598,26 @@ public class EconomyTests
     }
 
     [Fact]
+    public void An_estate_cut_off_from_its_parent_stays_cut_off_through_a_save()
+    {
+        var network = EstateNetwork();
+        network.AdvanceTo(264);
+        network.Economy.CutOff(Farm, true);
+        network.AdvanceTo(288);
+        var stream = new MemoryStream();
+        NetworkSave.Write(network, [], stream);
+        stream.Position = 0;
+
+        var loaded = EstateNetwork();
+        NetworkSave.Read(loaded, stream, _ => { });
+
+        Assert.True(loaded.Economy.IsCutOff(Farm));
+        Assert.Equal(network.Economy.Goods(Farm), loaded.Economy.Goods(Farm));
+        Assert.Equal(network.Economy.Goods(Fort), loaded.Economy.Goods(Fort));
+        Assert.Equal(Hash(network), Hash(loaded));
+    }
+
+    [Fact]
     public void Dependents_set_and_clear_estates_and_a_parent_that_is_an_estate_itself_is_ignored()
     {
         var rules = new EconomyRules();
