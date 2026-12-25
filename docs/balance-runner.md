@@ -203,6 +203,7 @@ dotnet run --project LogisticsRunner -- economy --trade --stores --raids --playe
   else to the player. Its estates follow it; an estate whose road to its parent is held keeps its own stock until the road opens.
 - A faction collapses when it has lost 2 towns; it keeps fighting while it holds one. The Starved column is the food rule: ate under half
   its food over 7 days and raised no squad in 9. Runs without `--stores` starve in the first week while trade starts.
+  The last column counts town days starving and town days a town could be flipped (docs/logistics-core.md "Starving").
 - `--sack`: a won raid stops every working facility in the town for 3 days and carries off half of each stored good, uncapped (default: one
   facility, a quarter of each good up to 50).
 

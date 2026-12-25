@@ -253,6 +253,12 @@ public sealed class LogisticsCoreEntry : IMod, ILogisticsApi, IModDependents
     public bool Attacks(long partyId, long trip) => _current?.Policy?.Run.Attacks(partyId, trip) ?? false;
 
     /// <inheritdoc />
+    public TownHunger? TownHunger(string nodeId) => _current?.Policy?.Run.TownHungerOf(nodeId);
+
+    /// <inheritdoc />
+    public FactionHunger? FactionHunger(string faction) => _current?.Policy?.Run.FactionHungerOf(faction);
+
+    /// <inheritdoc />
     public void DependentFailed(string modId)
     {
         _rules.Remove(modId);

@@ -229,12 +229,12 @@ public sealed class RaidRun
     /// A faction has starved when it ate less than this share of its food over <see cref="CollapseDays"/> days and raised no squad in
     /// <see cref="CollapseMusterDays"/> days.
     /// </summary>
-    public const double CollapseFed = 0.5;
+    public const double CollapseFed = Hunger.FactionStarvingFed;
 
     /// <summary>
-    /// The window starving is judged over.
+    /// The window starving is judged over, and the days without a muster a starved faction has gone.
     /// </summary>
-    public const int CollapseDays = 7, CollapseMusterDays = 9;
+    public const int CollapseDays = Hunger.Days, CollapseMusterDays = 9;
 
     /// <summary>
     /// Days between two sabotage contracts, and the days a contracted blockade walks its road.
@@ -245,7 +245,7 @@ public sealed class RaidRun
     /// A town is starving under this share fed over <see cref="CollapseDays"/> days; starving and within <see cref="RespawnDays"/> of a lost raid
     /// (its people still recovering) it can be flipped by killing its leader.
     /// </summary>
-    public const double StarvingFed = 0.5;
+    public const double StarvingFed = Hunger.TownStarvingFed;
 
     /// <summary>
     /// Days a raided town's people take to come back (<see cref="KnockOutHours"/>).
@@ -470,47 +470,26 @@ public sealed class RaidRun
     }
 
     /// <summary>
-    /// Records a faction's day of eating.
+    /// Share of its food a node ate over the <see cref="CollapseDays"/> days up to <paramref name="day"/> (<see cref="Hunger"/>).
     /// </summary>
-    public void Ate(string faction, int day, double need, double eaten)
-    {
-        var t = Of(faction);
-        t.Need.TryAdd(day, 0);
-        t.Eaten.TryAdd(day, 0);
-        t.Need[day] += need;
-        t.Eaten[day] += eaten;
-    }
-
-    /// <summary>
-    /// What each node needed and ate, by day.
-    /// </summary>
-    readonly Dictionary<string, Dictionary<int, (double Need, double Eaten)>> _nodeFood = new(StringComparer.Ordinal);
-
-    /// <summary>
-    /// Records a node's day of eating.
-    /// </summary>
-    public void NodeAte(string node, int day, double need, double eaten)
-    {
-        if (!_nodeFood.TryGetValue(node, out var days)) _nodeFood[node] = days = [];
-        days[day] = (need, eaten);
-    }
-
-    /// <summary>
-    /// Share of its food a node ate over the <see cref="CollapseDays"/> days up to <paramref name="day"/> (all of it with no record).
-    /// </summary>
-    public double NodeFed(string node, int day)
-    {
-        if (!_nodeFood.TryGetValue(node, out var days)) return 1;
-
-        var week = Enumerable.Range(day - CollapseDays + 1, CollapseDays).Select(d => days.GetValueOrDefault(d)).ToList();
-        double need = week.Sum(w => w.Need);
-        return need > 0 ? week.Sum(w => w.Eaten) / need : 1;
-    }
+    public double NodeFed(string node, int day) => _run.Hunger.TownFed(node, day);
 
     /// <summary>
     /// Records a muster.
     /// </summary>
     public void Mustered(string faction, int day) => Of(faction).LastMuster = day;
+
+    /// <summary>
+    /// Counts a faction's towns starving today and those that could be flipped tomorrow.
+    /// </summary>
+    void CountTowns(Tally t, string faction, int day)
+    {
+        foreach (string node in _run.FactionNodes(faction))
+        {
+            if (_run.Hunger.TownStarving(node, day)) t.TownStarvingDays++;
+            if (Flippable(node, day + 1)) t.CouldFlipDays++;
+        }
+    }
 
     /// <summary>
     /// Judges collapse at the end of the day.
@@ -520,7 +499,7 @@ public sealed class RaidRun
         foreach (string f in _run.Majors)
         {
             var t = Of(f);
-            double fed = Fed(t, day - CollapseDays + 1, day);
+            double fed = _run.Hunger.FactionFed(f, day);
             if (day >= CollapseDays && fed < t.LowestFed)
             {
                 t.LowestFed = fed;
@@ -528,22 +507,8 @@ public sealed class RaidRun
             }
 
             if (t.StarvedAt is null && day >= CollapseDays && fed < CollapseFed && day - t.LastMuster >= CollapseMusterDays) t.StarvedAt = day;
+            CountTowns(t, f, day);
         }
-    }
-
-    /// <summary>
-    /// Share of its food a faction ate from day <paramref name="from"/> to <paramref name="to"/>.
-    /// </summary>
-    static double Fed(Tally t, int from, int to)
-    {
-        double need = 0, eaten = 0;
-        for (int d = from; d <= to; d++)
-        {
-            need += t.Need.GetValueOrDefault(d);
-            eaten += t.Eaten.GetValueOrDefault(d);
-        }
-
-        return need > 0 ? eaten / need : 1;
     }
 
     #endregion
@@ -982,7 +947,13 @@ public sealed class RaidRun
 
     /// <summary>
     /// Whether a town can be flipped: starving (under <see cref="StarvingFed"/> over <see cref="CollapseDays"/> days) and still recovering from a
-    /// raid it lost within <see cref="RespawnDays"/> days (<paramref name="grace"/> more for a squad already on its way).
+    /// raid it lost within <see cref="RespawnDays"/> days. Only the player's attack or an assassination squad then flips it; news can tell
+    /// the player it could fall.
+    /// </summary>
+    public bool CouldFlip(string town, int day) => Flippable(town, day);
+
+    /// <summary>
+    /// <see cref="CouldFlip"/>, with <paramref name="grace"/> days more of the raid's recovery for a squad already on its way.
     /// </summary>
     bool Flippable(string town, int day, int grace = 0) =>
         NodeFed(town, day - 1) < StarvingFed && _lostAt.TryGetValue(town, out int at) && day - at <= RespawnDays + grace;
@@ -1487,14 +1458,9 @@ public sealed class RaidRun
         public int? StarvedAt;
 
         /// <summary>
-        /// Food needed by day.
+        /// Town days spent starving, and town days a town could have been flipped (<see cref="CouldFlip"/>).
         /// </summary>
-        public Dictionary<int, double> Need { get; } = [];
-
-        /// <summary>
-        /// Food eaten by day.
-        /// </summary>
-        public Dictionary<int, double> Eaten { get; } = [];
+        public int TownStarvingDays, CouldFlipDays;
 
         /// <summary>
         /// The day of its last muster.
@@ -1534,7 +1500,7 @@ public sealed class RaidRun
     /// <summary>
     /// Share of its food a faction ate over the last <see cref="CollapseDays"/> days up to <paramref name="day"/>.
     /// </summary>
-    public double FedAt(string faction, int day) => Fed(Of(faction), day - CollapseDays + 1, day);
+    public double FedAt(string faction, int day) => _run.Hunger.FactionFed(faction, day);
 
     /// <summary>
     /// The raid table for the whole run up to <paramref name="days"/>.
@@ -1547,15 +1513,15 @@ public sealed class RaidRun
                 + $"from day {p.From} for {p.Days} days.").AppendLine();
         text.AppendLine("| Faction | Raids on it (bands / minors / wild / player / contracts) | Won | Wrecked | Deposits failed "
             + "| Spoils lost / taken | Bands lost | Caravans ambushed | Lowest fed (7 days) | Fed at the end | Collapsed "
-            + "| Caravans taken on the road / beat off / lost at a raid / to crime | Patrol fights won / lost | Leader fights | Towns lost | Starved |");
-        text.AppendLine("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
+            + "| Caravans taken on the road / beat off / lost at a raid / to crime | Patrol fights won / lost | Leader fights | Towns lost | Starved | Town days starving / could flip |");
+        text.AppendLine("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
         foreach (string f in _run.Majors)
         {
             var t = Of(f);
             text.AppendLine($"| {_run.Name(f)} | {t.Bands} / {t.Minors} / {t.Wild} / {t.Player} / {t.Contracts} | {t.Won} | {t.Wrecked} "
                 + $"| {t.DepositsFailed} | {N(t.SpoilsLost)} / {N(t.SpoilsTaken)} | {t.BandsLost} | {t.Ambushed} "
                 + $"| {Pct(t.LowestFed)} (day {t.LowestDay}) | {Pct(FedAt(f, days))} | {(t.CollapsedAt is { } c ? $"day {c}" : "no")} "
-                + $"| {t.RoadTaken} / {t.RoadHeld} / {t.StoppedAtRaid} / {t.RoadCrime} | {t.PatrolWon} / {t.PatrolLost} | {t.LeaderFights} | {Towns(t)} | {(t.StarvedAt is { } s ? $"day {s}" : "no")} |");
+                + $"| {t.RoadTaken} / {t.RoadHeld} / {t.StoppedAtRaid} / {t.RoadCrime} | {t.PatrolWon} / {t.PatrolLost} | {t.LeaderFights} | {Towns(t)} | {(t.StarvedAt is { } s ? $"day {s}" : "no")} | {t.TownStarvingDays} / {t.CouldFlipDays} |");
         }
 
         text.AppendLine();

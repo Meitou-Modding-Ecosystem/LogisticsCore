@@ -811,6 +811,16 @@ public sealed class TradeRun
     internal LevySquads Levies { get; }
 
     /// <summary>
+    /// How well each town and faction ate over the last week.
+    /// </summary>
+    public Hunger Hunger { get; } = new();
+
+    /// <summary>
+    /// The day the run is on.
+    /// </summary>
+    internal int Today => _today;
+
+    /// <summary>
     /// The majors' town defenders.
     /// </summary>
     internal DefenceSquads Defenders { get; }
@@ -1033,9 +1043,43 @@ public sealed class TradeRun
             default:
                 Ship(day);
                 _raids?.Judge(day);
+                NoticeHunger(day);
                 break;
         }
     }
+
+    /// <summary>
+    /// Each town's starving and could-flip state as last announced.
+    /// </summary>
+    readonly Dictionary<string, (bool Starving, bool CouldFlip)> _hungerShown = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Announces each town whose starving or could-flip state changed today (<see cref="TownHungerChanged"/>), for news and rumours.
+    /// </summary>
+    void NoticeHunger(int day)
+    {
+        foreach (string node in StockNodes())
+        {
+            var now = (Hunger.TownStarving(node, day), _raids?.CouldFlip(node, day + 1) == true);
+            if (_hungerShown.GetValueOrDefault(node) == now) continue;
+
+            _hungerShown[node] = now;
+            _network.Raise(new TownHungerChanged(_network.Hour, node, now.Item1, now.Item2));
+        }
+    }
+
+    /// <summary>
+    /// A town's food and starving state for the API.
+    /// </summary>
+    internal TownHunger TownHungerOf(string node) =>
+        new(node, Hunger.TownFed(node, _today), Hunger.TownStarving(node, _today), _raids?.CouldFlip(node, _today + 1) == true);
+
+    /// <summary>
+    /// A faction's food and starving state for the API, with its starving towns.
+    /// </summary>
+    internal FactionHunger FactionHungerOf(string faction) =>
+        new(faction, Hunger.FactionFed(faction, _today), Hunger.FactionStarving(faction, _today),
+            [.. FactionNodes(faction).Where(n => Hunger.TownStarving(n, _today))]);
 
     /// <summary>
     /// The day's first step.
@@ -1549,9 +1593,7 @@ public sealed class TradeRun
             var tally = TallyOf(Owner(node)!);
             tally.FoodNeeded += need;
             tally.FoodEaten += eaten;
-            _raids?.Ate(Owner(node)!, _today, need, eaten);
-            Levies.Ate(Owner(node)!, _today, need, eaten);
-            _raids?.NodeAte(node, _today, need, eaten);
+            Hunger.Ate(node, Owner(node)!, _today, need, eaten);
         }
     }
 

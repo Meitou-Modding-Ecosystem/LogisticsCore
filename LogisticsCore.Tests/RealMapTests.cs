@@ -215,7 +215,7 @@ public class RealMapTests
     {
         string report = ShekRun(null, days: 90);
 
-        var rows = Regex.Matches(report, @"\| (\d+) / (\d+) / (\d+) / \d+ \| \d+ / \d+ \| \d+ \| (\d+) \| (?:day \d+|no) \|\r?\n");
+        var rows = Regex.Matches(report, @"\| (\d+) / (\d+) / (\d+) / \d+ \| \d+ / \d+ \| \d+ \| (\d+) \| (?:day \d+|no) \| \d+ / \d+ \|\r?\n");
         Assert.Equal(8, rows.Count);
         Assert.True(rows.Sum(r => int.Parse(r.Groups[1].Value)) > 0, report);
         Assert.True(rows.Sum(r => int.Parse(r.Groups[2].Value)) > 0, report);
