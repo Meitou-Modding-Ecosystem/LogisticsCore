@@ -191,9 +191,10 @@ resources this way without replacing Logistics Core's tables.
 
 ## Items
 
-What a shopkeeper's purchase from the player adds to the town's stock (LogisticsCore #60; `GoodForItem(itemId)`, built from the loaded game). A
-sale in the trade window to a trader standing in a town (the game's own town lookup) adds it; a buy-back of that sale takes it out again, never
-below none. What the player buys from a trader comes from the trader's shop and leaves the stock alone.
+What a shopkeeper's purchase from a player adds to the town's stock (LogisticsCore #60; `GoodForItem(itemId)`, built from the loaded game). A
+sale in the trade window to a trader standing in a town (the game's own town lookup) by any played clan (the host's or a joined player's) adds
+it; a buy-back of that sale takes it out again, never below none. What a player buys from a trader comes from the trader's shop and leaves the
+stock alone.
 
 | Item | Counts as |
 | --- | --- |

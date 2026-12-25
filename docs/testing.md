@@ -35,7 +35,8 @@ after each policy step and after each debug command, so they are cheap and safe 
 - Names: a node or good by id or name, or a unique part of it (`lc node squin`, `lc buy weap 2`); a faction by id or the start of its name.
 - `lc trade`, `lc raids`, `lc minors`, `lc squads`, `lc crime` and `lc contract` need the simulation on; `lc contract` also needs off-screen raids.
 - `lc day` keeps the economy that many days ahead of the world's clock (saved as `ahead`); the economy then goes on hour by hour from there.
-- The quartermaster pays and charges the good's catalogue price (`lc goods`) in the player's cats. A buy rounds to whole items and refuses when
+- The quartermaster pays and charges the good's catalogue price (`lc goods`) in the cats of the clan that gives the command (in multiplayer, each
+  player's own clan; only with a character that player may order). A buy rounds to whole items and refuses when
   the node holds too little or the cats are short; what does not fit the inventory drops at the character's feet. A sale takes items that
   count as the good (`GoodForItem`). Items handed out: Bread (1.5 food each), Katana (weapons), Mercenary Leather Armour (armour), and the
   first item the game has for each other good (Iron Plates, Leather, Raw Iron, ...). Meat has none: raw meat items count as food.

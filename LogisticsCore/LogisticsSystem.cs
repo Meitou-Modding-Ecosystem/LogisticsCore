@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using Meitou.Modding;
 using Meitou.Simulation;
 using Meitou.Simulation.Items;
+using Meitou.Simulation.Player;
 using Meitou.Simulation.Trading;
 using Logistics.Core.Policy;
 
@@ -101,13 +102,13 @@ public sealed class LogisticsSystem(LogisticsNetwork network, Subscriptions.Deli
     #endregion
 
     /// <summary>
-    /// A deal in a trade window: what the player sells a town's trader goes into the town's stock (<see cref="ShopSales"/>).
+    /// A deal in a trade window: what any played clan sells a town's trader goes into the town's stock (<see cref="ShopSales"/>).
     /// </summary>
     public void Traded(World world, in TradeSale sale)
     {
         if (shop is null) return;
 
-        var (sign, trader) = shop.Effect(sale);
+        var (sign, trader) = shop.Effect(world, sale);
         if (sign == 0 || !world.Characters.TryResolveNext(trader, out int slot)) return;
         if (shop.NodeAt(world.Characters.Next[slot].Position) is not { } node) return;
 
@@ -184,30 +185,32 @@ public sealed class LogisticsSystem(LogisticsNetwork network, Subscriptions.Deli
         : Policy.Run.Contract(contract.Kind, contract.Node));
 
     /// <summary>
-    /// One quartermaster deal with the character's inventory and the player's money.
+    /// One quartermaster deal with the character's inventory and the money of the clan that gave the command (its seat's faction): in a multiplayer
+    /// game each clan pays and is paid for its own deals, and a seat deals only with a character it may order.
     /// </summary>
     Deal Trade(World world, LogisticsTrade trade)
     {
         var table = world.Characters;
-        if (!table.TryResolveNext(trade.Character, out int slot) || table.Cold(slot)?.Inventory is not { } inventory)
+        if (world.Players.SeatOf(trade) is not { } seat || world.Ordered(trade, [trade.Character]).Count == 0
+            || !table.TryResolveNext(trade.Character, out int slot) || table.Cold(slot)?.Inventory is not { } inventory)
             return new Deal(false, "Logistics: the selected character is gone.");
         if (Network.Economy.Catalog.Good(trade.Good) is not { } good) return new Deal(false, $"Logistics: no good {trade.Good}.");
 
-        var deal = trade.Buy ? Buy(world, slot, inventory, trade, good) : Sell(world, inventory, trade, good);
+        var deal = trade.Buy ? Buy(world, slot, inventory, trade, good, seat.Faction) : Sell(inventory, trade, good, seat.Faction);
         return deal with { Message = "Logistics: " + deal.Message };
     }
 
     /// <summary>
     /// Buys out of the node's stock into the inventory (what does not fit drops at the character's feet).
     /// </summary>
-    Deal Buy(World world, int slot, Inventory inventory, LogisticsTrade trade, GoodType good)
+    Deal Buy(World world, int slot, Inventory inventory, LogisticsTrade trade, GoodType good, PlayerFaction clan)
     {
         if (!_debug.Items.TryGetValue(good.Id, out var item) || _debug.Make is null) return new Deal(false, $"No item stands for {good.Name}.");
 
-        var deal = Quartermaster.Buy(Network, trade.Node, good, trade.Units, item, world.Player.Money);
+        var deal = Quartermaster.Buy(Network, trade.Node, good, trade.Units, item, clan.Money);
         if (!deal.Done) return deal;
 
-        world.Player.Money -= deal.Cats;
+        clan.Money -= deal.Cats;
         foreach (var made in Made(item, deal.Items))
         {
             if (!inventory.Add(made)) world.GroundItems.Drop(made, world.Characters.Next[slot].Position, 0);
@@ -238,7 +241,7 @@ public sealed class LogisticsSystem(LogisticsNetwork network, Subscriptions.Deli
     /// <summary>
     /// Sells carried items (in the grids, never worn ones) that count as the good into the node's stock, about the units asked.
     /// </summary>
-    Deal Sell(World world, Inventory inventory, LogisticsTrade trade, GoodType good)
+    Deal Sell(Inventory inventory, LogisticsTrade trade, GoodType good, PlayerFaction clan)
     {
         double wanted = trade.Units, units = 0;
         int sold = 0;
@@ -256,7 +259,7 @@ public sealed class LogisticsSystem(LogisticsNetwork network, Subscriptions.Deli
         }
 
         var deal = Quartermaster.Sell(Network, trade.Node, good, sold, units);
-        if (deal.Done) world.Player.Money += deal.Cats;
+        if (deal.Done) clan.Money += deal.Cats;
         return deal;
     }
 
