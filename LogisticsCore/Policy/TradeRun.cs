@@ -1163,13 +1163,23 @@ public sealed class TradeRun
     void Arrive(int day)
     {
         _trips.Clear();
-        foreach (var t in _transit.Where(t => t.Day <= day))
+        foreach (var t in TakeDue(_transit, day, t => t.Day))
         {
             if (_raids?.Roads.Raided(t.Node, day) == true) _raids.CaravanStopped(t.Node, [Owner(t.Node)!], t.Amount);
             else if (t.Good.StartsWith(SignaturePrefix, StringComparison.Ordinal)) _signatures.Arrived(t.Trip, day);
             else _network.Economy.AddGoods(t.Node, t.Good, t.Amount);
         }
-        _transit.RemoveAll(t => t.Day <= day);
+    }
+
+    /// <summary>
+    /// Takes the goods due by <paramref name="day"/> off the road. An arrival can send a caravan (a signature good reaching a faction that
+    /// already holds one is sold on), so arrivals are handled from this list: a caravan sent meanwhile stays on the road for a later day.
+    /// </summary>
+    internal static List<T> TakeDue<T>(List<T> transit, int day, Func<T, int> due)
+    {
+        var arrived = transit.Where(t => due(t) <= day).ToList();
+        transit.RemoveAll(t => due(t) <= day);
+        return arrived;
     }
 
     #endregion
