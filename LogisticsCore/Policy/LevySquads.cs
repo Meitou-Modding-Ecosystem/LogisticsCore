@@ -524,6 +524,16 @@ public sealed class LevySquads
     }
 
     /// <summary>
+    /// The ready levies of the levy squads (no defence squads) living at <paramref name="town"/>, at home and not in <paramref name="away"/>, by
+    /// id: what a war band can take from the town, whole squads or not.
+    /// </summary>
+    internal List<StockedPerson> ReadyAt(string town, ISet<long> away) =>
+        [.. _squads.Where(s => s.Node == town && s.Role is null)
+            .SelectMany(Members)
+            .Where(p => p.State == PersonState.Ready && p.NodeId == town && !away.Contains(p.Id))
+            .OrderBy(p => p.Id)];
+
+    /// <summary>
     /// A levy died: it leaves its squad. A free squad left empty comes back <see cref="FreeBackDays"/> days later; an empty paid squad is gone.
     /// </summary>
     public void Lost(long id, int day)

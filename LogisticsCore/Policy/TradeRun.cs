@@ -2149,6 +2149,11 @@ public sealed class TradeRun
             && t.Stops.Any(s => Days(s, to) <= StopRange));
 
     /// <summary>
+    /// Whether a node holds <paramref name="food"/> above what it wants, to send with a party.
+    /// </summary>
+    internal bool CanProvision(string node, double food) => Spare(node, EconomyCatalog.Food) >= food;
+
+    /// <summary>
     /// Takes <paramref name="food"/> from a node's stores for a party it sends, when it holds that much above what it wants; false (nothing
     /// taken) when it can't spare it.
     /// </summary>
