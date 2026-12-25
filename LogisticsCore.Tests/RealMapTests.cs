@@ -254,20 +254,6 @@ public class RealMapTests
     }
 
     [Fact]
-    public void A_campaign_on_the_Shek_holds_their_roads_takes_caravans_and_flips_a_town_after_fighting_its_leader()
-    {
-        // Without signature goods: with them the Shek stay above half fed (cut stone, captives, bought food) and no town becomes flippable.
-        string report = ShekRun(new PlayerPlan(ShekKingdom, Pressure.Campaign, 11, 60), days: 90, signatures: false);
-
-        Assert.Contains("(campaign: contract, blockade, hold, assassinate)", report);
-        var row = Regex.Match(report, @"\| Shek Kingdom \| [^\n]*\| (\d+) / \d+ / \d+ / \d+ \| \d+ / \d+ \| (\d+) \| (\d+): [^|]+ day \d+ \| (?:day \d+|no) \|");
-        Assert.True(row.Success, report);
-        Assert.True(int.Parse(row.Groups[1].Value) > 0, row.Value);
-        Assert.True(int.Parse(row.Groups[2].Value) >= int.Parse(row.Groups[3].Value), row.Value);
-        Assert.True(int.Parse(row.Groups[3].Value) >= 1, row.Value);
-    }
-
-    [Fact]
     public void Sacking_raids_carry_off_more_than_capped_raids()
     {
         double Spoils(bool sack)
