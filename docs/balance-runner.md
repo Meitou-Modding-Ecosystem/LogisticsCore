@@ -148,6 +148,8 @@ dotnet run --project LogisticsRunner -- economy --trade --stores --raids --playe
   lost to their faction; the rest get home out of action for 3 days. A winning band loses 5.2% dead. Only the dead and captured are
   replaced: a town replaces its dead defenders a squad at a time for 5 food, 1 weapons and 1 armour a head while keeping 3 days of food,
   and a dead worker comes back from the town for food. Minor raiders, wild raiders and the player lose nobody the runner tracks.
+- A town that could flip borrows a squad of defenders from its faction's nearest fed town, and a starving town's food ships first
+  (docs/logistics-core.md "Starving"); the report counts the squads sent.
 - A won raid takes a quarter of each good in the node's stores (at most 50 of each; a major's band carries them home) and knocks one
   facility's workers out for 3 days (each dies at 5.0%). The town then recovers until its workers are back: raids won meanwhile take at
   most a tenth of what it held after the first, in all, and hit no workers or facilities. A node that loses again within 7 days of a lost

@@ -129,8 +129,13 @@ a faction when its people, all its towns together, did. A faction can eat well w
 - `FactionHunger(faction)`: the share eaten, `Starving`, and its `StarvingTowns`.
 - `TownHungerChanged` (`Starving`, `CouldFlip`) is queued at the end of a policy day for each town whose state changed.
 
-The record covers the last 7 days and is not saved: after a load every town counts as fed until it has eaten again. Raiders already value a
-town by the goods in its stock, so a starving town is a poorer target.
+The record covers the last 7 days and is saved with the policy. Raiders value a town by the goods in its stock, so a starving town is a
+poorer target. A faction answers a starving town:
+
+- **Food first**: a starving town's food is shipped before any other want of any town, from its own faction first, then by trade.
+- **Guard**: a town that could flip borrows one squad of defenders (city guard before city watch) from the nearest town of its faction that
+  isn't starving or could flip itself and keeps another squad of that role. They move at once and go home once the town no longer starves.
+  Paid defence squads stay where they were raised.
 
 ### Fielded on the road
 

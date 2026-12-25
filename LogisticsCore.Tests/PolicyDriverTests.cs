@@ -115,6 +115,80 @@ public class PolicyDriverTests
         Assert.All(run.FactionNodes(faction).Select(run.TownHungerOf), t => Assert.Equal(t.Fed < Hunger.TownStarvingFed, t.Starving));
     }
 
+    [Fact]
+    public void A_faction_guards_a_town_that_could_flip_with_defenders_from_its_nearest_fed_town_and_takes_them_home_once_it_is_fed()
+    {
+        var system = Ran(Map(), 1, []);
+        var run = system.Policy!.Run;
+        string town = HungryTown(run), faction = run.Owner(town)!;
+        var before = DefenderIds(run, town);
+
+        Starve(run, town);
+        run.Raids!.LostRaid(town, run.Today);
+        Hours(system, 24 * 2 + 1, 24 * 3 + 1);
+
+        var lent = DefenderIds(run, town).Except(before).ToList();
+        Assert.True(run.Raids.CouldFlip(town, run.Today + 1));
+        Assert.NotEmpty(lent);
+        var squad = lent.Select(id => run.Network.Squads.Find(id)!).ToList();
+        var role = DefenceSquads.RoleOf(squad[0].SquadType)!.Value;
+        Assert.Equal(SquadRoles.Spec(role).Heads, lent.Count);
+        Assert.All(squad, p => Assert.Equal(role, DefenceSquads.RoleOf(p.SquadType)));
+        var donor = run.StockNodes().Single(n => n != town && run.Defenders.Lent(n, lent));
+        Assert.Equal(faction, run.Owner(donor));
+        Assert.True(Count(run, donor, role) >= SquadRoles.Spec(role).Heads, "the donor keeps a squad of the role it lent");
+
+        for (int day = run.Today + 1; day <= run.Today + Hunger.Days; day++) run.Hunger.Ate(town, "nobody", day, need: 1, eaten: 1e6);
+        Hours(system, 24 * 3 + 1, 24 * 4 + 1);
+
+        Assert.All(lent, id => Assert.Equal(donor, run.Network.Squads.Find(id)!.NodeId));
+        Assert.Empty(run.Defenders.LentOut());
+    }
+
+    [Fact]
+    public void A_starving_town_s_food_is_shipped_before_any_other_want()
+    {
+        long Fed(bool starving)
+        {
+            var system = Ran(Map(), 1, []);
+            var run = system.Policy!.Run;
+            string town = HungryTown(run);
+            if (starving) Starve(run, town);
+            foreach (string n in run.StockNodes()) run.Network.Economy.TakeGoods(n, EconomyCatalog.Food, run.Network.Economy.Amount(n, EconomyCatalog.Food) * 0.9);
+            Hours(system, 24 * 2 + 1, 24 * 3 + 1);
+            return (long)Math.Round(run.Network.Economy.Amount(town, EconomyCatalog.Food) + run.Inbound(town, EconomyCatalog.Food));
+        }
+
+        long starving = Fed(starving: true), fed = Fed(starving: false);
+        Assert.True(starving > fed, $"a starving town is sent {starving} food, as a fed one {fed}");
+    }
+
+    /// <summary>
+    /// The stock town the policy's first faction with more than two towns feeds first.
+    /// </summary>
+    static string HungryTown(TradeRun run) =>
+        run.StockNodes().First(t => run.Owner(t) is { } f && run.Majors.Contains(f) && run.StockNodes().Count(n => run.Owner(n) == f) > 2);
+
+    /// <summary>
+    /// Books a week of <paramref name="town"/> eating nothing, to no faction so its own faction's record stays as it ate.
+    /// </summary>
+    static void Starve(TradeRun run, string town)
+    {
+        for (int day = run.Today + 1; day <= run.Today + Hunger.Days; day++) run.Hunger.Ate(town, "nobody", day, need: 1e6, eaten: 0);
+    }
+
+    /// <summary>
+    /// The ids of a town's defenders.
+    /// </summary>
+    static HashSet<long> DefenderIds(TradeRun run, string town) =>
+        [.. run.Network.Squads.People(town).Where(p => DefenceSquads.RoleOf(p.SquadType) is not null).Select(p => p.Id)];
+
+    /// <summary>
+    /// A town's ready defenders of a role.
+    /// </summary>
+    static int Count(TradeRun run, string town, SquadRole role) =>
+        run.Network.Squads.People(town).Count(p => p.State == PersonState.Ready && DefenceSquads.RoleOf(p.SquadType) == role);
+
     /// <summary>
     /// A system that has run <paramref name="days"/> days with raids, its events heard into <paramref name="heard"/>.
     /// </summary>
