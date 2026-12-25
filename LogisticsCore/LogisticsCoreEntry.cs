@@ -93,11 +93,15 @@ public sealed class LogisticsCoreEntry : IMod, ILogisticsApi, IModDependents
         };
 
     /// <summary>
-    /// How a world finds the town a trader stands in (the game's own town lookup) and whether a faction is the player's.
+    /// How a world finds the town a trader stands in (the game's own town lookup) and whether a faction is played: the host's or any other
+    /// clan's in a multiplayer game.
     /// </summary>
     internal static ShopSales ShopFor(PopulationData data) => new(
         at => data.TownAt(at) is >= 0 and var site && data.Sites[site].InstanceId is { Length: > 0 } ? VanillaNodes.NodeId(data.Sites[site]) : null,
-        faction => data.Relations.Contains(faction) && data.Relations.Factions[faction].Id == FactionData.PlayerId);
+        faction => data.Relations.Contains(faction) && data.Relations.Factions[faction].Id == FactionData.PlayerId)
+    {
+        Played = data.IsPlayerFaction,
+    };
 
     /// <summary>
     /// Whether two factions (record ids) are hostile in the world now, either way round (at or below the game's hostile threshold).
