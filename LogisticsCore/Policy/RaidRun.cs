@@ -953,6 +953,11 @@ public sealed class RaidRun
     public bool CouldFlip(string town, int day) => Flippable(town, day);
 
     /// <summary>
+    /// Records that <paramref name="town"/> lost a raid on <paramref name="day"/> (for tests).
+    /// </summary>
+    internal void LostRaid(string town, int day) => _lostAt[town] = day;
+
+    /// <summary>
     /// <see cref="CouldFlip"/>, with <paramref name="grace"/> days more of the raid's recovery for a squad already on its way.
     /// </summary>
     bool Flippable(string town, int day, int grace = 0) =>
@@ -1534,6 +1539,8 @@ public sealed class RaidRun
                 .AppendLine();
         foreach (string f in _run.Majors.Where(f => _run.Levies.DefenceOf(f) > 0))
             text.AppendLine($"{_run.Name(f)} keeps {_run.Levies.DefenceOf(f)} paid defence squads ({_run.Levies.ShoddyOf(f)} in shoddy gear).").AppendLine();
+        foreach (string f in _run.Majors.Where(f => _run.Defenders.Of(f).Lent > 0))
+            text.AppendLine($"{_run.Name(f)} sent {N(_run.Defenders.Of(f).Lent)} squads of defenders to guard its towns that could flip.").AppendLine();
         foreach (string f in _run.Majors.Where(f => _run.Defenders.Of(f).Killed > 0 || Of(f).WorkersKilled > 0))
         {
             var d = _run.Defenders.Of(f);

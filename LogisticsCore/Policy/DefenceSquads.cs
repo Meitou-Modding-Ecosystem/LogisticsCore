@@ -29,13 +29,18 @@ public sealed class DefenceSquads
     /// </summary>
     public sealed class Counts
     {
-        public int Killed, RaisedBack;
+        public int Killed, RaisedBack, Lent;
     }
 
     /// <summary>
     /// The counts of each faction.
     /// </summary>
     readonly Dictionary<string, Counts> _counts = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Defenders lent to a town that could flip (<see cref="Guard"/>): by person id, the town they came from and the faction that lent them.
+    /// </summary>
+    readonly SortedDictionary<long, (string Home, string Faction)> _lent = [];
 
     /// <summary>
     /// Creates the defenders of <paramref name="run"/>.
@@ -230,6 +235,102 @@ public sealed class DefenceSquads
     /// Dead defenders of a faction not replaced yet.
     /// </summary>
     public int Owed(string faction) => _owed.Values.Where(o => o.Faction == faction).Sum(o => o.Heads);
+
+    #endregion
+
+    #region Guard
+
+    /// <summary>
+    /// A faction guards its towns that could flip (<see cref="RaidRun.CouldFlip"/>): each such town with nobody lent to it gets one squad of
+    /// defenders (a role's <see cref="RoleSpec.Heads"/>, city guard before city watch) from the nearest town of the faction that isn't starving or
+    /// could flip itself and keeps at least one more such squad of that role. Paid defence squads stay where they were raised. Lent defenders go
+    /// home once the town no longer starves; any whose town or home changed hands stay where they are.
+    /// </summary>
+    public void Guard(int day)
+    {
+        if (_run.Raids is not { } raids) return;
+
+        SendHome(day);
+        var towns = _run.StockNodes().Where(t => _run.Owner(t) is { } f && _run.Majors.Contains(f)).ToList();
+        foreach (string town in towns.Where(t => raids.CouldFlip(t, day + 1) && !Guarded(t)))
+            Lend(town, towns, raids, day);
+    }
+
+    /// <summary>
+    /// Whether a town holds defenders lent to it.
+    /// </summary>
+    bool Guarded(string town) => _lent.Keys.Any(id => _run.Network.Squads.Find(id)?.NodeId == town);
+
+    /// <summary>
+    /// Lends one squad of defenders to <paramref name="town"/> from the nearest town that can spare one.
+    /// </summary>
+    void Lend(string town, List<string> towns, RaidRun raids, int day)
+    {
+        string faction = _run.Owner(town)!;
+        var donors = towns
+            .Where(d => d != town && _run.Owner(d) == faction && !_run.Hunger.TownStarving(d, day) && !raids.CouldFlip(d, day + 1))
+            .OrderBy(d => _run.RoadDays(d, town))
+            .ThenBy(d => d, StringComparer.Ordinal);
+        foreach (string donor in donors)
+        {
+            foreach (var role in Roles)
+            {
+                var spare = Spare(donor, faction, role);
+                int heads = SquadRoles.Spec(role).Heads;
+                if (spare.Count < heads * 2) continue;
+
+                foreach (long id in spare.Take(heads))
+                {
+                    _run.Network.Squads.Move(id, town);
+                    _lent[id] = (donor, faction);
+                }
+
+                Of(faction).Lent++;
+                return;
+            }
+        }
+    }
+
+    /// <summary>
+    /// A town's ready defenders of a role who could be lent: the faction's own, not a paid defence squad's, not lent already; by id.
+    /// </summary>
+    List<long> Spare(string town, string faction, SquadRole role) =>
+        [.. _run.Network.Squads.People(town)
+            .Where(p => p.State == PersonState.Ready && (p.Faction ?? _run.Owner(town)) == faction && RoleOf(p.SquadType) == role && !_run.Levies.Owns(p.Id) && !_lent.ContainsKey(p.Id))
+            .Select(p => p.Id)
+            .Order()];
+
+    /// <summary>
+    /// Sends lent defenders home from towns no longer starving; forgets those gone, or whose town or home changed hands.
+    /// </summary>
+    void SendHome(int day)
+    {
+        foreach (var (id, (home, faction)) in _lent.ToList())
+        {
+            var p = _run.Network.Squads.Find(id);
+            if (p is null || _run.Owner(p.NodeId) != faction || _run.Owner(home) != faction)
+            {
+                _lent.Remove(id);
+                continue;
+            }
+
+            if (_run.Hunger.TownStarving(p.NodeId, day)) continue;
+
+            _run.Network.Squads.Move(id, home);
+            _lent.Remove(id);
+        }
+    }
+
+    /// <summary>
+    /// Whether any of <paramref name="ids"/> is lent from <paramref name="home"/>.
+    /// </summary>
+    internal bool Lent(string home, IEnumerable<long> ids) => ids.Any(id => _lent.TryGetValue(id, out var l) && l.Home == home);
+
+    /// <summary>
+    /// Defenders lent out now, by the town they guard.
+    /// </summary>
+    public IEnumerable<(string Town, int Heads)> LentOut() =>
+        _lent.Keys.Select(id => _run.Network.Squads.Find(id)?.NodeId).OfType<string>().GroupBy(t => t).Select(g => (g.Key, g.Count()));
 
     /// <summary>
     /// A faction's counts.

@@ -1044,6 +1044,7 @@ public sealed class TradeRun
                 Ship(day);
                 _raids?.Judge(day);
                 NoticeHunger(day);
+                Defenders.Guard(day);
                 break;
         }
     }
@@ -1674,8 +1675,8 @@ public sealed class TradeRun
     Dictionary<(string Node, string Good), double> _wanted = [];
 
     /// <summary>
-    /// Fills every node's wants: first its own faction's surplus (free) moves to the wants below <see cref="SellAbove"/>, so a faction serves its
-    /// own towns before it sells; then tier by tier, own faction first, then by barter from other factions at the seller's price
+    /// Fills every node's wants: first a starving town's food (<see cref="Hunger"/>), from its own faction and then by barter; then its own
+    /// faction's surplus (free) moves to the wants below <see cref="SellAbove"/>, so a faction serves its own towns before it sells; then tier by tier, own faction first, then by barter from other factions at the seller's price
     /// (<see cref="Barter"/>). The goods arrive after the road's days.
     /// </summary>
     void Ship(int day)
@@ -1688,6 +1689,9 @@ public sealed class TradeRun
         _short = Shortages(wants);
         Reprice(nodes, day);
         var tiers = wants.GroupBy(w => w.Tier).OrderBy(g => g.Key).ToList();
+        var hungry = wants.Where(w => w.Good == EconomyCatalog.Food && Hunger.TownStarving(w.Node, _today)).OrderBy(w => w.Tier).ToList();
+        FillTier(day, hungry, nodes, surplus, forSale, ownOnly: true);
+        FillTier(day, hungry, nodes, surplus, forSale, ownOnly: false);
         foreach (var tier in tiers.Where(t => t.Key < SellAbove)) FillTier(day, tier, nodes, surplus, forSale, ownOnly: true);
         foreach (var tier in tiers)
         {
@@ -1852,7 +1856,7 @@ public sealed class TradeRun
     /// <summary>
     /// Units of a good on the way to a node.
     /// </summary>
-    double Inbound(string node, string good)
+    internal double Inbound(string node, string good)
     {
         string home = Home(node);
         return _transit.Where(t => t.Node == home && t.Good == good).Sum(t => t.Amount);
