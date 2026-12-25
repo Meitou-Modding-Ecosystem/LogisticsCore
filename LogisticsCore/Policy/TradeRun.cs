@@ -1863,16 +1863,18 @@ public sealed class TradeRun
     }
 
     /// <summary>
-    /// Ships up to <paramref name="want"/> of a good to a node from the best sources: its own faction's nearest first; then (unless
+    /// Ships up to <paramref name="want"/> of a good to a node from the best sources (nothing to or from a besieged town): its own faction's nearest first; then (unless
     /// <paramref name="ownOnly"/>) other factions' that don't lack it themselves, cheapest delivered first, each paid by barter. A near-tier want skips sources past
     /// <see cref="ShortHaul"/>. <paramref name="other"/> is the other surplus table, kept in step.
     /// </summary>
     void Fill(int day, Want w, double want, List<string> nodes, Dictionary<string, Dictionary<string, double>> surplus,
         Dictionary<string, Dictionary<string, double>> other, bool ownOnly)
     {
+        if (_raids?.Besieged(w.Node) == true) return;
+
         string buyer = Owner(w.Node)!;
         var sources = nodes
-            .Where(n => n != w.Node && surplus[n].GetValueOrDefault(w.Good) > 0.5)
+            .Where(n => n != w.Node && surplus[n].GetValueOrDefault(w.Good) > 0.5 && _raids?.Besieged(n) != true)
             .Select(n => (Node: n, Relation: Relation(buyer, Owner(n)!)))
             .Where(s => (s.Relation == 0) == ownOnly)
             .Where(s => s.Relation == 0 || !_short.Contains((Owner(s.Node)!, w.Good)))

@@ -124,7 +124,7 @@ goods, today's road, `Along` that road at the end of today's walk, the end it wa
 A town and its faction starve separately (`Policy.Hunger`): a town is starving when its people ate under half their food over the last 7 days,
 a faction when its people, all its towns together, did. A faction can eat well while one town starves, and the other way round.
 
-- `TownHunger(nodeId)`: the share eaten, `Starving`, and `CouldFlip`: starving and still recovering from a raid it lost within 3 days. Towns
+- `TownHunger(nodeId)`: the share eaten, `Starving`, and `CouldFlip`: starving and still recovering from a raid it lost within 3 days (a day under a siege it couldn't break counts as one). Towns
   flip only by the player's attack or an assassination squad, so `CouldFlip` is what news and rumours can tell the player.
 - `FactionHunger(faction)`: the share eaten, `Starving`, and its `StarvingTowns`.
 - `TownHungerChanged` (`Starving`, `CouldFlip`) is queued at the end of a policy day for each town whose state changed.
