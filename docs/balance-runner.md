@@ -105,8 +105,8 @@ the runner's assumptions, not Logistics Core's rules.
   - **Upkeep**, every 7 days from the paid squad's town, oldest squad first: the k-th paid squad costs k weapons and k armour, each head 1
     food on top of eating, and drink by tier (veteran 1, elite 2 a head). A squad whose town can't pay all of it pays nothing and each member
     drops a tier; a squad of recruits disbands and its gear goes back to the town.
-  - Levies drill up (1% a day to veteran, 0.5% to elite), and a town with 2 drink buys one recruit up to veteran a day. A war band is the
-    faction's best squad with every member ready. No raids or captures unless `--raids` (below).
+  - Levies drill up (1% a day to veteran, 0.5% to elite), and a town with 2 drink buys one recruit up to veteran a day. A war band takes
+    the ready levies at home, whole squads or not (below). No raids or captures unless `--raids` (below).
 
 | Option | Meaning |
 | --- | --- |
@@ -133,8 +133,10 @@ dotnet run --project LogisticsRunner -- economy --trade --stores --raids --playe
 `--raids` adds `RaidRun` to the trade run and a "Raids and shocks" table to the report:
 
 - Raids: every town raids on one day in 3 (towns take turns), when it can. A major's town at war (the Holy Nation against the United Cities
-  and the Shek, both ways, and the Cannibals against everyone) sends its best squad living there with every member ready, when it holds the
-  squad's food for the round trip (0.1 a head a day) above what it wants; the food is spent. A minor raider town (Reavers, Crab Raiders, Skin
+  and the Shek, both ways, and the Cannibals against everyone) sends a war band: the ready levies living there and at home, whole squads or not, joined by
+  the ready levies of the faction's other towns within 2.5 road days of the target, nearest to it first, each town's while what they add to
+  the chance to win times the loot is worth more than their food. Each town gives its levies the round trip's food (0.1 a head a day) above
+  what it wants; the food is spent. Wounded, knocked out or marching levies stay out. A minor raider town (Reavers, Crab Raiders, Skin
   Bandits, Skeleton Bandits, Rebel Farmers, Berserkers, Holy Nation Outlaws, Flotsam Ninjas, Anti-Slavers, Southern Hive, Cannibal Hunters,
   United Heroes League) hires bandit raiders (food, Minor treasuries below) against a major it is hostile to or another minor; the spoils go to its capital. Each goes for the node that pays best: what a won raid would
   carry off (below), valued at the raider's prices (a minor's at catalogue prices; a town still recovering at a tenth), times the chance to
@@ -177,7 +179,7 @@ dotnet run --project LogisticsRunner -- economy --trade --stores --raids --playe
   fights the first hostile caravan it meets; a party that holds a road fights every one. The odds are the sides' squad points, A^5.4 / (A^5.4 + D^5.4):
   a caravan that loses never arrives; a party that loses dies, except the player.
 - Strengths, from the role squads ([squad-stock.md](squad-stock.md) "Roles"): a caravan is a weak caravan (100 units) or a guarded caravan
-  (200 units, below); a war band is its faction's city raiders scaled by its levies' tiers; minor raiders and contracted
+  (200 units, below); a war band is its faction's city raiders for each 5 levies, each levy counting by its tier; minor raiders and contracted
   raids are bandit raiders, wild raids desperate raiders, saboteurs and blockaders warlords; the player is 20,000; a town's leader is its
   holder's leader retinue; an assassination squad fights at 4.5 times its points.
 - Patrols: each major's town holds its edge patrol for 7 days at a time on its road where the most caravans were taken over the last 14
@@ -260,8 +262,9 @@ long (14 days unless it says). `Signatures` runs them:
 - Free squads: desperate raiders (8 heads) and warlords (6 heads); their dead come back after 7 days, so a minor never stays without
   defenders. Strong squad:
   warlords (6 heads), bought once its treasury is worth its raise and 4 weeks of upkeep (54 food), 1 food a head a week or it disbands;
-  its dead are replaced for 5 food a head. Raids: 8 bandit raiders hired for 5 food a head a raid; no food, no raid, and no raid that
-  promises less (chance to win times loot, at catalogue prices) than its hire's food is worth. A raider minor may raid another minor's
+  its dead are replaced for 5 food a head. Raids: squads of 8 bandit raiders hired for 5 food a head a raid, as many for one raid as pay: a
+  squad is added while it adds more to the chance to win times the loot (at catalogue prices) than its hire's food is worth; no food, no
+  raid, and no raid that promises less than its hire. A raider minor may raid another minor's
   capital in its range as well as its majors' towns, when that pays best.
 - Raids on a minor's capital fight all its squads; a won raid takes spoils and the signature goods it holds. A major's band may raid the
   capital of a minor hostile to it within its range, for the loot, what the minor took from it over the last 14 days and the goods it holds.

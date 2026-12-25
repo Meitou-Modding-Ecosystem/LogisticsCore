@@ -25,14 +25,29 @@ public sealed class MassedRaidTests
     }
 
     [Fact]
-    public void At_the_measured_odds_majors_mass_war_bands_and_minors_hire_several_raider_squads_for_a_raid()
+    public void At_the_measured_odds_majors_mass_war_bands_from_more_than_one_town()
     {
         var (run, _) = Run();
         run.Run(40, [40]);
 
         Assert.Contains(run.Majors, f => run.Raids!.Of(f).Massed > 0);
-        Assert.Contains(run.Minors!.All, m => m.Massed > 0);
-        Assert.Contains(run.Minors!.All, m => m.Hired > 0);
+    }
+
+    [Fact]
+    public void A_minor_hires_raider_squads_while_one_more_pays_for_its_hire()
+    {
+        var (run, faction) = Run();
+        var raids = run.Raids!;
+        string town = run.StockNodes().First(n => run.Owner(n) == faction);
+        double squad = raids.Roads.HiredStrength(faction, PartyKind.Raider);
+
+        var free = raids.HireSquads(town, squad, hire: 1e-6);
+        var dear = raids.HireSquads(town, squad, hire: 1e12);
+
+        Assert.True(free.Squads > 1);
+        Assert.Equal(1, dear.Squads);
+        Assert.True(dear.Net < 0);
+        Assert.True(raids.HireSquads(town, squad, hire: 1).Squads <= free.Squads);
     }
 
     [Fact]
@@ -59,7 +74,7 @@ public sealed class MassedRaidTests
         Assert.SkipWhen(install is null, "No Kenshi install.");
 
         var map = StockReport.Load(install!, mods: false, _ => { }, TradeRun.Rules());
-        var run = new TradeRun(map, calibrate: true, stores: true, raids: true, null, RepeatHit.Wreck);
+        var run = new TradeRun(map, calibrate: false, stores: true, raids: true, null, RepeatHit.Wreck) { MarketAware = true };
         string faction = map.Network.Nodes().Select(n => n.Owner).OfType<string>().First(o => map.Db.Find(o)?.Name == RealMapTests.ShekKingdom);
         return (run, faction);
     }

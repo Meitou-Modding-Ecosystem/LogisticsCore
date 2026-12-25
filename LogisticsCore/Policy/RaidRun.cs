@@ -818,7 +818,7 @@ public sealed class RaidRun
         double hire = MinorFactions.HireCost * CataloguePrice(EconomyCatalog.Food);
         var best = targets
             .Where(n => _run.Minors?.At(n) is not null || Working(n).Any())
-            .Select(n => (Target: n, Plan: Squads(n, squad, hire)))
+            .Select(n => (Target: n, Plan: HireSquads(n, squad, hire)))
             .Where(t => t.Plan.Net > 0)
             .OrderByDescending(t => t.Plan.Net)
             .ThenBy(t => t.Target, StringComparer.Ordinal)
@@ -839,7 +839,7 @@ public sealed class RaidRun
     /// How many squads of <paramref name="squad"/> points a hired raid on <paramref name="target"/> takes, adding one while it adds more to the
     /// chance to win times the loot than its <paramref name="hire"/>, and what the raid then promises over its hire.
     /// </summary>
-    (int Squads, double Net) Squads(string target, double squad, double hire)
+    internal (int Squads, double Net) HireSquads(string target, double squad, double hire)
     {
         double loot = Loot(target, CataloguePrice), defence = Defence(target);
         double Gain(int n) => Roads.WinChance(squad * n, defence) * loot;
