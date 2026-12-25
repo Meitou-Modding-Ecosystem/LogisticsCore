@@ -163,6 +163,43 @@ public class PolicyDriverTests
         Assert.True(starving > fed, $"a starving town is sent {starving} food, as a fed one {fed}");
     }
 
+    [Fact]
+    public void A_siege_the_defenders_cannot_break_idles_the_town_s_food_deposits_ships_it_nothing_and_leaves_it_able_to_flip()
+    {
+        var system = Ran(Map(), 1, []);
+        var run = system.Policy!.Run;
+        string town = HungryTown(run);
+        Starve(run, town);
+        foreach (string n in run.StockNodes()) run.Network.Economy.TakeGoods(n, EconomyCatalog.Food, run.Network.Economy.Amount(n, EconomyCatalog.Food) * 0.9);
+        double inbound = run.Inbound(town, EconomyCatalog.Food);
+
+        run.Raids!.LaySiege(town, 1e12, run.Today);
+        Hours(system, 24 * 2 + 1, 24 * 3 + 1);
+
+        Assert.True(run.Raids.Besieged(town));
+        Assert.True(run.Inbound(town, EconomyCatalog.Food) <= inbound, "nothing new is shipped to a besieged town");
+        var farms = run.MajorNodes().Where(n => run.Home(n) == town && run.Network.Economy.Deposits(n).Any(d => d.Good == EconomyCatalog.Food)).ToList();
+        Assert.All(farms, n => Assert.True(run.Raids.Failed(n, EconomyCatalog.Food, run.Today)));
+        Assert.True(run.Raids.CouldFlip(town, run.Today));
+        Assert.Equal(1, run.Raids.Of(run.Owner(town)!).Sieges);
+        Assert.True(run.Raids.Of(run.Owner(town)!).SiegeDays >= 1);
+    }
+
+    [Fact]
+    public void Defenders_who_beat_off_a_siege_end_it_and_their_town_ships_and_digs_again()
+    {
+        var system = Ran(Map(), 1, []);
+        var run = system.Policy!.Run;
+        string town = HungryTown(run);
+
+        run.Raids!.LaySiege(town, 0, run.Today);
+        Hours(system, 24 * 2 + 1, 24 * 3 + 1);
+
+        Assert.False(run.Raids.Besieged(town));
+        Assert.Equal(1, run.Raids.Of(run.Owner(town)!).SiegesBroken);
+        Assert.Equal(0, run.Raids.Of(run.Owner(town)!).SiegeDays);
+    }
+
     /// <summary>
     /// The stock town the policy's first faction with more than two towns feeds first.
     /// </summary>

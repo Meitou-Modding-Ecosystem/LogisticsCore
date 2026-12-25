@@ -331,6 +331,24 @@ public sealed class RaidRun
     readonly Dictionary<(string Node, string Good), int> _failed = [];
 
     /// <summary>
+    /// Towns under siege, by node: who sits on the town and with how many points, the faction it fights, the day it began and the last day it
+    /// holds (<see cref="int.MaxValue"/>: until the defenders beat it off).
+    /// </summary>
+    readonly SortedDictionary<string, Siege> _sieges = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// A party sitting on a town (<see cref="Besiege"/>).
+    /// </summary>
+    sealed class Siege
+    {
+        public required string Side { get; init; }
+        public required double Strength { get; set; }
+        public required string Against { get; init; }
+        public required int Since { get; init; }
+        public required int Until { get; set; }
+    }
+
+    /// <summary>
     /// The raider towns: node and the majors they raid.
     /// </summary>
     readonly List<(string Node, string[] Victims)> _raiderNodes;
@@ -412,6 +430,7 @@ public sealed class RaidRun
         }
 
         Roads.Move(day);
+        HoldSieges(day);
     }
 
     /// <summary>
@@ -467,6 +486,81 @@ public sealed class RaidRun
 
         hit.StressWon++;
         Win(town, day, hit, null, focus: true);
+        Besiege(town, StressSide, plan.Extra + plan.Player, plan.Faction, day, plan.From + plan.Days - 1);
+    }
+
+    /// <summary>
+    /// The side a stress test's siege stands for (no faction: the test's raids are nobody's).
+    /// </summary>
+    const string StressSide = "stress";
+
+    /// <summary>
+    /// A concerted campaign's party that won a raid on a town stays and lays siege (a contracted raid, a stress raid): while it holds, the
+    /// town's and its estates' food deposits give nothing, caravans neither leave for it nor set out from it, and those already on the way
+    /// are lost at its gates as at a raid. A party already sitting there keeps the stronger of the two.
+    /// </summary>
+    void Besiege(string town, string side, double strength, string against, int day, int until)
+    {
+        if (_sieges.TryGetValue(town, out var siege))
+        {
+            siege.Strength = Math.Max(siege.Strength, strength);
+            siege.Until = Math.Max(siege.Until, until);
+            return;
+        }
+
+        _sieges[town] = new Siege { Side = side, Strength = strength, Against = against, Since = day, Until = until };
+        Of(against).Sieges++;
+    }
+
+    /// <summary>
+    /// Lays a siege of <paramref name="strength"/> points on a town from <paramref name="day"/> until it is beaten off (for tests).
+    /// </summary>
+    internal void LaySiege(string town, double strength, int day) => Besiege(town, "test", strength, _run.Owner(town)!, day, int.MaxValue);
+
+    /// <summary>
+    /// Whether a party sits on <paramref name="town"/> (or on the town an estate belongs to).
+    /// </summary>
+    internal bool Besieged(string town) => _sieges.ContainsKey(_run.Home(town));
+
+    /// <summary>
+    /// Each morning the defenders of a besieged town sally against the party on it, by points (<see cref="Beats"/>): beaten off, the siege
+    /// ends and the party is gone; otherwise the town lost the fight again, and the siege keeps its food deposits idle and its gates shut for
+    /// the day. A siege also ends past its last day or once the town's holder changes.
+    /// </summary>
+    void HoldSieges(int day)
+    {
+        foreach (var (town, siege) in _sieges.ToList())
+        {
+            if (day > siege.Until || _run.Owner(town) != siege.Against)
+            {
+                _sieges.Remove(town);
+                continue;
+            }
+
+            if (!Beats(siege.Strength, town, day, Roll(town, day, 41)))
+            {
+                _sieges.Remove(town);
+                Of(siege.Against).SiegesBroken++;
+                continue;
+            }
+
+            Shut(town, day);
+            Of(siege.Against).SiegeDays++;
+        }
+    }
+
+    /// <summary>
+    /// A held siege's day: the town lost a fight, caravans reaching it are lost, and its and its estates' food deposits give nothing.
+    /// </summary>
+    void Shut(string town, int day)
+    {
+        _lostAt[town] = day;
+        Roads.MarkRaided(town, day);
+        foreach (string node in _run.MajorNodes().Where(n => _run.Home(n) == town))
+        {
+            foreach (var d in _run.Network.Economy.Deposits(node).Where(d => d.Good == EconomyCatalog.Food))
+                _failed[(node, d.Good)] = Math.Max(_failed.GetValueOrDefault((node, d.Good), int.MinValue), day);
+        }
     }
 
     /// <summary>
@@ -1125,8 +1219,10 @@ public sealed class RaidRun
                 if (Beats(party.Strength, party.Target!, day, Roll(party.Side + party.Target, day, 10))) MinorWin(party, owner, day);
                 break;
             case PartyKind.Contractor:
-                if (Beats(party.Strength, party.Target!, day, Roll(party.Target!, day, 14 + (ulong)party.Id * 31)))
-                    Win(party.Target!, day, Of(owner), null, focus: true);
+                if (!Beats(party.Strength, party.Target!, day, Roll(party.Target!, day, 14 + (ulong)party.Id * 31))) break;
+
+                Win(party.Target!, day, Of(owner), null, focus: true);
+                Besiege(party.Target!, party.Side, party.Strength, owner, day, int.MaxValue);
                 break;
             case PartyKind.Saboteur:
                 Sabotage(party, owner, day);
@@ -1521,6 +1617,11 @@ public sealed class RaidRun
         public int Massed;
 
         /// <summary>
+        /// Sieges laid on its towns, days its towns stayed besieged, and sieges its defenders broke.
+        /// </summary>
+        public int Sieges, SiegeDays, SiegesBroken;
+
+        /// <summary>
         /// Raids on it won, facilities wrecked (or ransacked), deposit failures (not counting raided ones) and caravans lost.
         /// </summary>
         public int Won, Wrecked, DepositsFailed;
@@ -1658,6 +1759,9 @@ public sealed class RaidRun
                 .AppendLine();
         foreach (string f in _run.Majors.Where(f => _run.Levies.DefenceOf(f) > 0))
             text.AppendLine($"{_run.Name(f)} keeps {_run.Levies.DefenceOf(f)} paid defence squads ({_run.Levies.ShoddyOf(f)} in shoddy gear).").AppendLine();
+        foreach (string f in _run.Majors.Where(f => Of(f).Sieges > 0))
+            text.AppendLine($"{N(Of(f).Sieges)} sieges sat on {_run.Name(f)}'s towns for {N(Of(f).SiegeDays)} days; its defenders broke "
+                + $"{N(Of(f).SiegesBroken)}.").AppendLine();
         foreach (string f in _run.Majors.Where(f => Of(f).Massed > 0))
             text.AppendLine($"{_run.Name(f)} massed {N(Of(f).Massed)} war bands from more than one town.").AppendLine();
         foreach (string f in _run.Majors.Where(f => _run.Defenders.Of(f).Lent > 0))

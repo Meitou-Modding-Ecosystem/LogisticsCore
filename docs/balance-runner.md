@@ -152,6 +152,11 @@ dotnet run --project LogisticsRunner -- economy --trade --stores --raids --playe
   and a dead worker comes back from the town for food. Minor raiders, wild raiders and the player lose nobody the runner tracks.
 - A town that could flip borrows a squad of defenders from its faction's nearest fed town, and a starving town's food ships first
   (docs/logistics-core.md "Starving"); the report counts the squads sent.
+- Sieges: a contracted raid or a stress raid that wins stays on the town. While it holds, the town's and its estates' food deposits give
+  nothing, no caravan sets out for the town or from it, and caravans already on the way are lost at its gates. Each morning the town's ready
+  defenders fight it by points, as a raid: a lost fight counts as a lost raid (so a starving town can flip), a won one ends the siege. A
+  stress test's siege also ends with the test; a new win on a besieged town keeps the stronger party. The report counts sieges, besieged
+  days and sieges broken.
 - A won raid takes a quarter of each good in the node's stores (at most 50 of each; a major's band carries them home) and knocks one
   facility's workers out for 3 days (each dies at 5.0%). The town then recovers until its workers are back: raids won meanwhile take at
   most a tenth of what it held after the first, in all, and hit no workers or facilities. A node that loses again within 7 days of a lost
