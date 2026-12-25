@@ -516,31 +516,100 @@ public sealed class RaidRun
     #region Raids
 
     /// <summary>
-    /// A major's town on its raid day sends its best ready squad against the node at war in range that pays best (<see cref="BestLoot"/>), when
-    /// the town has the food for the trip above what it wants.
+    /// A major's town on its raid day sends a war band against the node at war in range that pays best: its own ready levies, joined by those
+    /// of the faction's other towns within <see cref="BandRange"/> of the target (<see cref="Mass"/>). Or, when it pays more, its own levies
+    /// hunt a smuggled caravan.
     /// </summary>
     void WarBand(string town, int day)
     {
-        if (_run.Owner(town) is not { } faction || !_run.Majors.Contains(faction) || _run.Levies.BandAt(town) is not { } band) return;
+        if (_run.Owner(town) is not { } faction || !_run.Majors.Contains(faction)) return;
 
-        double strength = Strength(town, faction, band, 1, 0);
+        var away = Roads.Away();
+        var own = _run.Levies.ReadyAt(town, away);
+        if (own.Count == 0) return;
+
         Func<string, double> price = g => _run.Price(town, g);
-        var targets = BandTargets(faction, town);
-        string? target = BestLoot(targets, strength, price, Roll(town, day, 7), n => Bonus(faction, n, day));
-        double gain = target is null ? 0 : Roads.WinChance(strength, Defence(target)) * (Loot(target, price) + Bonus(faction, target, day));
-        if (BestHunt(faction, town, strength) is { } hunt && hunt.Gain > gain)
+        var best = BandTargets(faction, town)
+            .Where(n => _run.Minors?.At(n) is not null || Working(n).Any())
+            .Select(n => Mass(town, faction, own, n, away, price, day))
+            .OfType<BandPlan>()
+            .Where(m => m.Gain > 0)
+            .OrderByDescending(m => m.Gain)
+            .ThenBy(m => m.Target, StringComparer.Ordinal)
+            .FirstOrDefault();
+        double ownStrength = Strength(town, faction, own, 1, 0);
+        if (BestHunt(faction, town, ownStrength) is { } hunt && hunt.Gain > (best?.Gain ?? 0))
         {
-            Hunt(town, faction, band, strength, hunt, day);
+            Hunt(town, faction, own, ownStrength, hunt, day);
             return;
         }
 
-        if (target is null || !_run.Provision(town, band.Count * TradeRun.FoodPerHead * 2 * _run.Days(town, target))) return;
+        if (best is not null) Send(town, faction, best, day);
+    }
 
+    /// <summary>
+    /// A war band put together for one target: the levies each town sends and the food each gives them, the band's points and its gain.
+    /// </summary>
+    sealed record BandPlan(string Target, List<(string Town, List<StockedPerson> People, double Food)> Parts, double Strength, double Gain);
+
+    /// <summary>
+    /// The war band <paramref name="town"/> would send against <paramref name="target"/>: its own ready levies, then each other town of the
+    /// faction within <see cref="BandRange"/> of the target, nearest first, adding its ready levies while what they add to the chance to win
+    /// times the loot is worth more than their food for the trip (at <paramref name="town"/>'s prices). A town that can't spare that food sends
+    /// nobody; null when <paramref name="town"/> itself can't.
+    /// </summary>
+    BandPlan? Mass(string town, string faction, List<StockedPerson> own, string target, ISet<long> away, Func<string, double> price, int day)
+    {
+        double Food(string from, int heads) => heads * TradeRun.FoodPerHead * 2 * _run.Days(from, target);
+
+        double ownFood = Food(town, own.Count);
+        if (!_run.CanProvision(town, ownFood)) return null;
+
+        double value = Loot(target, price) + Bonus(faction, target, day);
+        double defence = Defence(target);
+        var parts = new List<(string Town, List<StockedPerson> People, double Food)> { (town, own, ownFood) };
+        var people = new List<StockedPerson>(own);
+        double strength = Strength(town, faction, people, 1, 0);
+        double gain = Roads.WinChance(strength, defence) * value;
+        foreach (string helper in Helpers(town, faction, target))
+        {
+            var levies = _run.Levies.ReadyAt(helper, away);
+            double food = Food(helper, levies.Count);
+            if (levies.Count == 0 || !_run.CanProvision(helper, food)) continue;
+
+            double more = Strength(town, faction, [.. people, .. levies], 1, 0);
+            double gained = Roads.WinChance(more, defence) * value;
+            if (gained - gain <= food * price(EconomyCatalog.Food)) continue;
+
+            parts.Add((helper, levies, food));
+            people.AddRange(levies);
+            (strength, gain) = (more, gained);
+        }
+
+        return new BandPlan(target, parts, strength, gain);
+    }
+
+    /// <summary>
+    /// The faction's other towns within <see cref="BandRange"/> of a target, nearest to it first.
+    /// </summary>
+    IEnumerable<string> Helpers(string town, string faction, string target) =>
+        _run.StockNodes()
+            .Where(n => n != town && _run.Owner(n) == faction && _run.RoadDays(n, target) <= BandRange)
+            .OrderBy(n => _run.RoadDays(n, target))
+            .ThenBy(n => n, StringComparer.Ordinal);
+
+    /// <summary>
+    /// Sends a war band: each town gives its levies their food, and the band marches from <paramref name="town"/>.
+    /// </summary>
+    void Send(string town, string faction, BandPlan band, int day)
+    {
+        foreach (var part in band.Parts) _run.Provision(part.Town, part.Food);
         _run.TakeCaravan(town);
         _run.Signatures?.BandExtra(town, spend: true);
-        var party = Roads.March(PartyKind.Band, faction, strength, town, target, day);
-        party.Levies.AddRange(band.Select(p => p.Id));
-        Of(_run.Owner(target)!).Bands++;
+        var party = Roads.March(PartyKind.Band, faction, band.Strength, town, band.Target, day);
+        party.Levies.AddRange(band.Parts.SelectMany(p => p.People).Select(p => p.Id));
+        Of(_run.Owner(band.Target)!).Bands++;
+        if (band.Parts.Count > 1) Of(faction).Massed++;
     }
 
     /// <summary>
@@ -727,18 +796,63 @@ public sealed class RaidRun
         var majors = _run.MajorNodes().Where(n => _run.Hostility is { } hostile ? hostile(_run.Owner(raider)!, _run.Owner(n)!)
             : victims.Contains(_run.Name(_run.Owner(n)!)));
         var targets = majors.Concat(MinorPrey(side)).Where(n => _run.RoadDays(raider, n) <= MinorRange);
-        if (BestLoot(targets, strength, CataloguePrice, Roll(raider, day, 9)) is not { } target) return;
-
         if (_run.Minors is { } minors)
         {
-            double gain = Roads.WinChance(strength, Defence(target)) * Loot(target, CataloguePrice);
-            if (gain <= MinorFactions.HireCost * CataloguePrice(EconomyCatalog.Food) || !minors.HireRaid(side)) return;
-            if (minors.At(target) is not null) minors.Of(side)!.AtMinors++;
+            HiredRaid(minors, side, raider, targets, strength, day);
+            return;
         }
+
+        if (BestLoot(targets, strength, CataloguePrice, Roll(raider, day, 9)) is not { } target) return;
 
         Roads.March(PartyKind.Raider, side, strength, raider, target, day);
         Of(_run.Owner(target)!).Minors++;
     }
+
+    /// <summary>
+    /// A minor with a treasury hires bandit raiders for the target and the number of squads that promise the most over their hire: squads are
+    /// added while what one more adds to the chance to win times the loot is worth more than its <see cref="MinorFactions.HireCost"/>. It
+    /// hires as many of them as it can pay for, and sends none when none pays.
+    /// </summary>
+    void HiredRaid(MinorFactions minors, string side, string raider, IEnumerable<string> targets, double squad, int day)
+    {
+        double hire = MinorFactions.HireCost * CataloguePrice(EconomyCatalog.Food);
+        var best = targets
+            .Where(n => _run.Minors?.At(n) is not null || Working(n).Any())
+            .Select(n => (Target: n, Plan: Squads(n, squad, hire)))
+            .Where(t => t.Plan.Net > 0)
+            .OrderByDescending(t => t.Plan.Net)
+            .ThenBy(t => t.Target, StringComparer.Ordinal)
+            .FirstOrDefault();
+        if (best.Target is null) return;
+
+        int hired = 0;
+        while (hired < best.Plan.Squads && minors.HireRaid(side)) hired++;
+        if (hired == 0) return;
+
+        if (minors.At(best.Target) is not null) minors.Of(side)!.AtMinors++;
+        Roads.March(PartyKind.Raider, side, squad * hired, raider, best.Target, day);
+        Of(_run.Owner(best.Target)!).Minors++;
+        if (hired > 1) minors.Of(side)!.Massed++;
+    }
+
+    /// <summary>
+    /// How many squads of <paramref name="squad"/> points a hired raid on <paramref name="target"/> takes, adding one while it adds more to the
+    /// chance to win times the loot than its <paramref name="hire"/>, and what the raid then promises over its hire.
+    /// </summary>
+    (int Squads, double Net) Squads(string target, double squad, double hire)
+    {
+        double loot = Loot(target, CataloguePrice), defence = Defence(target);
+        double Gain(int n) => Roads.WinChance(squad * n, defence) * loot;
+
+        int squads = 1;
+        while (squads < MaxHired && Gain(squads + 1) - Gain(squads) > hire) squads++;
+        return (squads, Gain(squads) - squads * hire);
+    }
+
+    /// <summary>
+    /// A bound on the squads one hired raid counts through (it stops far sooner: past the defence a squad adds next to nothing).
+    /// </summary>
+    const int MaxHired = 100;
 
     /// <summary>
     /// The capitals of the other minors a minor may raid (with treasuries; a minor raids another only when its loot pays best).
@@ -1402,6 +1516,11 @@ public sealed class RaidRun
         public int Hunts;
 
         /// <summary>
+        /// War bands it sent massed from more than one town.
+        /// </summary>
+        public int Massed;
+
+        /// <summary>
         /// Raids on it won, facilities wrecked (or ransacked), deposit failures (not counting raided ones) and caravans lost.
         /// </summary>
         public int Won, Wrecked, DepositsFailed;
@@ -1539,6 +1658,8 @@ public sealed class RaidRun
                 .AppendLine();
         foreach (string f in _run.Majors.Where(f => _run.Levies.DefenceOf(f) > 0))
             text.AppendLine($"{_run.Name(f)} keeps {_run.Levies.DefenceOf(f)} paid defence squads ({_run.Levies.ShoddyOf(f)} in shoddy gear).").AppendLine();
+        foreach (string f in _run.Majors.Where(f => Of(f).Massed > 0))
+            text.AppendLine($"{_run.Name(f)} massed {N(Of(f).Massed)} war bands from more than one town.").AppendLine();
         foreach (string f in _run.Majors.Where(f => _run.Defenders.Of(f).Lent > 0))
             text.AppendLine($"{_run.Name(f)} sent {N(_run.Defenders.Of(f).Lent)} squads of defenders to guard its towns that could flip.").AppendLine();
         foreach (string f in _run.Majors.Where(f => _run.Defenders.Of(f).Killed > 0 || Of(f).WorkersKilled > 0))

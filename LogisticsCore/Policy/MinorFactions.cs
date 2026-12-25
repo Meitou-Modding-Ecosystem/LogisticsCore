@@ -166,7 +166,7 @@ public sealed class MinorFactions
         /// <summary>
         /// Counts for the report.
         /// </summary>
-        public int StrongBought, StrongDisbanded, Hired, Unpaid, Defended, Lost, AtMinors;
+        public int StrongBought, StrongDisbanded, Hired, Unpaid, Defended, Lost, AtMinors, Massed;
     }
 
     /// <summary>
@@ -433,8 +433,8 @@ public sealed class MinorFactions
         text.AppendLine("## Minor factions").AppendLine();
         text.AppendLine($"Each minor keeps its goods at its capital, gets {N(DailyFood)} food a day, turns 20% of that treasury into food every "
             + $"{ConvertEvery} days while it holds less than {N(Need)} food, keeps a free weak squad and free warlords, buys a strong squad when its treasury is worth "
-            + $"{N(StrongRaise + ReserveWeeks * StrongHeads * UpkeepFood)} food and hires bandit raiders for {N(HireCost)} food a raid.").AppendLine();
-        text.AppendLine("| Minor | Food | Treasury (cats) | Food made / earned | Weak | Free warlords | Strong | Strong bought / disbanded | Raids hired / unpaid | Raids on minors | Defended / lost |");
+            + $"{N(StrongRaise + ReserveWeeks * StrongHeads * UpkeepFood)} food and hires bandit raiders for {N(HireCost)} food a squad, as many squads for a raid as its loot pays for.").AppendLine();
+        text.AppendLine("| Minor | Food | Treasury (cats) | Food made / earned | Weak | Free warlords | Strong | Strong bought / disbanded | Squads hired / unpaid | Raids on minors | Defended / lost |");
         text.AppendLine("| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- | ---: | --- |");
         foreach (var m in _minors.Values.OrderBy(m => m.Name, StringComparer.Ordinal))
         {

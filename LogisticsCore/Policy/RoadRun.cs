@@ -112,11 +112,17 @@ public sealed class Roads
         _run.Network.Squads.Catalog.Find(SquadRoles.TypeId(faction, role)) is { } t ? SquadStock.HeadsOf(t) * t.PointsPerHead : SquadRoles.Spec(role).Points;
 
     /// <summary>
-    /// The points a war band of <paramref name="faction"/> fights with: its city raiders, scaled by its levies' mean tier factor (recruit 1,
-    /// veteran 2.5, elite 5).
+    /// The points a war band of <paramref name="faction"/> fights with: a full levy squad (<see cref="TradeRun.SquadSize"/>) is its city
+    /// raiders, and each levy adds its share of them by its tier factor (recruit 1, veteran 2.5, elite 5), so a band short of people or
+    /// massed from several squads fights by the levies it has (squad size is near linear in SquadArena's refit). No levies: one squad.
     /// </summary>
     internal double BandStrength(string faction, IReadOnlyList<Tier> tiers) =>
-        RolePoints(faction, SquadRole.CityRaiders) * (tiers.Count == 0 ? 1 : tiers.Average(SquadPrices.Factor));
+        RolePoints(faction, SquadRole.CityRaiders) * (tiers.Count == 0 ? 1 : tiers.Sum(SquadPrices.Factor) / TradeRun.SquadSize);
+
+    /// <summary>
+    /// The levies out on the road with a party now.
+    /// </summary>
+    internal HashSet<long> Away() => [.. Parties.SelectMany(p => p.Levies)];
 
     /// <summary>
     /// The points a paid party of a minor faction fights with: warlords for a blockade or sabotage, the assassination squad (with
