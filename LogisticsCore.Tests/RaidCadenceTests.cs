@@ -9,11 +9,13 @@ namespace Logistics.Core.Tests;
 /// <summary>
 /// The balance runner's raid cadence: every town raids on one day in <see cref="RaidRun.RaidEvery"/> at most.
 /// </summary>
+[Collection(nameof(PlainOdds))]
 public sealed class RaidCadenceTests
 {
     [Fact]
     public void Towns_raid_at_most_once_every_three_days()
     {
+        using var odds = PlainOdds.Use();
         var install = GameInstall.Locate();
         Assert.SkipWhen(install is null, "No Kenshi install.");
 
@@ -35,6 +37,7 @@ public sealed class RaidCadenceTests
     [Fact]
     public void A_town_recovering_from_a_lost_raid_loses_far_less_to_later_raids()
     {
+        using var odds = PlainOdds.Use();
         var install = GameInstall.Locate();
         Assert.SkipWhen(install is null, "No Kenshi install.");
 

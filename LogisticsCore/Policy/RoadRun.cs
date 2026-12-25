@@ -75,10 +75,16 @@ public sealed class Roads
     public const double EscapeChance = 0.26;
 
     /// <summary>
-    /// The power on both sides' points in <see cref="WinChance(double, double)"/>: 1 is the decided rule, A / (A + D); a higher power makes the
-    /// stronger side win more often (A^k / (A^k + D^k)), for comparing runs against a steeper measured curve. Only the runner changes it.
+    /// The odds power SquadArena's refit measured for points from its stats formula (4,269 fights on Meitou 0.47): a fight is won with
+    /// A^5.4 / (A^5.4 + D^5.4) of both sides' points.
     /// </summary>
-    public static double OddsPower { get; set; } = 1;
+    public const double MeasuredOddsPower = 5.4;
+
+    /// <summary>
+    /// The power on both sides' points in <see cref="WinChance(double, double)"/>, <see cref="MeasuredOddsPower"/> by default; only the runner
+    /// changes it (1 is the plain share, A / (A + D)), to compare a balance under another curve.
+    /// </summary>
+    public static double OddsPower { get; set; } = MeasuredOddsPower;
 
     /// <summary>
     /// The chance the stronger side wins: its share of both sides' points, each raised to <see cref="OddsPower"/>.

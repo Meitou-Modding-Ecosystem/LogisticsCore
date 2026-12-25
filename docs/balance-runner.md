@@ -118,7 +118,7 @@ the runner's assumptions, not Logistics Core's rules.
 | `--seed N` | rolls the raids' dice from seed N (0, the default, rolls the usual ones), to judge a balance over several runs |
 | `--no-signatures` | leaves out signature goods and the minors' treasuries (Signature goods, below): minors raid for free |
 | `--no-crime` | leaves out criminality (Criminality, below) |
-| `--odds-power K` | every fight is won with A^K / (A^K + D^K) of both sides' points instead of A / (A + D) (K = 1, the rule), to compare a balance under a steeper curve |
+| `--odds-power K` | every fight is won with A^K / (A^K + D^K) of both sides' points (default 5.4, SquadArena's refit for formula points; 1 = A / (A + D)), to compare a balance under another curve |
 | `--stress NAME` | every 3 days a strong raid (`--stress-extra`, 1,800 points) and a raid that fights to the end (`--stress-player`, 0) hit the faction's busiest town together, from day `--stress-from` (11) for `--stress-for` days (the run) |
 
 The base game's run: [vanilla-economy-trade.md](vanilla-economy-trade.md).
@@ -140,7 +140,7 @@ dotnet run --project LogisticsRunner -- economy --trade --stores --raids --playe
   carry off (below), valued at the raider's prices (a minor's at catalogue prices; a town still recovering at a tenth), times the chance to
   win by points, within 2.5 road days for a major and 1.5 for a minor (unrounded); no raid when nothing pays. A lost band dies.
 - Wild beasts and roaming bandits raid a working node at 1% a day.
-- Every fight is decided by the sides' SquadArena points, A / (A + D). A raid on a town fights all its ready defenders together (city guard
+- Every fight is decided by the sides' SquadArena points, A^5.4 / (A^5.4 + D^5.4) (the refit's measured curve: 2 : 1 wins 98%). A raid on a town fights all its ready defenders together (city guard
   and city watch, `DefenceSquads`); the leader and retinue stay out of it unless attacked.
 - Who falls (`Casualties`, measured from SquadArena's 2,064 Logistics Core fights): defenders fight to the last. When they lose, 5.0% of
   them die and the rest are knocked out and up again for the next fight; when they win, 1.6% die (by the time the raiders break). A losing
@@ -174,7 +174,7 @@ dotnet run --project LogisticsRunner -- economy --trade --stores --raids --playe
   (city raiders) 16.9 mph, bandit raiders 17.0, warlords 18.0, the assassination squad 19.0; the player at a weak caravan's pace. A weak
   caravan runs from a party it meets 26% of the time (no fight); a guarded caravan stands. Two parties meet on a road on the same day when one holds it or they walk it in opposite directions. A caravan can't be
   attacked by its source's or its destination's faction (still safe from both when they are hostile to each other). A party that walks
-  fights the first hostile caravan it meets; a party that holds a road fights every one. The odds are the sides' squad points, A / (A + D):
+  fights the first hostile caravan it meets; a party that holds a road fights every one. The odds are the sides' squad points, A^5.4 / (A^5.4 + D^5.4):
   a caravan that loses never arrives; a party that loses dies, except the player.
 - Strengths, from the role squads ([squad-stock.md](squad-stock.md) "Roles"): a caravan is a weak caravan (100 units) or a guarded caravan
   (200 units, below); a war band is its faction's city raiders scaled by its levies' tiers; minor raiders and contracted
@@ -209,20 +209,16 @@ dotnet run --project LogisticsRunner -- economy --trade --stores --raids --playe
 - `--sack`: a won raid stops every working facility in the town for 3 days and carries off half of each stored good, uncapped (default: one
   facility, a quarter of each good up to 50).
 
-Over seeds 0 to 2, with the player from day 11: with no player no town changes hands in 150 days and the Western Hive starves once (seed 1,
-day 82). Each row is 24 runs (8 majors, 3 seeds):
+Over seeds 0 to 2 at power 5.4 (Logistics Core 0.7.1), with the player from day 11: with no player no faction collapses in 150 days (10
+seeds; a major starves in 1). Each row is 24 runs (8 majors, 3 seeds):
 
-| Plan | Starved | Towns lost | Another major starves |
+| Plan | Starved | Towns lost | Collapsed |
 | --- | --- | --- | --- |
-| `person`, 30 days | 22 | none | 10 |
-| `contract`, 30 days | 18 | none | 2 |
-| `both`, 30 days | 23 | none | 7 |
-| `campaign`, 60 days | 6 | none in 1 run, 1 town in 5, 2 in 2, 3 in 5, 4 in 11 | 3 |
+| `person`, 30 days | 9 | none | none |
+| `campaign`, 60 days | 6 | 3 | none |
+| `campaign --actions raid,hold,blockade,assassinate`, the player raiding the campaign town every 2 days, 60 days | 4 | 93 | 24, a median 22.5 days after the start |
 
-Under `campaign` the Western Hive and the Cannibals lose 4 towns in every seed, the Slave Traders and Tech Hunters 3 or 4, the Holy Nation
-1 to 4, the United Cities 1 to 3, the Swampers 0 to 3 and the Shek Kingdom 1 or 2 (Admag never drops under half fed). The other majors that
-starve are the pressed faction's trade partners (the United Cities, Tech Hunters and Western Hive) and, under `campaign`, a major that
-gains towns (the Shek Kingdom after taking Holy Nation towns).
+Hired raiders (contracts) don't beat a town's defenders at power 5.4, so a town becomes flippable only when the player raids it.
 
 `LogisticsCore.Tests` (`SaveTests`) checks that a save and load mid-run gives the same hash, and that the same seed gives the same run.
 

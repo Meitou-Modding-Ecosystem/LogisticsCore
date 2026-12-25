@@ -2247,7 +2247,7 @@ public sealed class TradeRun
     }
 
     /// <summary>
-    /// What a guarded caravan loses to a band of bandit raiders against what a weak one loses, by points (A / (A + D) each); a weak caravan
+    /// What a guarded caravan loses to a band of bandit raiders against what a weak one loses, by points (<see cref="Roads.WinChance(double, double)"/> each); a weak caravan
     /// that runs (<see cref="Roads.EscapeChance"/>) loses nothing.
     /// </summary>
     internal static double GuardedLossRatio

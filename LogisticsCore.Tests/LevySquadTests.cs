@@ -8,6 +8,7 @@ namespace Logistics.Core.Tests;
 /// <summary>
 /// The balance runner's levy squads: four free squads per faction, paid squads whose weekly gear grows with their number, drink by tier.
 /// </summary>
+[Collection(nameof(PlainOdds))]
 public sealed class LevySquadTests
 {
     [Fact]
@@ -64,6 +65,7 @@ public sealed class LevySquadTests
     [Fact]
     public void Towns_without_spare_gear_raise_defence_squads_in_shoddy_gear()
     {
+        using var odds = PlainOdds.Use();
         var install = GameInstall.Locate();
         Assert.SkipWhen(install is null, "No Kenshi install.");
 
