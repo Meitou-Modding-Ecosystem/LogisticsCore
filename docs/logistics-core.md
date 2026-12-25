@@ -22,7 +22,7 @@ Each merge into `beta` that changes the mod publishes prerelease `logistics-core
 ([framework lock](https://github.com/TheIvoryDisaster/GutenStructure/blob/beta/docs/framework-lock.md)), which references the exported ones.
 
 ```csharp
-// meitou.json: "dependencies": { "logistics.core": ">=0.6.0 <0.7.0" }; reference LogisticsCore.Contracts with Private="false".
+// meitou.json: "dependencies": { "logistics.core": ">=0.7.0 <0.8.0" }; reference LogisticsCore.Contracts with Private="false".
 public void Initialize(ModContext c)
 {
     var logistics = c.Dependency<ILogisticsApi>("logistics.core")!.For(c.Id);
@@ -81,7 +81,7 @@ nothing while it lasts. `PenaltyEnded` is raised when it runs out.
 `OwnerChanged`, `CaptureRefused`, `PenaltyStarted`, `PenaltyEnded`, the squad stock's `PeopleAdded`, `PersonKnockedOut`,
 `PersonRecovered`, `PersonDied`, `PersonMoved`, `TierChanged`, the economy's `FacilityStarted`, `FacilityReady`, `FacilityWrecked`,
 `FacilityRemoved`, `WorkersHit`, `WorkerBack`, `UpkeepMissed`, and the simulation's `PartySent`, `CaravanTaken` (each with the game hour and
-node id). Queued when they happen and delivered
+node id), and `TownHungerChanged` (below). Queued when they happen and delivered
 in Logistics Core's serial step, in queue order, to every handler in (`order`, handler id) order. Handlers may only queue commands. One that throws
 is logged and dropped for that world.
 
@@ -118,6 +118,19 @@ With the setting **Simulate trade and war** on (default; read at load), the syst
 Dependents read the policy's caravans and parties on the road (`Caravans()`, `Parties()`: trip or id, faction, stops or target, guard or points,
 goods, today's road, `Along` that road at the end of today's walk, the end it walks `Toward`, and `FieldedBy`) and hear `PartySent` and `CaravanTaken` (`By` a faction,
 `player` or `crime`).
+
+### Starving
+
+A town and its faction starve separately (`Policy.Hunger`): a town is starving when its people ate under half their food over the last 7 days,
+a faction when its people, all its towns together, did. A faction can eat well while one town starves, and the other way round.
+
+- `TownHunger(nodeId)`: the share eaten, `Starving`, and `CouldFlip`: starving and still recovering from a raid it lost within 3 days. Towns
+  flip only by the player's attack or an assassination squad, so `CouldFlip` is what news and rumours can tell the player.
+- `FactionHunger(faction)`: the share eaten, `Starving`, and its `StarvingTowns`.
+- `TownHungerChanged` (`Starving`, `CouldFlip`) is queued at the end of a policy day for each town whose state changed.
+
+The record covers the last 7 days and is not saved: after a load every town counts as fed until it has eaten again. Raiders already value a
+town by the goods in its stock, so a starving town is a poorer target.
 
 ### Fielded on the road
 

@@ -84,11 +84,6 @@ public sealed class LevySquads
     readonly Dictionary<long, Squad> _of = [];
 
     /// <summary>
-    /// What each faction needed and ate over the last week, by day.
-    /// </summary>
-    readonly Dictionary<string, Dictionary<int, (double Need, double Eaten)>> _food = new(StringComparer.Ordinal);
-
-    /// <summary>
     /// The next squad id.
     /// </summary>
     int _nextId = 1;
@@ -179,26 +174,9 @@ public sealed class LevySquads
     }
 
     /// <summary>
-    /// Records a faction's day of eating.
+    /// Share of its food a faction ate over the last week (<see cref="Hunger"/>).
     /// </summary>
-    public void Ate(string faction, int day, double need, double eaten)
-    {
-        if (!_food.TryGetValue(faction, out var days)) _food[faction] = days = [];
-        var (n, e) = days.GetValueOrDefault(day);
-        days[day] = (n + need, e + eaten);
-        days.Remove(day - UpkeepEvery);
-    }
-
-    /// <summary>
-    /// Share of its food a faction ate over the last week (all of it with no record).
-    /// </summary>
-    public double Fed(string faction)
-    {
-        if (!_food.TryGetValue(faction, out var days)) return 1;
-
-        double need = days.Values.Sum(d => d.Need);
-        return need > 0 ? days.Values.Sum(d => d.Eaten) / need : 1;
-    }
+    public double Fed(string faction) => _run.Hunger.FactionFed(faction, _run.Today);
 
     /// <summary>
     /// Fills a faction's free squads: on the first day all of them, then each wiped-out one when its day comes. A free squad lives at one of

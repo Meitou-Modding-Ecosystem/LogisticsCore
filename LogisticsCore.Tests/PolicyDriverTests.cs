@@ -93,6 +93,28 @@ public class PolicyDriverTests
         Assert.Contains(heard, e => e is CaravanTaken { By: "crime", Units: > 0 });
     }
 
+    [Fact]
+    public void Dependents_read_town_and_faction_hunger_apart_and_hear_a_town_start_starving()
+    {
+        var map = Map();
+        var heard = new List<LogisticsEvent>();
+        var system = Ran(map, 1, heard);
+        var run = system.Policy!.Run;
+        string faction = run.Majors.First(f => run.FactionNodes(f).Count(n => run.Home(n) == n) > 2);
+        string town = run.FactionNodes(faction).First(n => run.Home(n) == n);
+
+        // A week of the town going hungry, booked to no faction so that its own faction's record stays as it ate.
+        for (int day = run.Today + 1; day <= run.Today + Hunger.Days; day++) run.Hunger.Ate(town, "nobody", day, need: 1e6, eaten: 0);
+        Hours(system, 24 * 2 + 1, 24 * 3 + 1);
+
+        var hunger = run.FactionHungerOf(faction);
+        Assert.True(run.TownHungerOf(town).Starving);
+        Assert.False(hunger.Starving);
+        Assert.Contains(town, hunger.StarvingTowns);
+        Assert.Contains(heard, e => e is TownHungerChanged { Starving: true } c && c.NodeId == town);
+        Assert.All(run.FactionNodes(faction).Select(run.TownHungerOf), t => Assert.Equal(t.Fed < Hunger.TownStarvingFed, t.Starving));
+    }
+
     /// <summary>
     /// A system that has run <paramref name="days"/> days with raids, its events heard into <paramref name="heard"/>.
     /// </summary>

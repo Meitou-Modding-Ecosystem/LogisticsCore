@@ -50,6 +50,11 @@ public sealed record PenaltyStarted(long Hour, string NodeId, long UntilHour) : 
 public sealed record PenaltyEnded(long Hour, string NodeId) : LogisticsEvent(Hour, NodeId);
 
 /// <summary>
+/// The town started or stopped starving, or could now be flipped or no longer (<see cref="TownHunger"/>), for news and rumours.
+/// </summary>
+public sealed record TownHungerChanged(long Hour, string NodeId, bool Starving, bool CouldFlip) : LogisticsEvent(Hour, NodeId);
+
+/// <summary>
 /// People of <paramref name="SquadType"/> joined the node's stock at <paramref name="Tier"/>; <paramref name="People"/> are their ids.
 /// </summary>
 public sealed record PeopleAdded(long Hour, string NodeId, string SquadType, Tier Tier, IReadOnlyList<long> People) : LogisticsEvent(Hour, NodeId)

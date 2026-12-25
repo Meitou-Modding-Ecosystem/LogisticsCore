@@ -132,7 +132,31 @@ public interface ILogisticsApi
     /// preys on. False when either is off the road or the simulation is off.
     /// </summary>
     bool Attacks(long partyId, long trip);
+
+    /// <summary>
+    /// How well a town's people ate over the last week and whether it is starving or could be flipped (docs/logistics-core.md "Starving"); null
+    /// when the simulation is off or before a world exists.
+    /// </summary>
+    TownHunger? TownHunger(string nodeId);
+
+    /// <summary>
+    /// How well a faction's people, all its towns together, ate over the last week, whether it is starving, and which of its towns are
+    /// (docs/logistics-core.md "Starving"); null when the simulation is off or before a world exists.
+    /// </summary>
+    FactionHunger? FactionHunger(string faction);
 }
+
+/// <summary>
+/// A town's food over the last week: the share its people ate, whether it is starving (under half), and whether it could be flipped (starving
+/// and still recovering from a lost raid: only the player's attack or an assassination squad flips it).
+/// </summary>
+public sealed record TownHunger(string NodeId, double Fed, bool Starving, bool CouldFlip);
+
+/// <summary>
+/// A faction's food over the last week, all its towns together: the share its people ate, whether it is starving (under half), and its
+/// starving towns. A faction and its towns starve separately.
+/// </summary>
+public sealed record FactionHunger(string Faction, double Fed, bool Starving, IReadOnlyList<string> StarvingTowns);
 
 /// <summary>
 /// A caravan on the road: its trip, the faction that sent it, where it left, its stops in order, whether it travels guarded and its guard
