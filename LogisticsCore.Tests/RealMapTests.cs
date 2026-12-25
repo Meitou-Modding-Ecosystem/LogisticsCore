@@ -268,19 +268,6 @@ public class RealMapTests
     }
 
     [Fact]
-    public void Hired_saboteurs_wreck_facilities_and_keep_the_salvage_without_taking_stores()
-    {
-        string report = ShekRun(new PlayerPlan(ShekKingdom, Pressure.Contract, 11, 80, Only: PlayerActions.Sabotage), days: 95);
-
-        Assert.Contains("(contract: sabotage)", report);
-        Assert.Matches(@"Saboteurs carried off [\d,]+ units of salvage from Shek Kingdom's wrecked facilities\.", report);
-        var row = Regex.Match(report, @"\| Shek Kingdom \| \d+ / \d+ / \d+ / 0 / (\d+) \| \d+ \| (\d+) \|");
-        Assert.True(row.Success, report);
-        Assert.True(int.Parse(row.Groups[1].Value) > 0, row.Value);
-        Assert.True(int.Parse(row.Groups[2].Value) > 0, row.Value);
-    }
-
-    [Fact]
     public void Sacking_raids_carry_off_more_than_capped_raids()
     {
         double Spoils(bool sack)
@@ -299,13 +286,13 @@ public class RealMapTests
     /// <summary>
     /// Stands in for the Shek Kingdom's faction id in a <see cref="PlayerPlan"/>; <see cref="ShekRun"/> swaps in the real one.
     /// </summary>
-    const string ShekKingdom = "Shek Kingdom";
+    internal const string ShekKingdom = "Shek Kingdom";
 
     /// <summary>
     /// A raid run on the base game, with the player following <paramref name="plan"/> (its faction named <see cref="ShekKingdom"/>) or no player,
     /// with signature goods unless <paramref name="signatures"/> is false and criminality unless <paramref name="crime"/> is false.
     /// </summary>
-    static string ShekRun(PlayerPlan? plan, int days, bool sack = false, bool signatures = true, bool crime = true)
+    internal static string ShekRun(PlayerPlan? plan, int days, bool sack = false, bool signatures = true, bool crime = true)
     {
         var install = GameInstall.Locate();
         Assert.SkipWhen(install is null, "No Kenshi install.");

@@ -28,9 +28,10 @@ public sealed class OddsTests
     }
 
     [Fact]
-    public void The_default_power_is_the_decided_rule()
+    public void The_default_power_is_the_measured_one()
     {
-        Assert.Equal(1, Roads.OddsPower);
-        Assert.Equal(Roads.WinChance(3_000, 1_000, 1), Roads.WinChance(3_000, 1_000));
+        Assert.Equal(5.4, Roads.OddsPower);
+        Assert.Equal(Roads.WinChance(3_000, 1_000, 5.4), Roads.WinChance(3_000, 1_000));
+        Assert.Equal(0.98, Roads.WinChance(2_000, 1_000), 2);
     }
 }
