@@ -47,4 +47,5 @@ Block 4800-4899
 ## Branches
 
 PRs into `beta`; CI (build and tests) must pass. `beta` is promoted to `main` once tested in play, and production goes through a PR to
-`release`.
+`release`. Each merge into `release` tags it `logistics-core-v<version>` and publishes `LogisticsCore-<version>.zip`
+(`.github/workflows/release.yml`) unless that tag exists; `tools\Tag-Release.ps1` is the manual fallback.

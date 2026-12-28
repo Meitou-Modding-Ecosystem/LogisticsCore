@@ -1,0 +1,33 @@
+# Releases Logistics Core: every push to release reads the version from LogisticsCore/meitou.json and, unless the tag
+# logistics-core-v<version> exists, creates that tag at the release head and publishes LogisticsCore-<version>.zip (with its SHA-256)
+# holding the folder to drop into Kenshi/mods/, all in one run. The zip keeps the exported contract (LogisticsCore.Contracts.dll, listed in
+# meitou.json) and the private LogisticsSeed.dll, as the beta builds do. A hand-pushed tag (tools/Tag-Release.ps1) does the same as a
+# fallback. Packaging: GutenStructure package-meitou-mod.yml (pinned).
+name: Release
+
+on:
+  push:
+    branches: [release]
+    tags: ["logistics-core-v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  release-gate:
+    permissions:
+      contents: read
+    uses: TheIvoryDisaster/GutenStructure/.github/workflows/release-gate.yml@70d71946382f5f1e16c3dbe1168366bc3cd10a46
+
+  release:
+    needs: release-gate
+    permissions:
+      contents: write
+    uses: TheIvoryDisaster/GutenStructure/.github/workflows/package-meitou-mod.yml@70d71946382f5f1e16c3dbe1168366bc3cd10a46
+    with:
+      mod-folder: LogisticsCore
+      slug: logistics-core
+      channel: release
+      test-project: LogisticsCore.Tests
+      private-assemblies: LogisticsSeed.dll
+      empty-data-mod: true
